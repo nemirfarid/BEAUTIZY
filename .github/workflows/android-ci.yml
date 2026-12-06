@@ -144,7 +144,7 @@ jobs:
             FILTER="--tests com.example.DzPhase2BIntegrationTest --tests com.example.DzPhase2CIntegrationTest --tests com.example.DzPhase4BeautyLuxuryTest --tests com.example.DzPhase5QualityAndReleaseTest --tests com.example.Lot1RoleSecurityTest"; WINDOW=720
           fi
           START=$(date +%s)
-          ./gradlew --no-configuration-cache --no-daemon -I "$RUNNER_TEMP/single-fork.gradle" testDebugUnitTest $FILTER --rerun -i > "$OUT/gradle.log" 2>&1 &
+          ./gradlew --no-configuration-cache --no-daemon -I "$RUNNER_TEMP/single-fork.gradle" testDebugUnitTest $FILTER --rerun > "$OUT/gradle.log" 2>&1 &
           GP=$!
           HANG=0
           while kill -0 $GP 2>/dev/null; do
@@ -166,7 +166,22 @@ jobs:
           cp -r app/build/test-results "$OUT/" 2>/dev/null
           grep -E "DIAG |STARTED|PASSED|FAILED|SKIPPED" "$OUT/gradle.log" | grep -E " > |DIAG " > "$OUT/events.txt"
           echo "RESULT mode=$MODE rep=${{ matrix.rep }} hang=$HANG gradle_exit=$RC seconds=$EL" | tee "$OUT/result.txt"
+          echo "----- test events (STARTED without PASSED/FAILED/SKIPPED = test running when stopped)"
           cat "$OUT/events.txt"
+          echo "----- per-class results (JUnit XML)"
+          python3 - "$OUT/test-results" <<'PY'
+          import glob, sys, xml.etree.ElementTree as ET
+          for p in sorted(glob.glob(sys.argv[1] + '/**/*.xml', recursive=True)):
+              r = ET.parse(p).getroot()
+              print(f"XML {r.get('name')} tests={r.get('tests')} failures={r.get('failures')} errors={r.get('errors')} skipped={r.get('skipped')} time={r.get('time')}")
+              for tc in r.iter('testcase'):
+                  for k in ('failure', 'error'):
+                      x = tc.find(k)
+                      if x is not None:
+                          print(f"  {k.upper()} {tc.get('name')}: {(x.text or '')[:1500]}")
+          PY
+          if [ "$RC" != 0 ]; then echo "----- gradle.log (last 150 lines)"; tail -150 "$OUT/gradle.log"; fi
+          for f in "$OUT"/jstack-*.txt; do [ -f "$f" ] || continue; echo "===== FULL THREAD DUMP $f"; cat "$f"; done
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()
