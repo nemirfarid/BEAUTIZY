@@ -35,7 +35,15 @@ jobs:
         run: ./gradlew --no-configuration-cache compileReleaseKotlin
       - name: Unit tests (JVM + Robolectric)
         if: always()
-        run: ./gradlew --no-configuration-cache --continue testDebugUnitTest
+        run: |
+          # Watchdog: some legacy Robolectric/Compose tests hang intermittently. After 8 minutes,
+          # dump every JVM's threads so the blocked test and stack are visible in the log.
+          ( sleep 480; for p in $(jps -q); do echo "===== JVM $p $(jps -l | grep "^$p ")"; jstack "$p" || true; done > jstack-dump.txt 2>&1 ) &
+          ./gradlew --no-configuration-cache --continue testDebugUnitTest
+      - name: Thread dump of hanging tests (if any)
+        if: always()
+        run: |
+          if [ -s jstack-dump.txt ]; then grep -n -A60 '"Test worker"\|"main" \|SDK 36 Main Thread\|Robolectric' jstack-dump.txt | head -400; else echo "no dump (tests finished in under 8 minutes)"; fi
       - name: Lint
         if: always()
         run: ./gradlew --no-configuration-cache lintDebug

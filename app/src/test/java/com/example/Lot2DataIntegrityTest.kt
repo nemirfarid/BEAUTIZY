@@ -17,6 +17,10 @@ import com.example.data.RestoreExecutionResult
 import com.example.data.RestoreStrategy
 import com.example.data.UserPreferencesState
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -197,24 +201,53 @@ class Lot2DataIntegrityTest {
 
     @Test
     fun ids_haveExpectedFormat_andDoNotCollide() = runBlocking<Unit> {
-        val regex = Regex("^BZY-\\d{6}-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$")
+        val group = "[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}"
+        val regex = Regex("^BZY-\\d{6}-$group-$group-$group-$group$")
         val codes = HashSet<String>()
-        repeat(50_000) {
+        // 200 000 codes generated within the same day: any collision would fail this test.
+        repeat(200_000) {
             val code = BeautizyIds.newCode(BeautizyIds.APPOINTMENT_PREFIX)
             assertTrue(code, regex.matches(code))
+            assertTrue(code.length <= 40) // Firestore rules limit
             codes += code
         }
-        assertEquals(50_000, codes.size)
+        assertEquals(200_000, codes.size)
 
-        val taken = mutableSetOf<String>()
         var calls = 0
-        val unique = BeautizyIds.generateUnique("ORD") { candidate -> calls++; calls < 3 || candidate in taken }
+        val unique = BeautizyIds.generateUnique("ORD") { calls++; calls < 3 }
         assertTrue(unique.startsWith("ORD-"))
         assertEquals(3, calls)
         try {
             BeautizyIds.generateUnique("ORD", maxAttempts = 3) { true }
             fail("must not reuse a taken code")
         } catch (expected: IllegalStateException) {
+        }
+    }
+
+    @Test
+    fun concurrentBookings_insertedInParallel_allGetDistinctTickets() = runBlocking<Unit> {
+        val db = Room.inMemoryDatabaseBuilder(context, BeautizyDatabase::class.java).build()
+        try {
+            val dao = db.dao()
+            // 8 parallel writers x 250 bookings, each generating its ticket and checking Room first.
+            coroutineScope {
+                (1..8).map {
+                    async(Dispatchers.IO) {
+                        repeat(250) {
+                            val ticket = BeautizyIds.generateUnique(BeautizyIds.APPOINTMENT_PREFIX) { code ->
+                                dao.countAppointmentsWithTicket(code) > 0
+                            }
+                            dao.insertAppointment(appt(ticket = ticket))
+                        }
+                    }
+                }.awaitAll()
+            }
+            val all = dao.getAllAppointments().first()
+            assertEquals(2000, all.size)
+            assertEquals(2000, all.map { it.ticketCode }.toSet().size)
+            assertEquals(2000, all.map { it.id }.toSet().size)
+        } finally {
+            db.close()
         }
     }
 

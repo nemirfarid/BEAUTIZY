@@ -57,12 +57,14 @@ enum class OrderStatus(val code: String) {
 }
 
 /**
- * LOT 2 — Collision-resistant human-readable identifiers.
+ * LOT 2 — High-entropy human-readable identifiers.
  *
- * Format: `PREFIX-YYMMDD-XXXXXX` (UTC date + 6 chars from a 31-symbol alphabet without the
- * ambiguous 0/O/1/I/L). That is 31^6 ≈ 887 million codes per prefix and per day, generated with
- * [SecureRandom]; callers additionally check the database and retry (see [generateUnique]).
- * Previous format `VRO-1000..9999` allowed only 9 000 codes in total.
+ * Format: `PREFIX-YYMMDD-XXXX-XXXX-XXXX-XXXX` (UTC date + 16 symbols from a 31-symbol alphabet
+ * without the ambiguous 0/O/1/I/L), drawn from [SecureRandom]: about 79 random bits per day and
+ * prefix (a random UUID has 122 bits). Probability of any collision among one million codes
+ * created the same day ≈ 7e-13. Callers also check Room before inserting (see [generateUnique]).
+ * The previous format `VRO-1000..9999` allowed only 9 000 codes in total.
+ * Max length 30 chars (Firestore rules accept up to 40).
  */
 object BeautizyIds {
     const val APPOINTMENT_PREFIX = "BZY"
@@ -71,7 +73,8 @@ object BeautizyIds {
     const val SKU_PREFIX = "SKU"
 
     private const val ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
-    private const val RANDOM_LENGTH = 6
+    private const val RANDOM_LENGTH = 16
+    private const val GROUP = 4
     private val secureRandom = SecureRandom()
 
     fun newCode(
@@ -82,8 +85,11 @@ object BeautizyIds {
         val date = SimpleDateFormat("yyMMdd", Locale.ROOT).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date(nowMillis))
-        val suffix = buildString(RANDOM_LENGTH) {
-            repeat(RANDOM_LENGTH) { append(ALPHABET[random.nextInt(ALPHABET.length)]) }
+        val suffix = buildString(RANDOM_LENGTH + RANDOM_LENGTH / GROUP) {
+            repeat(RANDOM_LENGTH) { i ->
+                if (i > 0 && i % GROUP == 0) append('-')
+                append(ALPHABET[random.nextInt(ALPHABET.length)])
+            }
         }
         return "$prefix-$date-$suffix"
     }
