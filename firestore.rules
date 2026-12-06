@@ -22,6 +22,39 @@ service cloud.firestore {
       return resource.data;
     }
 
+    // ---------------------------------------------------------------
+    // Server-side roles: /roles/{uid}
+    // Written ONLY from the Firebase console (Admin privileges bypass
+    // these rules). No client can create, modify or delete a role.
+    // Missing document => the user is a plain CUSTOMER.
+    // Shape: { roles: ['PROFESSIONAL', ...], establishmentIds: [...],
+    //          merchantShopIds: [...], active: true }
+    // ---------------------------------------------------------------
+    function rolePath() {
+      return /databases/$(database)/documents/roles/$(request.auth.uid);
+    }
+
+    function roleData() {
+      return get(rolePath()).data;
+    }
+
+    function hasRole(role) {
+      return isAuthenticated() &&
+        exists(rolePath()) &&
+        roleData().get('active', false) == true &&
+        roleData().get('roles', []) is list &&
+        role in roleData().get('roles', []);
+    }
+
+    function isAdmin() {
+      return hasRole('ADMIN');
+    }
+
+    function ownsEstablishment(establishmentId) {
+      return hasRole('PROFESSIONAL') &&
+        establishmentId in roleData().get('establishmentIds', []);
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && !id.matches('.*[/\\\\].*');
     }
@@ -140,20 +173,50 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
+    match /roles/{userId} {
+      // A user may read only their own role document; admins may read all.
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      // Roles are granted/revoked ONLY from the Firebase console.
+      allow create, update, delete: if false;
+    }
+
     match /establishments/{establishmentId} {
       allow get, list: if true;
-      allow create, update: if isAuthenticated() && isValidId(establishmentId) && isValidEstablishment(incoming());
+      // Only a national admin can create a new establishment.
+      allow create: if isAdmin() && isValidId(establishmentId) && isValidEstablishment(incoming());
+      // Admin: any establishment. Professional: only the establishments listed in
+      // their role document, and never the reputation fields (rating / reviewCount).
+      allow update: if isValidId(establishmentId) &&
+        isValidEstablishment(incoming()) &&
+        (
+          isAdmin() ||
+          (
+            ownsEstablishment(establishmentId) &&
+            incoming().rating == existing().rating &&
+            incoming().reviewCount == existing().reviewCount
+          )
+        );
       allow delete: if false;
     }
 
     match /users/{userId}/appointments/{appointmentId} {
       allow get, list: if isOwner(userId);
-      allow create: if isOwner(userId) && isValidId(appointmentId) && isValidAppointment(incoming(), userId);
+      // A customer always books an UPCOMING appointment.
+      allow create: if isOwner(userId) &&
+        isValidId(appointmentId) &&
+        isValidAppointment(incoming(), userId) &&
+        incoming().status == 'UPCOMING';
+      // A customer may reschedule or cancel an upcoming appointment, never mark it
+      // COMPLETED nor reopen a closed one; immutable identity fields are preserved.
       allow update: if isOwner(userId) &&
         isValidId(appointmentId) &&
         isValidAppointment(incoming(), userId) &&
         incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt;
+        incoming().createdAt == existing().createdAt &&
+        incoming().ticketCode == existing().ticketCode &&
+        existing().status == 'UPCOMING' &&
+        incoming().status in ['UPCOMING', 'CANCELLED'];
       allow delete: if isOwner(userId);
     }
 

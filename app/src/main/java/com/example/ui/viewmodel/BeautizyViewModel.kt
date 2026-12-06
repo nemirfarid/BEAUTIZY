@@ -14,6 +14,8 @@ import com.example.data.BackupPreviewSummary
 import com.example.data.BackupRestoreManager
 import com.example.data.BeautizyCatalog
 import com.example.data.BeautizyDatabase
+import com.example.data.RemoteRoleGrant
+import com.example.data.RemoteRoleRepository
 import com.example.data.BeautizyPreferencesRepository
 import com.example.data.BusinessRole
 import com.example.data.CartItemEntity
@@ -310,6 +312,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             FirestoreAppointmentsRepository(firestoreDb, firebaseAuth)
         } else null
 
+    private val remoteRoleRepo: RemoteRoleRepository? = firestoreDb?.let { RemoteRoleRepository(it) }
+
     private val firestoreFavRepo: FirestoreFavoritesRepository? =
         if (firestoreDb != null && firebaseAuth != null) {
             FirestoreFavoritesRepository(firestoreDb, firebaseAuth)
@@ -483,11 +487,16 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         val user = auth.currentUser
         _currentFirebaseUid.value = user?.uid
         _currentFirebaseEmail.value = user?.email
-        if (user != null) {
-            viewModelScope.launch {
-                firestoreEstRepo?.seedSampleEstablishmentsIfNeeded()
-                firestoreApptRepo?.seedInitialUserAppointmentsIfEmpty(user.uid)
+        // LOT 1: no demo data is written to the production Firestore anymore (previously the
+        // sample catalog and demo appointments were seeded on every sign-in). Instead, the
+        // server-side role grant roles/{uid} is read and applied; signed-out => CUSTOMER only.
+        viewModelScope.launch {
+            val grant = if (user != null) {
+                remoteRoleRepo?.fetchGrant(user.uid) ?: RemoteRoleGrant.CUSTOMER_ONLY
+            } else {
+                RemoteRoleGrant.CUSTOMER_ONLY
             }
+            prefsRepo.applyRoleGrant(grant)
         }
     }
 
@@ -1568,10 +1577,13 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             }
             prefsRepo.updateAccount(
                 isLoggedIn = false,
-                fullName = "Invité BEAUTIZY DZ",
-                phone = "+213 ",
+                fullName = "",
+                phone = "",
                 email = ""
             )
+            // LOT 1: signing out always drops every non-CUSTOMER role.
+            prefsRepo.applyRoleGrant(RemoteRoleGrant.CUSTOMER_ONLY)
+            activeRoleInMemory = BusinessRole.CUSTOMER.code
         }
     }
 
@@ -1580,12 +1592,14 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             val authManager = AuthManager(context)
             val result = authManager.signInWithGoogle()
             if (result.isSuccess) {
-                val email = authManager.getCurrentUserEmail() ?: "user@beautizy.dz"
-                val name = authManager.getCurrentUserName() ?: "Membre VIP BEAUTIZY"
+                val email = authManager.getCurrentUserEmail().orEmpty()
+                val name = authManager.getCurrentUserName().orEmpty()
+                // Keep the phone the user typed themselves; never inject a fictitious number.
+                val currentPhone = prefsRepo.preferencesFlow.first().userPhone
                 prefsRepo.updateAccount(
                     isLoggedIn = true,
                     fullName = name,
-                    phone = "+213 555 00 00 00",
+                    phone = currentPhone,
                     email = email
                 )
                 withContext(Dispatchers.Main) { onSuccess() }
@@ -1593,24 +1607,6 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 val err = result.exceptionOrNull()?.localizedMessage ?: "Échec de l'authentification Google"
                 withContext(Dispatchers.Main) { onError(err) }
             }
-        }
-    }
-
-    fun signInWithEmail(emailInput: String, nameInput: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
-        viewModelScope.launch {
-            val email = emailInput.trim()
-            val name = nameInput.trim()
-            if (!AlgerianValidation.isValidEmail(email)) {
-                onError("Adresse e-mail invalide.")
-                return@launch
-            }
-            prefsRepo.updateAccount(
-                isLoggedIn = true,
-                fullName = name.ifBlank { "Client BEAUTIZY" },
-                phone = "+213 555 00 00 00",
-                email = email
-            )
-            withContext(Dispatchers.Main) { onSuccess() }
         }
     }
 

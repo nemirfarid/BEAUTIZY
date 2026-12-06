@@ -736,17 +736,24 @@ data class UserPreferencesState(
     val selectedWilayaCode: Int = 31, // Oran default launch market
     val selectedCommuneCode: String = "3101", // Oran Centre
     val activeRole: String = "CUSTOMER", // "CUSTOMER", "PROFESSIONAL", "MERCHANT", "ADMIN"
-    val isLoggedIn: Boolean = true,
-    val userFullName: String = "Amira Benali",
-    val userPhone: String = "+213 558 42 19 80",
-    val userEmail: String = "amira.benali@beautizy.dz",
+    // LOT 1: a fresh install is a signed-out guest (no fictitious profile).
+    val isLoggedIn: Boolean = false,
+    val userFullName: String = "",
+    val userPhone: String = "",
+    val userEmail: String = "",
     val isOfflineDemoMode: Boolean = false,
     val loyaltyPoints: Int = 240,
     val lastBackupLabel: String = "",
     val ownedEstablishmentId: String = "est_oran_vero_akid",
     val ownedMerchantShopId: String = "shop_vero_botanica_dz",
-    val authorizedRolesCsv: String = "CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN"
-)
+    // LOT 1: CUSTOMER only by default. Other roles come exclusively from the server
+    // document roles/{uid} (see RemoteRoleRepository); ADMIN is never granted by default.
+    val authorizedRolesCsv: String = DEFAULT_AUTHORIZED_ROLES_CSV
+) {
+    companion object {
+        const val DEFAULT_AUTHORIZED_ROLES_CSV = "CUSTOMER"
+    }
+}
 
 class BeautizyPreferencesRepository(private val context: Context) {
     private val KEY_LANG = stringPreferencesKey("language_code")
@@ -782,16 +789,16 @@ class BeautizyPreferencesRepository(private val context: Context) {
             selectedWilayaCode = prefs[KEY_WILAYA] ?: 31,
             selectedCommuneCode = prefs[KEY_COMMUNE] ?: "3101",
             activeRole = prefs[KEY_ROLE] ?: "CUSTOMER",
-            isLoggedIn = prefs[KEY_LOGGED_IN] ?: true,
-            userFullName = prefs[KEY_USER_NAME] ?: "Amira Benali",
-            userPhone = prefs[KEY_USER_PHONE] ?: "+213 558 42 19 80",
-            userEmail = prefs[KEY_USER_EMAIL] ?: "amira.benali@beautizy.dz",
+            isLoggedIn = prefs[KEY_LOGGED_IN] ?: false,
+            userFullName = prefs[KEY_USER_NAME] ?: "",
+            userPhone = prefs[KEY_USER_PHONE] ?: "",
+            userEmail = prefs[KEY_USER_EMAIL] ?: "",
             isOfflineDemoMode = prefs[KEY_OFFLINE_MODE] ?: false,
             loyaltyPoints = prefs[KEY_LOYALTY] ?: 240,
             lastBackupLabel = prefs[KEY_LAST_BACKUP] ?: "",
             ownedEstablishmentId = prefs[KEY_OWNED_EST] ?: "est_oran_vero_akid",
             ownedMerchantShopId = prefs[KEY_OWNED_SHOP] ?: "shop_vero_botanica_dz",
-            authorizedRolesCsv = prefs[KEY_AUTHORIZED_ROLES] ?: "CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN"
+            authorizedRolesCsv = prefs[KEY_AUTHORIZED_ROLES] ?: UserPreferencesState.DEFAULT_AUTHORIZED_ROLES_CSV
         )
     }
 
@@ -844,5 +851,19 @@ class BeautizyPreferencesRepository(private val context: Context) {
 
     suspend fun setAuthorizedRolesCsv(rolesCsv: String) {
         context.beautizyDataStore.edit { it[KEY_AUTHORIZED_ROLES] = rolesCsv }
+    }
+
+    /**
+     * LOT 1 — Applies the server role grant (roles/{uid}) to the local session.
+     * If the active role is no longer authorized it falls back to CUSTOMER.
+     */
+    suspend fun applyRoleGrant(grant: RemoteRoleGrant) {
+        context.beautizyDataStore.edit { prefs ->
+            prefs[KEY_AUTHORIZED_ROLES] = grant.authorizedRolesCsv
+            grant.establishmentIds.firstOrNull()?.let { prefs[KEY_OWNED_EST] = it }
+            grant.merchantShopIds.firstOrNull()?.let { prefs[KEY_OWNED_SHOP] = it }
+            val active = BusinessRole.fromCode(prefs[KEY_ROLE] ?: BusinessRole.CUSTOMER.code)
+            if (active !in grant.roles) prefs[KEY_ROLE] = BusinessRole.CUSTOMER.code
+        }
     }
 }
