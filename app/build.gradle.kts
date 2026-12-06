@@ -75,6 +75,7 @@ android {
       all { test ->
         test.maxHeapSize = "3g"
         test.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+        test.forkEvery = 1
         // Fail fast instead of hanging the CI job forever, and log each test so a hang is visible.
         test.timeout.set(Duration.ofMinutes(30))
         test.testLogging {
