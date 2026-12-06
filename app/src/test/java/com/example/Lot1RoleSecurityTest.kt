@@ -39,7 +39,7 @@ class Lot1RoleSecurityTest {
     }
 
     @Test
-    fun emptyDataStore_neverGrantsAdmin() = runBlocking {
+    fun emptyDataStore_neverGrantsAdmin() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.beautizyDataStore.edit { it.clear() }
         val prefs = BeautizyPreferencesRepository(context).preferencesFlow.first()
@@ -75,7 +75,7 @@ class Lot1RoleSecurityTest {
     }
 
     @Test
-    fun applyRoleGrant_setsServerRoles_andRevocationFallsBackToCustomer() = runBlocking {
+    fun applyRoleGrant_setsServerRoles_andRevocationFallsBackToCustomer() = runBlocking<Unit> {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.beautizyDataStore.edit { it.clear() }
         val repo = BeautizyPreferencesRepository(context)

@@ -40,8 +40,8 @@ class Lot2DataIntegrityTest {
 
     private val context: Context get() = ApplicationProvider.getApplicationContext()
 
-    /** Exported (CI-generated, committed) Room schema v3: the exact SQL Room used for v3. */
-    private fun schemaV3CreateStatements(excludeTables: Set<String> = emptySet()): List<String> {
+    /** Exported (CI-generated, committed) Room schema v3: the exact SQL and columns Room used for v3. */
+    private fun schemaV3Entities(): List<JSONObject> {
         val candidates = listOf(
             File("schemas/com.example.data.BeautizyDatabase/3.json"),
             File("app/schemas/com.example.data.BeautizyDatabase/3.json")
@@ -49,59 +49,112 @@ class Lot2DataIntegrityTest {
         val file = candidates.firstOrNull { it.exists() } ?: error("schema 3.json not found")
         val entities = JSONObject(file.readText()).getJSONObject("database").getJSONArray("entities")
         return (0 until entities.length()).map { entities.getJSONObject(it) }
-            .filter { it.getString("tableName") !in excludeTables }
-            .map { it.getString("createSql").replace("\${TABLE_NAME}", it.getString("tableName")) }
     }
 
-    private fun createLegacyDb(name: String, version: Int, excludeTables: Set<String>): File {
+    private val v1Tables = setOf(
+        "appointments", "favorites", "cart_items", "custom_pro_services", "establishment_moderation", "notifications"
+    )
+
+    private fun tablesForVersion(version: Int): Set<String> {
+        val all = schemaV3Entities().map { it.getString("tableName") }.toSet()
+        return when (version) {
+            1 -> v1Tables
+            2 -> all - "sync_outbox"
+            3 -> all
+            else -> error("unsupported legacy version $version")
+        }
+    }
+
+    private fun createLegacyDb(name: String, version: Int): File {
         context.deleteDatabase(name)
         val file = context.getDatabasePath(name)
         file.parentFile?.mkdirs()
         val db = SQLiteDatabase.openOrCreateDatabase(file, null)
-        schemaV3CreateStatements(excludeTables).forEach(db::execSQL)
-        // Fictitious legacy rows, including two DUPLICATE legacy ticket codes (old random generator).
-        repeat(2) { i ->
-            db.execSQL(
-                """INSERT INTO appointments (ticketCode, establishmentId, establishmentNameFr, establishmentNameAr,
-                   serviceId, serviceNameFr, serviceNameAr, stylistNameFr, stylistNameAr, dateLabel, timeSlot,
-                   priceDzd, status, customerPhone, notes, createdAt)
-                   VALUES ('VRO-1234', 'est_test', 'Salon Test', 'صالون', 'srv_1', 'Coupe', 'قص', 'A', 'أ',
-                   'Lun', '10:00', ${1000 + i}, 'UPCOMING', '+213000000000', 'legacy $i', ${1700000000000L + i})"""
-            )
+        val tables = tablesForVersion(version)
+        schemaV3Entities().filter { it.getString("tableName") in tables }.forEach { entity ->
+            val table = entity.getString("tableName")
+            db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+            // Fill EVERY column of EVERY legacy table with fictitious, deterministic values.
+            val fields = entity.getJSONArray("fields")
+            for (row in 1..3) {
+                val cols = mutableListOf<String>()
+                val values = mutableListOf<Any>()
+                for (f in 0 until fields.length()) {
+                    val field = fields.getJSONObject(f)
+                    val col = field.getString("columnName")
+                    cols += "`$col`"
+                    values += when {
+                        table == "appointments" && col == "ticketCode" -> "VRO-1234" // duplicated legacy ticket
+                        field.getString("affinity") == "INTEGER" -> row * 10 + f
+                        field.getString("affinity") == "REAL" -> row + f / 10.0
+                        else -> "fictif_${table}_${col}_$row"
+                    }
+                }
+                db.execSQL(
+                    "INSERT INTO `$table` (${cols.joinToString()}) VALUES (${cols.joinToString { "?" }})",
+                    values.toTypedArray()
+                )
+            }
         }
-        db.execSQL("INSERT INTO cart_items (productId, quantity, addedAt) VALUES ('prod_a', 3, 1700000000000)")
-        db.execSQL("INSERT INTO notifications (titleFr, titleAr, messageFr, messageAr, timeLabelFr, timeLabelAr, isRead, type) VALUES ('t','t','m','m','x','x',0,'BOOKING')")
         db.version = version
         db.close()
         return file
     }
 
-    private fun assertMigratesToV4(version: Int, excludeTables: Set<String>) = runBlocking {
+    /** Full content of a table, every column as text, ordered by rowid. */
+    private fun snapshot(query: (String) -> android.database.Cursor, table: String): List<List<String?>> {
+        val c = query("SELECT * FROM `$table` ORDER BY rowid")
+        val rows = mutableListOf<List<String?>>()
+        val names = c.columnNames.sorted()
+        while (c.moveToNext()) rows += names.map { c.getString(c.getColumnIndexOrThrow(it)) }
+        c.close()
+        return rows
+    }
+
+    private fun assertMigratesToV4(version: Int) {
         val name = "lot2_migration_from_v$version.db"
-        createLegacyDb(name, version, excludeTables)
+        val file = createLegacyDb(name, version)
+        val legacyTables = tablesForVersion(version)
+
+        val before = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { raw ->
+            legacyTables.associateWith { t -> snapshot({ sql -> raw.rawQuery(sql, null) }, t) }
+        }
+        before.forEach { (t, rows) -> assertEquals("$t seeded", 3, rows.size) }
+
         val migrated = Room.databaseBuilder(context, BeautizyDatabase::class.java, name)
             .addMigrations(*BeautizyDatabase.ALL_MIGRATIONS)
             .allowMainThreadQueries()
             .build()
         try {
-            // Room validates the full v4 schema (tables, columns AND indexes) when opening.
-            val appts = migrated.dao().getAllAppointments().first()
-            assertEquals(2, appts.size)
-            assertEquals(2, appts.count { it.ticketCode == "VRO-1234" }) // duplicates preserved, no crash
-            assertEquals(3, migrated.dao().getAllCartItems().first().single().quantity)
-            assertEquals(1, migrated.dao().getAllNotifications().first().size)
-            assertEquals(4, migrated.openHelper.readableDatabase.version)
+            // Opening makes Room run the migrations, then validate the full v4 schema
+            // (tables, columns AND indexes) against what the entities expect.
+            val sqlite = migrated.openHelper.readableDatabase
+            assertEquals(4, sqlite.version)
 
-            val cursor = migrated.openHelper.readableDatabase.query(
-                "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'index_%'"
-            )
+            // Table-by-table, row-by-row, column-by-column comparison: nothing lost or altered.
+            legacyTables.forEach { t ->
+                assertEquals("data of $t changed by migration v$version->4", before.getValue(t), snapshot({ sql -> sqlite.query(sql) }, t))
+            }
+            // Tables introduced after the legacy version exist and are empty.
+            (tablesForVersion(3) - legacyTables).forEach { t ->
+                assertTrue("$t must be empty", snapshot({ sql -> sqlite.query(sql) }, t).isEmpty())
+            }
+            // Duplicate legacy tickets are still readable through the DAO (no unique-index crash).
+            assertEquals(3, runBlocking { migrated.dao().getAllAppointments().first() }.count { it.ticketCode == "VRO-1234" })
+
+            val cursor = sqlite.query("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'index_%'")
             val indexes = mutableSetOf<String>()
             while (cursor.moveToNext()) indexes += cursor.getString(0)
             cursor.close()
-            assertTrue(indexes.containsAll(listOf(
-                "index_appointments_ticketCode", "index_appointments_status",
-                "index_orders_orderCode", "index_sync_outbox_syncStatus"
-            )))
+            assertEquals(
+                setOf(
+                    "index_appointments_ticketCode", "index_appointments_status", "index_appointments_establishmentId",
+                    "index_appointments_createdAt", "index_orders_orderCode", "index_orders_status", "index_orders_createdAt",
+                    "index_notifications_isRead", "index_merchant_products_sku", "index_merchant_transactions_timestamp",
+                    "index_admin_audit_logs_timestamp", "index_sync_outbox_syncStatus"
+                ),
+                indexes
+            )
         } finally {
             migrated.close()
             context.deleteDatabase(name)
@@ -109,15 +162,18 @@ class Lot2DataIntegrityTest {
     }
 
     @Test
-    fun migration3To4_isNonDestructive_andKeepsDuplicateLegacyTickets() = assertMigratesToV4(3, emptySet())
+    fun migration1To4_preservesEveryRowOfEveryTable() = assertMigratesToV4(1)
 
     @Test
-    fun migration2To4_createsOutboxAndIndexes() = assertMigratesToV4(2, setOf("sync_outbox"))
+    fun migration2To4_preservesEveryRowOfEveryTable() = assertMigratesToV4(2)
+
+    @Test
+    fun migration3To4_preservesEveryRowOfEveryTable_andKeepsDuplicateLegacyTickets() = assertMigratesToV4(3)
 
     @Test
     fun noDestructiveFallback_missingMigrationFailsInsteadOfWipingData() {
         val name = "lot2_no_fallback.db"
-        val file = createLegacyDb(name, 3, emptySet())
+        val file = createLegacyDb(name, 3)
         val db = Room.databaseBuilder(context, BeautizyDatabase::class.java, name)
             .addMigrations(BeautizyDatabase.MIGRATION_1_2, BeautizyDatabase.MIGRATION_2_3) // 3->4 missing
             .allowMainThreadQueries()
@@ -133,14 +189,14 @@ class Lot2DataIntegrityTest {
         val raw = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
         val c = raw.rawQuery("SELECT COUNT(*) FROM appointments", null)
         c.moveToFirst()
-        assertEquals(2, c.getInt(0)) // data untouched
+        assertEquals(3, c.getInt(0)) // data untouched
         c.close()
         raw.close()
         context.deleteDatabase(name)
     }
 
     @Test
-    fun ids_haveExpectedFormat_andDoNotCollide() = runBlocking {
+    fun ids_haveExpectedFormat_andDoNotCollide() = runBlocking<Unit> {
         val regex = Regex("^BZY-\\d{6}-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$")
         val codes = HashSet<String>()
         repeat(50_000) {
@@ -186,7 +242,7 @@ class Lot2DataIntegrityTest {
     )
 
     @Test
-    fun dao_neverSilentlyOverwrites_andStatusChangesAreCompareAndSet() = runBlocking {
+    fun dao_neverSilentlyOverwrites_andStatusChangesAreCompareAndSet() = runBlocking<Unit> {
         val db = Room.inMemoryDatabaseBuilder(context, BeautizyDatabase::class.java).allowMainThreadQueries().build()
         try {
             val dao = db.dao()
@@ -216,7 +272,7 @@ class Lot2DataIntegrityTest {
     }
 
     @Test
-    fun backupMerge_neverOverwritesAnUnrelatedLocalRowSharingTheSameId() = runBlocking {
+    fun backupMerge_neverOverwritesAnUnrelatedLocalRowSharingTheSameId() = runBlocking<Unit> {
         val db = Room.inMemoryDatabaseBuilder(context, BeautizyDatabase::class.java).allowMainThreadQueries().build()
         try {
             val dao = db.dao()
