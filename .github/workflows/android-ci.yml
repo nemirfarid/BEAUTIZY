@@ -39,6 +39,11 @@ jobs:
       - name: Lint
         if: always()
         run: ./gradlew --no-configuration-cache lintDebug
+      - name: Room schemas (must be committed)
+        if: always()
+        run: |
+          git status --porcelain app/schemas
+          for f in $(find app/schemas -name '*.json' | sort); do echo "=== $f"; base64 -w0 "$f"; echo; done
       - name: Test summary
         if: always()
         run: |

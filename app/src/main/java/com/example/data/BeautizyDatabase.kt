@@ -511,7 +511,7 @@ data class SyncOutboxEntity(
         SyncOutboxEntity::class
     ],
     version = 3,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class BeautizyDatabase : RoomDatabase() {
     abstract fun dao(): BeautizyDao

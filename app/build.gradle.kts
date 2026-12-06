@@ -91,6 +91,11 @@ android {
   }
 }
 
+// LOT 2: versioned Room schemas (app/schemas/<db>/<version>.json) for migration tests.
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
 secrets {
