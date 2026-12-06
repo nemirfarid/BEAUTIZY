@@ -74,6 +74,13 @@ android {
       all { test ->
         test.maxHeapSize = "3g"
         test.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+        // Fail fast instead of hanging the CI job forever, and log each test so a hang is visible.
+        test.timeout.set(java.time.Duration.ofMinutes(30))
+        test.testLogging {
+          events("started", "passed", "skipped", "failed")
+          showStandardStreams = false
+          exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.SHORT
+        }
       }
     }
   }
@@ -126,8 +133,10 @@ dependencies {
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
-  implementation(libs.firebase.appcheck.recaptcha)
-  implementation(libs.firebase.appcheck.debug)
+  // App Check: Play Integrity for release, debug provider for debug builds only (LOT 1).
+  // The unused reCAPTCHA Enterprise provider was removed (it could become a paid service).
+  implementation(libs.firebase.appcheck.playintegrity)
+  debugImplementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)
