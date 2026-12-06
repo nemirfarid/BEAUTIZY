@@ -197,7 +197,7 @@ class DzPhase5QualityAndReleaseTest {
 
         // 2. Open with Room v3 applying MIGRATION_1_2 and MIGRATION_2_3 (NO destructive fallback!)
         val migratedDb = Room.databaseBuilder(context, BeautizyDatabase::class.java, dbName)
-            .addMigrations(BeautizyDatabase.MIGRATION_1_2, BeautizyDatabase.MIGRATION_2_3)
+            .addMigrations(*BeautizyDatabase.ALL_MIGRATIONS)
             .allowMainThreadQueries()
             .build()
 

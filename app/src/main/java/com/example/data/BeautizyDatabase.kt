@@ -11,6 +11,8 @@ import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.Upsert
+import androidx.room.Index
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
@@ -29,7 +31,10 @@ val Context.beautizyDataStore by preferencesDataStore(name = "beautizy_dz_prefs"
 // V1 ENTITIES (Preserved intact — ZERO destructive changes)
 // =====================================================================
 
-@Entity(tableName = "appointments")
+@Entity(
+    tableName = "appointments",
+    indices = [Index(value = ["ticketCode"]), Index(value = ["status"]), Index(value = ["establishmentId"]), Index(value = ["createdAt"])]
+)
 data class AppointmentEntity(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val ticketCode: String,
@@ -90,7 +95,10 @@ data class EstablishmentModerationEntity(
     val submittedAt: String
 )
 
-@Entity(tableName = "notifications")
+@Entity(
+    tableName = "notifications",
+    indices = [Index(value = ["isRead"])]
+)
 data class NotificationEntity(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val titleFr: String,
@@ -107,7 +115,10 @@ data class NotificationEntity(
 // V2 ENTITIES (Added cleanly via non-destructive MIGRATION_1_2)
 // =====================================================================
 
-@Entity(tableName = "orders")
+@Entity(
+    tableName = "orders",
+    indices = [Index(value = ["orderCode"]), Index(value = ["status"]), Index(value = ["createdAt"])]
+)
 data class OrderEntity(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val orderCode: String,
@@ -127,7 +138,10 @@ data class OrderEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "merchant_products")
+@Entity(
+    tableName = "merchant_products",
+    indices = [Index(value = ["sku"])]
+)
 data class MerchantProductEntity(
     @PrimaryKey val productId: String,
     val sku: String,
@@ -157,7 +171,10 @@ data class SupplierEntity(
     val isDemoRecord: Boolean = true
 )
 
-@Entity(tableName = "merchant_transactions")
+@Entity(
+    tableName = "merchant_transactions",
+    indices = [Index(value = ["timestamp"])]
+)
 data class MerchantTransactionEntity(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val type: String, // "REVENUE" or "EXPENSE"
@@ -239,7 +256,10 @@ data class AdminCategoryEntity(
     val sortOrder: Int = 0
 )
 
-@Entity(tableName = "admin_audit_logs")
+@Entity(
+    tableName = "admin_audit_logs",
+    indices = [Index(value = ["timestamp"])]
+)
 data class AdminAuditLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val actionType: String, // "VERIFY_ESTABLISHMENT", "SUSPEND_ESTABLISHMENT", "USER_STATUS", "CATEGORY_UPDATE"
@@ -256,7 +276,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM appointments ORDER BY createdAt DESC")
     fun getAllAppointments(): Flow<List<AppointmentEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAppointment(appointment: AppointmentEntity)
 
     @Query("UPDATE appointments SET status = :newStatus WHERE id = :id")
@@ -265,11 +285,46 @@ interface BeautizyDao {
     @Query("UPDATE appointments SET dateLabel = :dateLabel, timeSlot = :timeSlot, notes = :notes WHERE id = :id")
     suspend fun updateAppointmentSchedule(id: Int, dateLabel: String, timeSlot: String, notes: String)
 
+    // --- LOT 2: integrity helpers ---
+    @Query("SELECT * FROM appointments WHERE id = :id LIMIT 1")
+    suspend fun getAppointmentById(id: Int): AppointmentEntity?
+
+    @Query("SELECT COUNT(*) FROM appointments WHERE ticketCode = :ticketCode")
+    suspend fun countAppointmentsWithTicket(ticketCode: String): Int
+
+    @Query("SELECT COUNT(*) FROM orders WHERE orderCode = :orderCode")
+    suspend fun countOrdersWithCode(orderCode: String): Int
+
+    @Query("SELECT COUNT(*) FROM merchant_products WHERE sku = :sku")
+    suspend fun countProductsWithSku(sku: String): Int
+
+    @Query("SELECT * FROM orders WHERE id = :id LIMIT 1")
+    suspend fun getOrderById(id: Int): OrderEntity?
+
+    /** Compare-and-set: only changes the status if it still equals [expectedStatus]. Returns rows changed. */
+    @Query("UPDATE appointments SET status = :newStatus WHERE id = :id AND status = :expectedStatus")
+    suspend fun transitionAppointmentStatus(id: Int, expectedStatus: String, newStatus: String): Int
+
+    /** Compare-and-set reschedule: only an appointment still in [expectedStatus] is moved. */
+    @Query("UPDATE appointments SET dateLabel = :dateLabel, timeSlot = :timeSlot, notes = :notes WHERE id = :id AND status = :expectedStatus")
+    suspend fun rescheduleAppointmentIfStatus(id: Int, expectedStatus: String, dateLabel: String, timeSlot: String, notes: String): Int
+
+    @Query("UPDATE orders SET status = :newStatus WHERE id = :id AND status = :expectedStatus")
+    suspend fun transitionOrderStatus(id: Int, expectedStatus: String, newStatus: String): Int
+
+    // Restore-only upserts (backup merge by business key keeps the existing row id).
+    @Upsert suspend fun upsertAppointmentRecord(appointment: AppointmentEntity)
+    @Upsert suspend fun upsertCustomProServiceRecord(service: CustomServiceEntity)
+    @Upsert suspend fun upsertOrderRecord(order: OrderEntity)
+    @Upsert suspend fun upsertSupplierRecord(supplier: SupplierEntity)
+    @Upsert suspend fun upsertMerchantTransactionRecord(tx: MerchantTransactionEntity)
+    @Upsert suspend fun upsertProClientRecord(client: ProClientEntity)
+
     // --- Favorites ---
     @Query("SELECT * FROM favorites ORDER BY addedAt DESC")
     fun getAllFavorites(): Flow<List<FavoriteEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertFavorite(favorite: FavoriteEntity)
 
     @Query("DELETE FROM favorites WHERE itemId = :itemId")
@@ -279,7 +334,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM cart_items ORDER BY addedAt ASC")
     fun getAllCartItems(): Flow<List<CartItemEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertCartItem(cartItem: CartItemEntity)
 
     @Query("DELETE FROM cart_items WHERE productId = :productId")
@@ -292,7 +347,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM custom_pro_services ORDER BY id DESC")
     fun getCustomProServices(): Flow<List<CustomServiceEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCustomProService(service: CustomServiceEntity)
 
     @Query("UPDATE custom_pro_services SET isAvailable = :isAvailable, priceDzd = :priceDzd WHERE id = :id")
@@ -305,7 +360,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM establishment_moderation ORDER BY establishmentId ASC")
     fun getAllModerationEstablishments(): Flow<List<EstablishmentModerationEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertModerationEstablishment(item: EstablishmentModerationEntity)
 
     @Query("UPDATE establishment_moderation SET status = :newStatus WHERE establishmentId = :id")
@@ -315,7 +370,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM notifications ORDER BY id DESC")
     fun getAllNotifications(): Flow<List<NotificationEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertNotification(notification: NotificationEntity)
 
     @Query("UPDATE notifications SET isRead = 1")
@@ -325,7 +380,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM orders ORDER BY createdAt DESC")
     fun getAllOrders(): Flow<List<OrderEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertOrder(order: OrderEntity)
 
     @Query("UPDATE orders SET status = :newStatus WHERE id = :id")
@@ -335,7 +390,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM merchant_products ORDER BY nameFr ASC")
     fun getAllMerchantProducts(): Flow<List<MerchantProductEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertMerchantProduct(product: MerchantProductEntity)
 
     @Query("UPDATE merchant_products SET stockQuantity = :newStock WHERE productId = :productId")
@@ -351,7 +406,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM suppliers ORDER BY id DESC")
     fun getAllSuppliers(): Flow<List<SupplierEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSupplier(supplier: SupplierEntity)
 
     @Query("UPDATE suppliers SET balanceDzd = :newBalance WHERE id = :id")
@@ -364,20 +419,20 @@ interface BeautizyDao {
     @Query("SELECT * FROM merchant_transactions ORDER BY timestamp DESC")
     fun getAllMerchantTransactions(): Flow<List<MerchantTransactionEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertMerchantTransaction(tx: MerchantTransactionEntity)
 
     // --- Pro Profile, Team, Gallery, Clients ---
     @Query("SELECT * FROM pro_profile LIMIT 1")
     fun getProProfile(): Flow<ProProfileEntity?>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertProProfile(profile: ProProfileEntity)
 
     @Query("SELECT * FROM pro_team ORDER BY id DESC")
     fun getAllProTeamMembers(): Flow<List<ProTeamMemberEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertProTeamMember(member: ProTeamMemberEntity)
 
     @Query("UPDATE pro_team SET isAvailable = :isAvailable WHERE id = :id")
@@ -389,7 +444,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM pro_gallery ORDER BY addedAt DESC")
     fun getAllProGallery(): Flow<List<ProGalleryEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertProGalleryPhoto(photo: ProGalleryEntity)
 
     @Query("DELETE FROM pro_gallery WHERE id = :id")
@@ -398,7 +453,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM pro_clients ORDER BY totalSpentDzd DESC")
     fun getAllProClients(): Flow<List<ProClientEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertProClient(client: ProClientEntity)
 
     @Query("UPDATE pro_clients SET visitsCount = visitsCount + 1, totalSpentDzd = totalSpentDzd + :amountDzd, loyaltyPoints = loyaltyPoints + :points, lastVisitLabel = :visitLabel WHERE id = :id")
@@ -408,7 +463,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM admin_users ORDER BY id DESC")
     fun getAllAdminUsers(): Flow<List<AdminUserEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAdminUser(user: AdminUserEntity)
 
     @Query("UPDATE admin_users SET status = :status, isVerified = :isVerified WHERE id = :id")
@@ -417,7 +472,7 @@ interface BeautizyDao {
     @Query("SELECT * FROM admin_categories ORDER BY sortOrder ASC")
     fun getAllAdminCategories(): Flow<List<AdminCategoryEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAdminCategory(cat: AdminCategoryEntity)
 
     @Query("UPDATE admin_categories SET isActive = :isActive WHERE id = :id")
@@ -426,14 +481,14 @@ interface BeautizyDao {
     @Query("SELECT * FROM admin_audit_logs ORDER BY timestamp DESC")
     fun getAllAdminAuditLogs(): Flow<List<AdminAuditLogEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAdminAuditLog(log: AdminAuditLogEntity)
 
     // --- V3 Scalable Sync Outbox Queue ---
     @Query("SELECT * FROM sync_outbox ORDER BY updatedAt DESC")
     fun getAllSyncOutboxItems(): Flow<List<SyncOutboxEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertSyncOutboxItem(item: SyncOutboxEntity)
 
     @Query("UPDATE sync_outbox SET syncStatus = :newStatus, updatedAt = :updatedAt, conflictNote = :note WHERE uuid = :uuid")
@@ -475,7 +530,10 @@ interface BeautizyDao {
 // V3 ENTITY (Added cleanly via non-destructive MIGRATION_2_3)
 // =====================================================================
 
-@Entity(tableName = "sync_outbox")
+@Entity(
+    tableName = "sync_outbox",
+    indices = [Index(value = ["syncStatus"])]
+)
 data class SyncOutboxEntity(
     @PrimaryKey val uuid: String,
     val entityType: String, // "APPOINTMENT", "ORDER", "PRODUCT", "ESTABLISHMENT", "PRO_SERVICE", "TRANSACTION"
@@ -510,7 +568,7 @@ data class SyncOutboxEntity(
         AdminAuditLogEntity::class,
         SyncOutboxEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class BeautizyDatabase : RoomDatabase() {
@@ -692,6 +750,31 @@ abstract class BeautizyDatabase : RoomDatabase() {
         }
 
         // Non-destructive Migration from v2 to v3 — preserves all 17 existing tables & adds sync_outbox
+        /**
+         * LOT 2 — v3 -> v4: performance indexes ONLY. Strictly non-destructive: no DROP, ALTER,
+         * UPDATE or DELETE; existing rows are untouched. Indexes are NON-unique on purpose, so
+         * a device that already holds duplicate legacy ticket codes can still migrate safely.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_appointments_ticketCode` ON `appointments` (`ticketCode`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_appointments_status` ON `appointments` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_appointments_establishmentId` ON `appointments` (`establishmentId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_appointments_createdAt` ON `appointments` (`createdAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_orders_orderCode` ON `orders` (`orderCode`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_orders_status` ON `orders` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_orders_createdAt` ON `orders` (`createdAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notifications_isRead` ON `notifications` (`isRead`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_merchant_products_sku` ON `merchant_products` (`sku`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_merchant_transactions_timestamp` ON `merchant_transactions` (`timestamp`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_admin_audit_logs_timestamp` ON `admin_audit_logs` (`timestamp`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_outbox_syncStatus` ON `sync_outbox` (`syncStatus`)")
+            }
+        }
+
+        /** Every migration, in order. Used by the app and by migration tests. */
+        val ALL_MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -720,7 +803,7 @@ abstract class BeautizyDatabase : RoomDatabase() {
                     BeautizyDatabase::class.java,
                     "beautizy_dz_room.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(*ALL_MIGRATIONS)
                     .build()
                 INSTANCE = instance
                 instance

@@ -91,6 +91,10 @@ sealed class RestoreExecutionResult {
 object BackupRestoreManager {
     const val SUPPORTED_FORMAT_VERSION = "BEAUTIZY_BACKUP_V1"
     const val BACKUP_FORMAT_VERSION = SUPPORTED_FORMAT_VERSION
+    /**
+     * Backup payload layout version. Room v4 (LOT 2) only added indexes, the data layout is
+     * unchanged since v3, so backups stay at 3 and remain readable by older builds.
+     */
     const val CURRENT_SCHEMA_VERSION = 3
 
     private fun sha256Hex(input: String): String {
@@ -532,6 +536,20 @@ object BackupRestoreManager {
                 dao.getAllProClients().first().associateBy { it.phone }
             } else emptyMap()
 
+            val existingServiceKeys = if (strategy == RestoreStrategy.MERGE_PRESERVE_EXISTING) {
+                dao.getCustomProServices().first().associateBy { "${it.establishmentId}|${it.nameFr}" }
+            } else emptyMap()
+
+            val existingSupplierKeys = if (strategy == RestoreStrategy.MERGE_PRESERVE_EXISTING) {
+                dao.getAllSuppliers().first().associateBy { "${it.name}|${it.phone}" }
+            } else emptyMap()
+
+            // LOT 2: in MERGE mode a backup row that matches no business key gets a NEW id (0).
+            // Re-using the backup's numeric id could silently overwrite an unrelated local row.
+            val idForUnmatched: (JSONObject) -> Int = { o ->
+                if (strategy == RestoreStrategy.REPLACE_ALL_CONFIRMED) o.optInt("id", 0) else 0
+            }
+
             val executeRestoreBody: suspend () -> Unit = {
                 var processedSoFar = 0
                 fun checkInterruption() {
@@ -558,9 +576,9 @@ object BackupRestoreManager {
                         val o = arr.getJSONObject(i)
                         val ticket = o.optString("ticketCode", "VRO-REST")
                         val existingId = existingAppointmentTickets[ticket]?.id
-                        dao.insertAppointment(
+                        dao.upsertAppointmentRecord(
                             AppointmentEntity(
-                                id = existingId ?: o.optInt("id", 0),
+                                id = existingId ?: idForUnmatched(o),
                                 ticketCode = ticket,
                                 establishmentId = o.optString("establishmentId", "est_oran_vero_akid"),
                                 establishmentNameFr = o.optString("establishmentNameFr", ""),
@@ -604,9 +622,10 @@ object BackupRestoreManager {
                     for (i in 0 until arr.length()) {
                         checkInterruption()
                         val o = arr.getJSONObject(i)
-                        dao.insertCustomProService(
+                        val serviceKey = "${o.optString("establishmentId", "est_oran_vero_akid")}|${o.optString("nameFr", "")}"
+                        dao.upsertCustomProServiceRecord(
                             CustomServiceEntity(
-                                id = o.optInt("id", 0),
+                                id = existingServiceKeys[serviceKey]?.id ?: idForUnmatched(o),
                                 establishmentId = o.optString("establishmentId", "est_oran_vero_akid"),
                                 nameFr = o.optString("nameFr", ""),
                                 nameAr = o.optString("nameAr", ""),
@@ -650,9 +669,9 @@ object BackupRestoreManager {
                         val o = arr.getJSONObject(i)
                         val orderCode = o.optString("orderCode", "ORD-REST")
                         val existingId = existingOrderCodes[orderCode]?.id
-                        dao.insertOrder(
+                        dao.upsertOrderRecord(
                             OrderEntity(
-                                id = existingId ?: o.optInt("id", 0),
+                                id = existingId ?: idForUnmatched(o),
                                 orderCode = orderCode,
                                 source = o.optString("source", "MARKETPLACE"),
                                 customerName = o.optString("customerName", ""),
@@ -709,9 +728,10 @@ object BackupRestoreManager {
                     for (i in 0 until arr.length()) {
                         checkInterruption()
                         val o = arr.getJSONObject(i)
-                        dao.insertSupplier(
+                        val supplierKey = "${o.optString("name", "")}|${o.optString("phone", "")}"
+                        dao.upsertSupplierRecord(
                             SupplierEntity(
-                                id = o.optInt("id", 0),
+                                id = existingSupplierKeys[supplierKey]?.id ?: idForUnmatched(o),
                                 name = o.optString("name", ""),
                                 phone = o.optString("phone", ""),
                                 wilayaCode = o.optInt("wilayaCode", 31),
@@ -733,9 +753,9 @@ object BackupRestoreManager {
                         val ts = o.optLong("timestamp", System.currentTimeMillis())
                         val amt = o.optInt("amountDzd", 0)
                         val existingId = existingTxRefs["${ref}_${ts}_${amt}"]?.id
-                        dao.insertMerchantTransaction(
+                        dao.upsertMerchantTransactionRecord(
                             MerchantTransactionEntity(
-                                id = existingId ?: o.optInt("id", 0),
+                                id = existingId ?: idForUnmatched(o),
                                 type = o.optString("type", "REVENUE"),
                                 category = o.optString("category", ""),
                                 description = o.optString("description", ""),
@@ -755,9 +775,9 @@ object BackupRestoreManager {
                         val o = arr.getJSONObject(i)
                         val phone = o.optString("phone", "")
                         val existingId = existingClientPhones[phone]?.id
-                        dao.insertProClient(
+                        dao.upsertProClientRecord(
                             ProClientEntity(
-                                id = existingId ?: o.optInt("id", 0),
+                                id = existingId ?: idForUnmatched(o),
                                 fullName = o.optString("fullName", ""),
                                 phone = phone,
                                 notes = o.optString("notes", ""),

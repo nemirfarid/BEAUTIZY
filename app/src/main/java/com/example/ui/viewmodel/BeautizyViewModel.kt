@@ -14,6 +14,9 @@ import com.example.data.BackupPreviewSummary
 import com.example.data.BackupRestoreManager
 import com.example.data.BeautizyCatalog
 import com.example.data.BeautizyDatabase
+import com.example.data.AppointmentStatus
+import com.example.data.BeautizyIds
+import com.example.data.OrderStatus
 import com.example.data.RemoteRoleGrant
 import com.example.data.RemoteRoleRepository
 import com.example.data.BeautizyPreferencesRepository
@@ -1301,8 +1304,10 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     append("Promo: ${promoCode.trim().uppercase()}")
                 }
             }
-            val ticketNum = (1000..9999).random()
-            val ticketCode = "VRO-$ticketNum"
+            // LOT 2: collision-resistant ticket, verified free in Room before use.
+            val ticketCode = BeautizyIds.generateUnique(BeautizyIds.APPOINTMENT_PREFIX) {
+                dao.countAppointmentsWithTicket(it) > 0
+            }
             dao.insertAppointment(
                 AppointmentEntity(
                     ticketCode = ticketCode,
@@ -1405,7 +1410,18 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 showFeedback(check.messageForLang(latestPrefs.languageCode))
                 return@launch
             }
-            dao.updateAppointmentSchedule(appointmentId, newDateLabel, newTimeSlot, newNotes)
+            // LOT 2: only an UPCOMING appointment can be rescheduled (atomic compare-and-set).
+            val moved = dao.rescheduleAppointmentIfStatus(
+                id = appointmentId,
+                expectedStatus = AppointmentStatus.UPCOMING.code,
+                dateLabel = newDateLabel,
+                timeSlot = newTimeSlot,
+                notes = newNotes
+            )
+            if (moved == 0) {
+                showFeedback(invalidTransitionMessage(latestPrefs.languageCode))
+                return@launch
+            }
             dao.insertNotification(
                 NotificationEntity(
                     titleFr = "Rendez-vous modifié",
@@ -1423,8 +1439,10 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     fun completeAppointment(appointmentId: Int) {
         viewModelScope.launch {
-            verifyPrivilegedAction(permission = ProtectedPermission.PRO_MANAGE_OWN_APPOINTMENTS) ?: return@launch
-            dao.updateAppointmentStatus(appointmentId, "COMPLETED")
+            val prefs = verifyPrivilegedAction(permission = ProtectedPermission.PRO_MANAGE_OWN_APPOINTMENTS) ?: return@launch
+            if (!transitionAppointment(appointmentId, AppointmentStatus.COMPLETED)) {
+                showFeedback(invalidTransitionMessage(prefs.languageCode))
+            }
         }
     }
 
@@ -1444,8 +1462,27 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 showFeedback(check.messageForLang(latestPrefs.languageCode))
                 return@launch
             }
-            dao.updateAppointmentStatus(appointmentId, "CANCELLED")
+            if (!transitionAppointment(appointmentId, AppointmentStatus.CANCELLED)) {
+                showFeedback(invalidTransitionMessage(latestPrefs.languageCode))
+            }
         }
+    }
+
+    /**
+     * LOT 2 — Applies an appointment status change only if the lifecycle allows it, atomically
+     * (the row must still hold the status that was read). Returns false otherwise.
+     */
+    private suspend fun transitionAppointment(appointmentId: Int, target: AppointmentStatus): Boolean {
+        val current = dao.getAppointmentById(appointmentId) ?: return false
+        val from = AppointmentStatus.fromCode(current.status)
+        if (!from.canTransitionTo(target)) return false
+        return dao.transitionAppointmentStatus(appointmentId, current.status, target.code) == 1
+    }
+
+    private fun invalidTransitionMessage(lang: String): String = when (lang) {
+        "ar" -> "لا يمكن تطبيق هذا التغيير على حالته الحالية."
+        "en" -> "This change is not allowed in its current status."
+        else -> "Cette modification n'est pas possible dans son statut actuel."
     }
 
     fun addToCart(productId: String) {
@@ -1486,7 +1523,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val currentCart = cartItems.value
             if (currentCart.isEmpty()) return@launch
-            val orderCode = "ORD-DZ-${(1000..9999).random()}"
+            val orderCode = BeautizyIds.generateUnique(BeautizyIds.ORDER_PREFIX) {
+                dao.countOrdersWithCode(it) > 0
+            }
 
             // Decrement real merchant inventory in Room
             val summaryParts = mutableListOf<String>()
@@ -1865,7 +1904,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
             val safeDiscount = discountDzd.coerceIn(0, subtotal)
             val finalTotal = (subtotal - safeDiscount).coerceAtLeast(0)
-            val orderCode = "POS-${(1000..9999).random()}"
+            val orderCode = BeautizyIds.generateUnique(BeautizyIds.POS_PREFIX) {
+                dao.countOrdersWithCode(it) > 0
+            }
             val points = (finalTotal / 100).coerceAtLeast(5)
 
             dao.insertOrder(
@@ -1922,8 +1963,10 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.MERCHANT_MANAGE_OWN_STOCK_AND_PRICES,
                 targetShopId = latestPrefs.ownedMerchantShopId
             ) ?: return@launch
-            val id = "prod_custom_${System.currentTimeMillis()}"
-            val sku = "DZ-PRD-${(100..999).random()}"
+            val sku = BeautizyIds.generateUnique(BeautizyIds.SKU_PREFIX) {
+                dao.countProductsWithSku(it) > 0
+            }
+            val id = "prod_custom_${sku.lowercase()}"
             dao.upsertMerchantProduct(
                 MerchantProductEntity(
                     productId = id,
@@ -1984,7 +2027,13 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.MERCHANT_MANAGE_OWN_ORDERS_AND_SUPPLIERS,
                 targetShopId = latestPrefs.ownedMerchantShopId
             ) ?: return@launch
-            dao.updateOrderStatus(orderId, newStatus)
+            // LOT 2: enforce the order lifecycle (PENDING → CONFIRMED → SHIPPED → DELIVERED, or CANCELLED).
+            val current = dao.getOrderById(orderId)
+            val target = OrderStatus.fromCode(newStatus)
+            val allowed = current != null &&
+                OrderStatus.fromCode(current.status).canTransitionTo(target) &&
+                dao.transitionOrderStatus(orderId, current.status, target.code) == 1
+            if (!allowed) showFeedback(invalidTransitionMessage(latestPrefs.languageCode))
         }
     }
 

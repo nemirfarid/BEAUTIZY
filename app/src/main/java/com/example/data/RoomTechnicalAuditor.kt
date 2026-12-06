@@ -141,7 +141,7 @@ object RoomTechnicalAuditor {
         val allPresent = tableItems.size == 18 && tableItems.all { it.isPresentInSqlite }
 
         return RoomTechnicalAuditReport(
-            schemaVersion = 3,
+            schemaVersion = 4,
             expectedTablesCount = 18,
             verifiedSqliteTablesCount = tableItems.count { it.isPresentInSqlite },
             all18TablesPresent = allPresent,

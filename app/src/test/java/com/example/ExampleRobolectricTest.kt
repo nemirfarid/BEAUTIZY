@@ -296,7 +296,7 @@ class ExampleRobolectricTest {
             BeautizyDatabase::class.java,
             migDbFile.absolutePath
         )
-            .addMigrations(BeautizyDatabase.MIGRATION_1_2, BeautizyDatabase.MIGRATION_2_3)
+            .addMigrations(*BeautizyDatabase.ALL_MIGRATIONS)
             .allowMainThreadQueries()
             .build()
 
@@ -313,7 +313,7 @@ class ExampleRobolectricTest {
             sqliteDb = migratedRoomDb.openHelper.writableDatabase,
             dao = migratedDao
         )
-        assertEquals(3, auditReport.schemaVersion)
+        assertEquals(4, auditReport.schemaVersion)
         assertEquals(18, auditReport.expectedTablesCount)
         assertEquals(18, auditReport.verifiedSqliteTablesCount)
         assertTrue(auditReport.all18TablesPresent)

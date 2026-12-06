@@ -1297,9 +1297,9 @@ fun ProfileSettingsScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = strings.pick(
-                            "Architecture Sync & Sécurité Locale (Room v3)",
-                            "بنية المزامنة والأمان المحلي (Room v3)",
-                            "Sync Architecture & Local Security (Room v3)"
+                            "Architecture Sync & Sécurité Locale (Room v4)",
+                            "بنية المزامنة والأمان المحلي (Room v4)",
+                            "Sync Architecture & Local Security (Room v4)"
                         ),
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.inkPrimary,
