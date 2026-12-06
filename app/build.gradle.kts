@@ -68,7 +68,15 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all { test ->
+        test.maxHeapSize = "3g"
+        test.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
