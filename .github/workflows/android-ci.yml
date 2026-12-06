@@ -60,3 +60,21 @@ jobs:
             app/build/reports/
             app/build/test-results/
           retention-days: 14
+
+  firestore-rules:
+    name: Firestore rules (local emulator only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # demo-* project ids never reach a real Firebase project.
+      - run: npm run test:rules
