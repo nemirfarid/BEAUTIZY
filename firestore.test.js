@@ -384,3 +384,97 @@ test("Appointments: customer cannot create COMPLETED nor mark an appointment COM
   // A cancelled appointment cannot be reopened.
   await assertFails(col.doc("appt_u").update({ status: "UPCOMING", updatedAt: new Date(Date.now() - 500) }));
 });
+
+// ---------------------------------------------------------------------------
+// LOT 2 — Server-side professional bookings + anti double booking
+// ---------------------------------------------------------------------------
+function bookingData(uid, overrides = {}) {
+  const now = new Date(Date.now() - 3000);
+  return {
+    customerUid: uid,
+    ticketCode: "BZY-261210-ABCDEF",
+    serviceId: "srv_1",
+    serviceNameFr: "Brushing",
+    slotId: "2026-12-10_14-00",
+    dateLabel: "Jeu 10 Déc",
+    timeSlot: "14:00",
+    priceDzd: 2500,
+    status: "UPCOMING",
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+async function bookWithSlot(db, uid, bookingId, slotId = "2026-12-10_14-00", est = "est_pro_owned") {
+  const batch = db.batch();
+  const estRef = db.collection("establishments").doc(est);
+  batch.set(estRef.collection("slots").doc(slotId), {
+    bookingId,
+    customerUid: uid,
+    createdAt: new Date(Date.now() - 2000),
+  });
+  batch.set(estRef.collection("bookings").doc(bookingId), bookingData(uid, { slotId }));
+  return batch.commit();
+}
+
+test("Bookings: customer books a free slot; a second customer cannot double-book it", async () => {
+  await seedRoles();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await assertSucceeds(bookWithSlot(aliceDb, ALICE_UID, "bk_alice"));
+  await assertFails(bookWithSlot(bobDb, BOB_UID, "bk_bob")); // same slot already taken
+  await assertSucceeds(bookWithSlot(bobDb, BOB_UID, "bk_bob2", "2026-12-10_15-00"));
+});
+
+test("Bookings: cannot create without claiming the slot, nor for someone else, nor already COMPLETED", async () => {
+  await seedRoles();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bookings = aliceDb.collection("establishments").doc("est_pro_owned").collection("bookings");
+  await assertFails(bookings.doc("bk_noslot").set(bookingData(ALICE_UID)));
+  await assertFails(bookWithSlot(aliceDb, BOB_UID, "bk_spoof"));
+  const batch = aliceDb.batch();
+  const est = aliceDb.collection("establishments").doc("est_pro_owned");
+  batch.set(est.collection("slots").doc("2026-12-11_09-00"), { bookingId: "bk_done", customerUid: ALICE_UID, createdAt: new Date(Date.now() - 2000) });
+  batch.set(est.collection("bookings").doc("bk_done"), bookingData(ALICE_UID, { slotId: "2026-12-11_09-00", status: "COMPLETED" }));
+  await assertFails(batch.commit());
+});
+
+test("Bookings: owning pro sees and completes; other customers and other pros are denied", async () => {
+  await seedRoles();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertSucceeds(bookWithSlot(aliceDb, ALICE_UID, "bk_1"));
+  // a second establishment not owned by PRO_UID
+  await assertSucceeds(bookWithSlot(aliceDb, ALICE_UID, "bk_other", "2026-12-12_10-00", "est_other"));
+
+  const proDb = testEnv.authenticatedContext(PRO_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ref = (db, est, id) => db.collection("establishments").doc(est).collection("bookings").doc(id);
+  const later = () => new Date(Date.now() - 1000);
+
+  await assertSucceeds(ref(proDb, "est_pro_owned", "bk_1").get());
+  await assertSucceeds(proDb.collection("establishments").doc("est_pro_owned").collection("bookings").get());
+  await assertFails(ref(bobDb, "est_pro_owned", "bk_1").get());
+  await assertFails(ref(proDb, "est_other", "bk_other").get());
+  await assertFails(ref(proDb, "est_other", "bk_other").update({ status: "COMPLETED", updatedAt: later() }));
+
+  // pro cannot tamper price; can complete
+  await assertFails(ref(proDb, "est_pro_owned", "bk_1").update({ priceDzd: 1, updatedAt: later() }));
+  await assertSucceeds(ref(proDb, "est_pro_owned", "bk_1").update({ status: "COMPLETED", updatedAt: later() }));
+  // final status cannot change anymore
+  await assertFails(ref(proDb, "est_pro_owned", "bk_1").update({ status: "CANCELLED", updatedAt: later() }));
+});
+
+test("Bookings: customer can only cancel own UPCOMING booking, never complete it; no deletion", async () => {
+  await seedRoles();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  await assertSucceeds(bookWithSlot(aliceDb, ALICE_UID, "bk_c"));
+  const ref = aliceDb.collection("establishments").doc("est_pro_owned").collection("bookings").doc("bk_c");
+  await assertFails(ref.update({ status: "COMPLETED", updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(ref.delete());
+  await assertSucceeds(ref.update({ status: "CANCELLED", updatedAt: new Date(Date.now() - 1000) }));
+  // the customer frees the slot; a slot can never be overwritten in place
+  const slot = aliceDb.collection("establishments").doc("est_pro_owned").collection("slots").doc("2026-12-10_14-00");
+  await assertFails(slot.update({ bookingId: "bk_x" }));
+  await assertSucceeds(slot.delete());
+});
