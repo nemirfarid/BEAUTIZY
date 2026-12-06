@@ -9,7 +9,7 @@ import kotlinx.coroutines.tasks.await
  * LOT 1 — Server-side role source: Firestore document `roles/{uid}`.
  *
  * - Roles are granted and revoked ONLY from the Firebase console (see docs/ROLES_ADMIN.md).
- * - firestore.rules forbid any client write on `/roles/**`; the app only reads its own document.
+ * - firestore.rules forbid any client write on the roles collection; the app only reads its own document.
  * - Missing document, inactive document, read error or no Firebase => CUSTOMER only.
  * - ADMIN is never granted by default.
  */
