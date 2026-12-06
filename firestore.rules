@@ -1,0 +1,180 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && !id.matches('.*[/\\\\].*');
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidEstablishment(data) {
+      return data.keys().hasAll([
+        'nameFr', 'wilayaCode', 'communeNameFr', 'addressFr',
+        'rating', 'reviewCount', 'phone', 'startingPriceDzd', 'heroDrawableKey'
+      ]) &&
+      data.keys().hasOnly([
+        'nameFr', 'nameAr', 'nameEn',
+        'taglineFr', 'taglineAr', 'taglineEn',
+        'wilayaCode', 'communeNameFr', 'communeNameAr', 'communeNameEn',
+        'addressFr', 'addressAr', 'addressEn',
+        'openingHoursFr', 'openingHoursAr', 'openingHoursEn',
+        'categoryIds',
+        'rating', 'reviewCount', 'phone', 'startingPriceDzd',
+        'heroDrawableKey', 'updatedAt'
+      ]) &&
+      isNonEmptyString(data.nameFr, 1, 160) &&
+      isOptionalString(data, 'nameAr', 160) &&
+      isOptionalString(data, 'nameEn', 160) &&
+      isOptionalString(data, 'taglineFr', 240) &&
+      isOptionalString(data, 'taglineAr', 240) &&
+      isOptionalString(data, 'taglineEn', 240) &&
+      data.wilayaCode is int && data.wilayaCode >= 1 && data.wilayaCode <= 58 &&
+      isNonEmptyString(data.communeNameFr, 1, 100) &&
+      isOptionalString(data, 'communeNameAr', 100) &&
+      isOptionalString(data, 'communeNameEn', 100) &&
+      isNonEmptyString(data.addressFr, 1, 240) &&
+      isOptionalString(data, 'addressAr', 240) &&
+      isOptionalString(data, 'addressEn', 240) &&
+      isOptionalString(data, 'openingHoursFr', 120) &&
+      isOptionalString(data, 'openingHoursAr', 120) &&
+      isOptionalString(data, 'openingHoursEn', 120) &&
+      (!('categoryIds' in data) || (data.categoryIds is list && data.categoryIds.size() <= 10)) &&
+      data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+      data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 1000000 &&
+      isNonEmptyString(data.phone, 3, 40) &&
+      data.startingPriceDzd is int && data.startingPriceDzd >= 0 && data.startingPriceDzd <= 1000000 &&
+      isNonEmptyString(data.heroDrawableKey, 1, 80) &&
+      (!('updatedAt' in data) || (data.updatedAt is timestamp && data.updatedAt <= request.time));
+    }
+
+    function isValidAppointment(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'ticketCode', 'establishmentId', 'establishmentNameFr',
+        'serviceId', 'serviceNameFr', 'dateLabel', 'timeSlot',
+        'priceDzd', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'ticketCode', 'establishmentId',
+        'establishmentNameFr', 'establishmentNameAr', 'establishmentNameEn',
+        'serviceId', 'serviceNameFr', 'serviceNameAr', 'serviceNameEn',
+        'stylistNameFr', 'stylistNameAr',
+        'dateLabel', 'timeSlot', 'priceDzd', 'status', 'notes',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.userId == userId &&
+      isNonEmptyString(data.ticketCode, 1, 40) &&
+      isNonEmptyString(data.establishmentId, 1, 80) &&
+      isNonEmptyString(data.establishmentNameFr, 1, 120) &&
+      isOptionalString(data, 'establishmentNameAr', 120) &&
+      isOptionalString(data, 'establishmentNameEn', 120) &&
+      isNonEmptyString(data.serviceId, 1, 80) &&
+      isNonEmptyString(data.serviceNameFr, 1, 120) &&
+      isOptionalString(data, 'serviceNameAr', 120) &&
+      isOptionalString(data, 'serviceNameEn', 120) &&
+      isOptionalString(data, 'stylistNameFr', 80) &&
+      isOptionalString(data, 'stylistNameAr', 80) &&
+      isNonEmptyString(data.dateLabel, 1, 60) &&
+      isNonEmptyString(data.timeSlot, 1, 30) &&
+      data.priceDzd is int && data.priceDzd >= 0 && data.priceDzd <= 1000000 &&
+      data.status in ['UPCOMING', 'COMPLETED', 'CANCELLED'] &&
+      isOptionalString(data, 'notes', 300) &&
+      data.createdAt is timestamp && data.createdAt <= request.time &&
+      data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFavorite(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'establishmentId', 'establishmentNameFr', 'wilayaCode', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'userId', 'establishmentId',
+        'establishmentNameFr', 'establishmentNameAr', 'establishmentNameEn',
+        'communeNameFr', 'communeNameAr', 'communeNameEn',
+        'wilayaCode', 'rating', 'reviewCount', 'startingPriceDzd',
+        'heroDrawableKey', 'createdAt'
+      ]) &&
+      data.userId == userId &&
+      isNonEmptyString(data.establishmentId, 1, 80) &&
+      isNonEmptyString(data.establishmentNameFr, 1, 160) &&
+      isOptionalString(data, 'establishmentNameAr', 160) &&
+      isOptionalString(data, 'establishmentNameEn', 160) &&
+      isOptionalString(data, 'communeNameFr', 100) &&
+      isOptionalString(data, 'communeNameAr', 100) &&
+      isOptionalString(data, 'communeNameEn', 100) &&
+      data.wilayaCode is int && data.wilayaCode >= 1 && data.wilayaCode <= 58 &&
+      (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
+      (!('reviewCount' in data) || (data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 1000000)) &&
+      (!('startingPriceDzd' in data) || (data.startingPriceDzd is int && data.startingPriceDzd >= 0 && data.startingPriceDzd <= 1000000)) &&
+      isOptionalString(data, 'heroDrawableKey', 80) &&
+      data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /establishments/{establishmentId} {
+      allow get, list: if true;
+      allow create, update: if isAuthenticated() && isValidId(establishmentId) && isValidEstablishment(incoming());
+      allow delete: if false;
+    }
+
+    match /users/{userId}/appointments/{appointmentId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidId(appointmentId) && isValidAppointment(incoming(), userId);
+      allow update: if isOwner(userId) &&
+        isValidId(appointmentId) &&
+        isValidAppointment(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/favorites/{establishmentId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        isValidId(establishmentId) &&
+        isValidFavorite(incoming(), userId) &&
+        incoming().establishmentId == establishmentId;
+      allow update: if isOwner(userId) &&
+        isValidId(establishmentId) &&
+        isValidFavorite(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().establishmentId == existing().establishmentId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isOwner(userId);
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
