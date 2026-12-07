@@ -852,6 +852,22 @@ class ExampleRobolectricTest {
 
     @Test
     fun verifyTrilingualSwitchFourBusinessSpacesNavigationAndLocalExports() {
+        // Since LOT 1 a fresh install is CUSTOMER only. This test walks the four business spaces,
+        // so it grants the four fictitious roles itself (same principle as DzPhase2C / DzPhase5)
+        // instead of relying on roles left in the shared DataStore by other test classes.
+        val rolesRepo = com.example.data.BeautizyPreferencesRepository(
+            ApplicationProvider.getApplicationContext<Context>()
+        )
+        val allRoles = "CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN"
+        runBlocking {
+            rolesRepo.setAuthorizedRolesCsv(allRoles)
+            rolesRepo.setActiveRole("CUSTOMER")
+        }
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            runBlocking { rolesRepo.preferencesFlow.first().authorizedRolesCsv } == allRoles
+        }
+        composeTestRule.waitForIdle()
+
         // Verify FR (LTR), AR (RTL), EN (LTR) dictionaries
         assertFalse(AppStrings.french.isArabic)
         assertTrue(AppStrings.arabic.isArabic)
