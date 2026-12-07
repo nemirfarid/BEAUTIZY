@@ -89,6 +89,47 @@ sealed class RestoreExecutionResult {
 }
 
 object BackupRestoreManager {
+
+    /**
+     * LOT 2d: status kept when a MERGE restore meets an appointment that already exists locally
+     * (same ticketCode). [localStatus] is null for a row that does not exist yet: the backup value is
+     * restored as before. Otherwise the backup can only move the row FORWARD along BookingLifecycle:
+     * a final (COMPLETED / CANCELLED) or unknown local status is never changed, so a cancelled
+     * appointment is never reactivated and an unknown legacy value is never rewritten.
+     */
+    internal fun mergedAppointmentStatus(localStatus: String?, backupStatus: String): String {
+        if (localStatus == null) return backupStatus
+        val local = AppointmentStatus.fromCode(localStatus)
+        val backup = AppointmentStatus.fromCode(backupStatus)
+        if (local == AppointmentStatus.UNKNOWN || local.isFinal || backup == local) return localStatus
+        return if (isReachable(local, backup) { it.canTransitionTo(this) }) backupStatus else localStatus
+    }
+
+    /** Same principle for orders (same orderCode): DELIVERED, CANCELLED and unknown local values are kept. */
+    internal fun mergedOrderStatus(localStatus: String?, backupStatus: String): String {
+        if (localStatus == null) return backupStatus
+        val local = OrderStatus.fromCode(localStatus)
+        val backup = OrderStatus.fromCode(backupStatus)
+        if (local == OrderStatus.UNKNOWN || backup == local) return localStatus
+        return if (isReachable(local, backup) { it.canTransitionTo(this) }) backupStatus else localStatus
+    }
+
+    /** True if [target] can be reached from [from] through one or more allowed transitions. */
+    private inline fun <reified T : Enum<T>> isReachable(from: T, target: T, allowedFrom: T.(T) -> Boolean): Boolean {
+        val seen = mutableSetOf(from)
+        val queue = ArrayDeque(listOf(from))
+        while (queue.isNotEmpty()) {
+            val current = queue.removeFirst()
+            for (next in enumValues<T>()) {
+                if (next !in seen && next.allowedFrom(current)) {
+                    if (next == target) return true
+                    seen += next
+                    queue += next
+                }
+            }
+        }
+        return false
+    }
     const val SUPPORTED_FORMAT_VERSION = "BEAUTIZY_BACKUP_V1"
     const val BACKUP_FORMAT_VERSION = SUPPORTED_FORMAT_VERSION
     /**
@@ -591,7 +632,10 @@ object BackupRestoreManager {
                                 dateLabel = o.optString("dateLabel", ""),
                                 timeSlot = o.optString("timeSlot", ""),
                                 priceDzd = o.optInt("priceDzd", 0),
-                                status = o.optString("status", "UPCOMING"),
+                                status = mergedAppointmentStatus(
+                                    localStatus = existingAppointmentTickets[ticket]?.status,
+                                    backupStatus = o.optString("status", "UPCOMING")
+                                ),
                                 customerPhone = o.optString("customerPhone", ""),
                                 notes = o.optString("notes", ""),
                                 createdAt = o.optLong("createdAt", System.currentTimeMillis())
@@ -684,7 +728,10 @@ object BackupRestoreManager {
                                 deliveryFeeDzd = o.optInt("deliveryFeeDzd", 0),
                                 totalDzd = o.optInt("totalDzd", 0),
                                 paymentMethod = o.optString("paymentMethod", "COD"),
-                                status = o.optString("status", "PENDING"),
+                                status = mergedOrderStatus(
+                                    localStatus = existingOrderCodes[orderCode]?.status,
+                                    backupStatus = o.optString("status", "PENDING")
+                                ),
                                 loyaltyPointsEarned = o.optInt("loyaltyPointsEarned", 0),
                                 createdAt = o.optLong("createdAt", System.currentTimeMillis())
                             )

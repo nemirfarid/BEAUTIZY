@@ -1411,14 +1411,13 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             // LOT 2: only an UPCOMING appointment can be rescheduled (atomic compare-and-set).
-            val moved = dao.rescheduleAppointmentIfStatus(
+            val moved = dao.rescheduleAppointment(
                 id = appointmentId,
-                expectedStatus = AppointmentStatus.UPCOMING.code,
                 dateLabel = newDateLabel,
                 timeSlot = newTimeSlot,
                 notes = newNotes
             )
-            if (moved == 0) {
+            if (!moved) {
                 showFeedback(invalidTransitionMessage(latestPrefs.languageCode))
                 return@launch
             }
@@ -1472,12 +1471,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
      * LOT 2 — Applies an appointment status change only if the lifecycle allows it, atomically
      * (the row must still hold the status that was read). Returns false otherwise.
      */
-    private suspend fun transitionAppointment(appointmentId: Int, target: AppointmentStatus): Boolean {
-        val current = dao.getAppointmentById(appointmentId) ?: return false
-        val from = AppointmentStatus.fromCode(current.status)
-        if (!from.canTransitionTo(target)) return false
-        return dao.transitionAppointmentStatus(appointmentId, current.status, target.code) == 1
-    }
+    private suspend fun transitionAppointment(appointmentId: Int, target: AppointmentStatus): Boolean =
+        dao.transitionAppointment(appointmentId, target)
 
     private fun invalidTransitionMessage(lang: String): String = when (lang) {
         "ar" -> "لا يمكن تطبيق هذا التغيير على حالته الحالية."
@@ -2028,11 +2023,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 targetShopId = latestPrefs.ownedMerchantShopId
             ) ?: return@launch
             // LOT 2: enforce the order lifecycle (PENDING → CONFIRMED → SHIPPED → DELIVERED, or CANCELLED).
-            val current = dao.getOrderById(orderId)
-            val target = OrderStatus.fromCode(newStatus)
-            val allowed = current != null &&
-                OrderStatus.fromCode(current.status).canTransitionTo(target) &&
-                dao.transitionOrderStatus(orderId, current.status, target.code) == 1
+            val allowed = dao.transitionOrder(orderId, OrderStatus.fromCode(newStatus))
             if (!allowed) showFeedback(invalidTransitionMessage(latestPrefs.languageCode))
         }
     }

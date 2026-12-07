@@ -18,6 +18,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.io.IOException
@@ -271,259 +272,286 @@ data class AdminAuditLogEntity(
 )
 
 @Dao
-interface BeautizyDao {
+abstract class BeautizyDao {
     // --- Appointments ---
     @Query("SELECT * FROM appointments ORDER BY createdAt DESC")
-    fun getAllAppointments(): Flow<List<AppointmentEntity>>
+    abstract fun getAllAppointments(): Flow<List<AppointmentEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertAppointment(appointment: AppointmentEntity)
-
-    @Query("UPDATE appointments SET status = :newStatus WHERE id = :id")
-    suspend fun updateAppointmentStatus(id: Int, newStatus: String)
-
-    @Query("UPDATE appointments SET dateLabel = :dateLabel, timeSlot = :timeSlot, notes = :notes WHERE id = :id")
-    suspend fun updateAppointmentSchedule(id: Int, dateLabel: String, timeSlot: String, notes: String)
+    abstract suspend fun insertAppointment(appointment: AppointmentEntity)
 
     // --- LOT 2: integrity helpers ---
     @Query("SELECT * FROM appointments WHERE id = :id LIMIT 1")
-    suspend fun getAppointmentById(id: Int): AppointmentEntity?
+    abstract suspend fun getAppointmentById(id: Int): AppointmentEntity?
 
     @Query("SELECT COUNT(*) FROM appointments WHERE ticketCode = :ticketCode")
-    suspend fun countAppointmentsWithTicket(ticketCode: String): Int
+    abstract suspend fun countAppointmentsWithTicket(ticketCode: String): Int
 
     @Query("SELECT COUNT(*) FROM orders WHERE orderCode = :orderCode")
-    suspend fun countOrdersWithCode(orderCode: String): Int
+    abstract suspend fun countOrdersWithCode(orderCode: String): Int
 
     @Query("SELECT COUNT(*) FROM merchant_products WHERE sku = :sku")
-    suspend fun countProductsWithSku(sku: String): Int
+    abstract suspend fun countProductsWithSku(sku: String): Int
 
     @Query("SELECT * FROM orders WHERE id = :id LIMIT 1")
-    suspend fun getOrderById(id: Int): OrderEntity?
+    abstract suspend fun getOrderById(id: Int): OrderEntity?
+
+    // --- LOT 2d: the ONLY way to change the status (or the slot) of an appointment or an order. ---
+    // The raw compare-and-set queries are protected: callers must go through the transactional
+    // operations below, which read the row, check BookingLifecycle, then compare-and-set, all inside
+    // one Room transaction. An unknown stored status is never rewritten (UNKNOWN allows nothing).
 
     /** Compare-and-set: only changes the status if it still equals [expectedStatus]. Returns rows changed. */
     @Query("UPDATE appointments SET status = :newStatus WHERE id = :id AND status = :expectedStatus")
-    suspend fun transitionAppointmentStatus(id: Int, expectedStatus: String, newStatus: String): Int
+    protected abstract suspend fun casAppointmentStatus(id: Int, expectedStatus: String, newStatus: String): Int
 
     /** Compare-and-set reschedule: only an appointment still in [expectedStatus] is moved. */
     @Query("UPDATE appointments SET dateLabel = :dateLabel, timeSlot = :timeSlot, notes = :notes WHERE id = :id AND status = :expectedStatus")
-    suspend fun rescheduleAppointmentIfStatus(id: Int, expectedStatus: String, dateLabel: String, timeSlot: String, notes: String): Int
+    protected abstract suspend fun casRescheduleAppointment(id: Int, expectedStatus: String, dateLabel: String, timeSlot: String, notes: String): Int
 
+    /** Compare-and-set: only changes the status if it still equals [expectedStatus]. Returns rows changed. */
     @Query("UPDATE orders SET status = :newStatus WHERE id = :id AND status = :expectedStatus")
-    suspend fun transitionOrderStatus(id: Int, expectedStatus: String, newStatus: String): Int
+    protected abstract suspend fun casOrderStatus(id: Int, expectedStatus: String, newStatus: String): Int
+
+    /**
+     * Moves an appointment to [target] if, and only if, BookingLifecycle allows it from the stored status.
+     * Returns false for a missing row, a forbidden or stale transition, or a concurrent change.
+     */
+    @Transaction
+    open suspend fun transitionAppointment(id: Int, target: AppointmentStatus): Boolean {
+        val current = getAppointmentById(id) ?: return false
+        if (!AppointmentStatus.fromCode(current.status).canTransitionTo(target)) return false
+        // The stored value is the expected one, so a legacy mixed-case value still matches.
+        return casAppointmentStatus(id, current.status, target.code) == 1
+    }
+
+    /** Reschedules an appointment only while it is still UPCOMING. Returns false otherwise. */
+    @Transaction
+    open suspend fun rescheduleAppointment(id: Int, dateLabel: String, timeSlot: String, notes: String): Boolean {
+        val current = getAppointmentById(id) ?: return false
+        if (!AppointmentStatus.fromCode(current.status).canBeRescheduled) return false
+        return casRescheduleAppointment(id, current.status, dateLabel, timeSlot, notes) == 1
+    }
+
+    /** Moves an order to [target] if, and only if, BookingLifecycle allows it from the stored status. */
+    @Transaction
+    open suspend fun transitionOrder(id: Int, target: OrderStatus): Boolean {
+        val current = getOrderById(id) ?: return false
+        if (!OrderStatus.fromCode(current.status).canTransitionTo(target)) return false
+        return casOrderStatus(id, current.status, target.code) == 1
+    }
 
     // Restore-only upserts (backup merge by business key keeps the existing row id).
-    @Upsert suspend fun upsertAppointmentRecord(appointment: AppointmentEntity)
-    @Upsert suspend fun upsertCustomProServiceRecord(service: CustomServiceEntity)
-    @Upsert suspend fun upsertOrderRecord(order: OrderEntity)
-    @Upsert suspend fun upsertSupplierRecord(supplier: SupplierEntity)
-    @Upsert suspend fun upsertMerchantTransactionRecord(tx: MerchantTransactionEntity)
-    @Upsert suspend fun upsertProClientRecord(client: ProClientEntity)
+    // Only BackupRestoreManager may call the appointment / order upserts (checked by Lot2dDaoGuardTest).
+    @Upsert abstract suspend fun upsertAppointmentRecord(appointment: AppointmentEntity)
+    @Upsert abstract suspend fun upsertCustomProServiceRecord(service: CustomServiceEntity)
+    @Upsert abstract suspend fun upsertOrderRecord(order: OrderEntity)
+    @Upsert abstract suspend fun upsertSupplierRecord(supplier: SupplierEntity)
+    @Upsert abstract suspend fun upsertMerchantTransactionRecord(tx: MerchantTransactionEntity)
+    @Upsert abstract suspend fun upsertProClientRecord(client: ProClientEntity)
 
     // --- Favorites ---
     @Query("SELECT * FROM favorites ORDER BY addedAt DESC")
-    fun getAllFavorites(): Flow<List<FavoriteEntity>>
+    abstract fun getAllFavorites(): Flow<List<FavoriteEntity>>
 
     @Upsert
-    suspend fun insertFavorite(favorite: FavoriteEntity)
+    abstract suspend fun insertFavorite(favorite: FavoriteEntity)
 
     @Query("DELETE FROM favorites WHERE itemId = :itemId")
-    suspend fun deleteFavorite(itemId: String)
+    abstract suspend fun deleteFavorite(itemId: String)
 
     // --- Cart ---
     @Query("SELECT * FROM cart_items ORDER BY addedAt ASC")
-    fun getAllCartItems(): Flow<List<CartItemEntity>>
+    abstract fun getAllCartItems(): Flow<List<CartItemEntity>>
 
     @Upsert
-    suspend fun upsertCartItem(cartItem: CartItemEntity)
+    abstract suspend fun upsertCartItem(cartItem: CartItemEntity)
 
     @Query("DELETE FROM cart_items WHERE productId = :productId")
-    suspend fun deleteCartItem(productId: String)
+    abstract suspend fun deleteCartItem(productId: String)
 
     @Query("DELETE FROM cart_items")
-    suspend fun clearCart()
+    abstract suspend fun clearCart()
 
     // --- Pro Custom Services ---
     @Query("SELECT * FROM custom_pro_services ORDER BY id DESC")
-    fun getCustomProServices(): Flow<List<CustomServiceEntity>>
+    abstract fun getCustomProServices(): Flow<List<CustomServiceEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertCustomProService(service: CustomServiceEntity)
+    abstract suspend fun insertCustomProService(service: CustomServiceEntity)
 
     @Query("UPDATE custom_pro_services SET isAvailable = :isAvailable, priceDzd = :priceDzd WHERE id = :id")
-    suspend fun updateCustomProService(id: Int, isAvailable: Boolean, priceDzd: Int)
+    abstract suspend fun updateCustomProService(id: Int, isAvailable: Boolean, priceDzd: Int)
 
     @Query("DELETE FROM custom_pro_services WHERE id = :id")
-    suspend fun deleteCustomProService(id: Int)
+    abstract suspend fun deleteCustomProService(id: Int)
 
     // --- Establishment Moderation ---
     @Query("SELECT * FROM establishment_moderation ORDER BY establishmentId ASC")
-    fun getAllModerationEstablishments(): Flow<List<EstablishmentModerationEntity>>
+    abstract fun getAllModerationEstablishments(): Flow<List<EstablishmentModerationEntity>>
 
     @Upsert
-    suspend fun upsertModerationEstablishment(item: EstablishmentModerationEntity)
+    abstract suspend fun upsertModerationEstablishment(item: EstablishmentModerationEntity)
 
     @Query("UPDATE establishment_moderation SET status = :newStatus WHERE establishmentId = :id")
-    suspend fun updateModerationStatus(id: String, newStatus: String)
+    abstract suspend fun updateModerationStatus(id: String, newStatus: String)
 
     // --- Notifications ---
     @Query("SELECT * FROM notifications ORDER BY id DESC")
-    fun getAllNotifications(): Flow<List<NotificationEntity>>
+    abstract fun getAllNotifications(): Flow<List<NotificationEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertNotification(notification: NotificationEntity)
+    abstract suspend fun insertNotification(notification: NotificationEntity)
 
     @Query("UPDATE notifications SET isRead = 1")
-    suspend fun markAllNotificationsRead()
+    abstract suspend fun markAllNotificationsRead()
 
     // --- Orders (Marketplace + POS) ---
     @Query("SELECT * FROM orders ORDER BY createdAt DESC")
-    fun getAllOrders(): Flow<List<OrderEntity>>
+    abstract fun getAllOrders(): Flow<List<OrderEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertOrder(order: OrderEntity)
+    abstract suspend fun insertOrder(order: OrderEntity)
 
-    @Query("UPDATE orders SET status = :newStatus WHERE id = :id")
-    suspend fun updateOrderStatus(id: Int, newStatus: String)
 
     // --- Merchant Products & Stock ---
     @Query("SELECT * FROM merchant_products ORDER BY nameFr ASC")
-    fun getAllMerchantProducts(): Flow<List<MerchantProductEntity>>
+    abstract fun getAllMerchantProducts(): Flow<List<MerchantProductEntity>>
 
     @Upsert
-    suspend fun upsertMerchantProduct(product: MerchantProductEntity)
+    abstract suspend fun upsertMerchantProduct(product: MerchantProductEntity)
 
     @Query("UPDATE merchant_products SET stockQuantity = :newStock WHERE productId = :productId")
-    suspend fun updateProductStock(productId: String, newStock: Int)
+    abstract suspend fun updateProductStock(productId: String, newStock: Int)
 
     @Query("UPDATE merchant_products SET salePriceDzd = :newPrice WHERE productId = :productId")
-    suspend fun updateProductPrice(productId: String, newPrice: Int)
+    abstract suspend fun updateProductPrice(productId: String, newPrice: Int)
 
     @Query("DELETE FROM merchant_products WHERE productId = :productId")
-    suspend fun deleteMerchantProduct(productId: String)
+    abstract suspend fun deleteMerchantProduct(productId: String)
 
     // --- Suppliers ---
     @Query("SELECT * FROM suppliers ORDER BY id DESC")
-    fun getAllSuppliers(): Flow<List<SupplierEntity>>
+    abstract fun getAllSuppliers(): Flow<List<SupplierEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertSupplier(supplier: SupplierEntity)
+    abstract suspend fun insertSupplier(supplier: SupplierEntity)
 
     @Query("UPDATE suppliers SET balanceDzd = :newBalance WHERE id = :id")
-    suspend fun updateSupplierBalance(id: Int, newBalance: Int)
+    abstract suspend fun updateSupplierBalance(id: Int, newBalance: Int)
 
     @Query("DELETE FROM suppliers WHERE id = :id")
-    suspend fun deleteSupplier(id: Int)
+    abstract suspend fun deleteSupplier(id: Int)
 
     // --- Merchant Financial Ledger ---
     @Query("SELECT * FROM merchant_transactions ORDER BY timestamp DESC")
-    fun getAllMerchantTransactions(): Flow<List<MerchantTransactionEntity>>
+    abstract fun getAllMerchantTransactions(): Flow<List<MerchantTransactionEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertMerchantTransaction(tx: MerchantTransactionEntity)
+    abstract suspend fun insertMerchantTransaction(tx: MerchantTransactionEntity)
 
     // --- Pro Profile, Team, Gallery, Clients ---
     @Query("SELECT * FROM pro_profile LIMIT 1")
-    fun getProProfile(): Flow<ProProfileEntity?>
+    abstract fun getProProfile(): Flow<ProProfileEntity?>
 
     @Upsert
-    suspend fun upsertProProfile(profile: ProProfileEntity)
+    abstract suspend fun upsertProProfile(profile: ProProfileEntity)
 
     @Query("SELECT * FROM pro_team ORDER BY id DESC")
-    fun getAllProTeamMembers(): Flow<List<ProTeamMemberEntity>>
+    abstract fun getAllProTeamMembers(): Flow<List<ProTeamMemberEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertProTeamMember(member: ProTeamMemberEntity)
+    abstract suspend fun insertProTeamMember(member: ProTeamMemberEntity)
 
     @Query("UPDATE pro_team SET isAvailable = :isAvailable WHERE id = :id")
-    suspend fun updateProTeamAvailability(id: Int, isAvailable: Boolean)
+    abstract suspend fun updateProTeamAvailability(id: Int, isAvailable: Boolean)
 
     @Query("DELETE FROM pro_team WHERE id = :id")
-    suspend fun deleteProTeamMember(id: Int)
+    abstract suspend fun deleteProTeamMember(id: Int)
 
     @Query("SELECT * FROM pro_gallery ORDER BY addedAt DESC")
-    fun getAllProGallery(): Flow<List<ProGalleryEntity>>
+    abstract fun getAllProGallery(): Flow<List<ProGalleryEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertProGalleryPhoto(photo: ProGalleryEntity)
+    abstract suspend fun insertProGalleryPhoto(photo: ProGalleryEntity)
 
     @Query("DELETE FROM pro_gallery WHERE id = :id")
-    suspend fun deleteProGalleryPhoto(id: Int)
+    abstract suspend fun deleteProGalleryPhoto(id: Int)
 
     @Query("SELECT * FROM pro_clients ORDER BY totalSpentDzd DESC")
-    fun getAllProClients(): Flow<List<ProClientEntity>>
+    abstract fun getAllProClients(): Flow<List<ProClientEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertProClient(client: ProClientEntity)
+    abstract suspend fun insertProClient(client: ProClientEntity)
 
     @Query("UPDATE pro_clients SET visitsCount = visitsCount + 1, totalSpentDzd = totalSpentDzd + :amountDzd, loyaltyPoints = loyaltyPoints + :points, lastVisitLabel = :visitLabel WHERE id = :id")
-    suspend fun logClientVisit(id: Int, amountDzd: Int, points: Int, visitLabel: String)
+    abstract suspend fun logClientVisit(id: Int, amountDzd: Int, points: Int, visitLabel: String)
 
     // --- Admin Users, Categories & Audit Logs ---
     @Query("SELECT * FROM admin_users ORDER BY id DESC")
-    fun getAllAdminUsers(): Flow<List<AdminUserEntity>>
+    abstract fun getAllAdminUsers(): Flow<List<AdminUserEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertAdminUser(user: AdminUserEntity)
+    abstract suspend fun insertAdminUser(user: AdminUserEntity)
 
     @Query("UPDATE admin_users SET status = :status, isVerified = :isVerified WHERE id = :id")
-    suspend fun updateAdminUserStatus(id: Int, status: String, isVerified: Boolean)
+    abstract suspend fun updateAdminUserStatus(id: Int, status: String, isVerified: Boolean)
 
     @Query("SELECT * FROM admin_categories ORDER BY sortOrder ASC")
-    fun getAllAdminCategories(): Flow<List<AdminCategoryEntity>>
+    abstract fun getAllAdminCategories(): Flow<List<AdminCategoryEntity>>
 
     @Upsert
-    suspend fun upsertAdminCategory(cat: AdminCategoryEntity)
+    abstract suspend fun upsertAdminCategory(cat: AdminCategoryEntity)
 
     @Query("UPDATE admin_categories SET isActive = :isActive WHERE id = :id")
-    suspend fun updateAdminCategoryActive(id: String, isActive: Boolean)
+    abstract suspend fun updateAdminCategoryActive(id: String, isActive: Boolean)
 
     @Query("SELECT * FROM admin_audit_logs ORDER BY timestamp DESC")
-    fun getAllAdminAuditLogs(): Flow<List<AdminAuditLogEntity>>
+    abstract fun getAllAdminAuditLogs(): Flow<List<AdminAuditLogEntity>>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insertAdminAuditLog(log: AdminAuditLogEntity)
+    abstract suspend fun insertAdminAuditLog(log: AdminAuditLogEntity)
 
     // --- V3 Scalable Sync Outbox Queue ---
     @Query("SELECT * FROM sync_outbox ORDER BY updatedAt DESC")
-    fun getAllSyncOutboxItems(): Flow<List<SyncOutboxEntity>>
+    abstract fun getAllSyncOutboxItems(): Flow<List<SyncOutboxEntity>>
 
     @Upsert
-    suspend fun upsertSyncOutboxItem(item: SyncOutboxEntity)
+    abstract suspend fun upsertSyncOutboxItem(item: SyncOutboxEntity)
 
     @Query("UPDATE sync_outbox SET syncStatus = :newStatus, updatedAt = :updatedAt, conflictNote = :note WHERE uuid = :uuid")
-    suspend fun updateSyncOutboxStatus(uuid: String, newStatus: String, updatedAt: Long, note: String)
+    abstract suspend fun updateSyncOutboxStatus(uuid: String, newStatus: String, updatedAt: Long, note: String)
 
     @Query("DELETE FROM sync_outbox WHERE syncStatus = 'SYNCED'")
-    suspend fun purgeSyncedOutboxItems()
+    abstract suspend fun purgeSyncedOutboxItems()
 
     // --- Explicit Confirmed-Restore Helpers (Only invoked after user confirmation) ---
     @Query("DELETE FROM appointments")
-    suspend fun clearAppointmentsTable()
+    abstract suspend fun clearAppointmentsTable()
 
     @Query("DELETE FROM favorites")
-    suspend fun clearFavoritesTable()
+    abstract suspend fun clearFavoritesTable()
 
     @Query("DELETE FROM custom_pro_services")
-    suspend fun clearCustomProServicesTable()
+    abstract suspend fun clearCustomProServicesTable()
 
     @Query("DELETE FROM establishment_moderation")
-    suspend fun clearEstablishmentModerationTable()
+    abstract suspend fun clearEstablishmentModerationTable()
 
     @Query("DELETE FROM orders")
-    suspend fun clearOrdersTable()
+    abstract suspend fun clearOrdersTable()
 
     @Query("DELETE FROM merchant_products")
-    suspend fun clearMerchantProductsTable()
+    abstract suspend fun clearMerchantProductsTable()
 
     @Query("DELETE FROM suppliers")
-    suspend fun clearSuppliersTable()
+    abstract suspend fun clearSuppliersTable()
 
     @Query("DELETE FROM merchant_transactions")
-    suspend fun clearMerchantTransactionsTable()
+    abstract suspend fun clearMerchantTransactionsTable()
 
     @Query("DELETE FROM pro_clients")
-    suspend fun clearProClientsTable()
+    abstract suspend fun clearProClientsTable()
 }
 
 // =====================================================================

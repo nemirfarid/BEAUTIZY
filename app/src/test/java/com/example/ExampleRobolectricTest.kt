@@ -629,7 +629,7 @@ class ExampleRobolectricTest {
             )
         )
         // Reschedule appointment
-        dao1.updateAppointmentSchedule(101, "2026-12-16", "14:30", "Reporté au lendemain")
+        assertTrue(dao1.rescheduleAppointment(101, "2026-12-16", "14:30", "Reporté au lendemain"))
         assertEquals("14:30", dao1.getAllAppointments().first().first().timeSlot)
 
         // Phase P6: Professional Journey (Establishment creation + custom service + client CRM + appointment confirmation)
@@ -756,7 +756,9 @@ class ExampleRobolectricTest {
                 referenceCode = "EXP-ORAN-01"
             )
         )
-        dao1.updateOrderStatus(201, "DELIVERED")
+        // LOT 2d: the order is CONFIRMED, so it goes through SHIPPED before DELIVERED (lifecycle enforced by the DAO).
+        assertTrue(dao1.transitionOrder(201, com.example.data.OrderStatus.SHIPPED))
+        assertTrue(dao1.transitionOrder(201, com.example.data.OrderStatus.DELIVERED))
 
         // Phase P8: Enqueue SyncOutbox record
         SyncArchitectureManager.enqueueLocalOperation(

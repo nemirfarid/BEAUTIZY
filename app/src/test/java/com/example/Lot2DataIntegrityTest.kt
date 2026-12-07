@@ -290,9 +290,9 @@ class Lot2DataIntegrityTest {
             assertEquals(1, dao.countAppointmentsWithTicket("BZY-1"))
 
             // Compare-and-set: second concurrent transition loses, final status cannot be reopened.
-            assertEquals(1, dao.transitionAppointmentStatus(stored.id, "UPCOMING", "CANCELLED"))
-            assertEquals(0, dao.transitionAppointmentStatus(stored.id, "UPCOMING", "COMPLETED"))
-            assertEquals(0, dao.rescheduleAppointmentIfStatus(stored.id, "UPCOMING", "Mar", "11:00", ""))
+            assertTrue(dao.transitionAppointment(stored.id, AppointmentStatus.CANCELLED))
+            assertFalse(dao.transitionAppointment(stored.id, AppointmentStatus.COMPLETED))
+            assertFalse(dao.rescheduleAppointment(stored.id, "Mar", "11:00", ""))
             assertEquals("CANCELLED", dao.getAppointmentById(stored.id)?.status)
 
             // Upsert of natural keys updates in place (no delete + re-insert).

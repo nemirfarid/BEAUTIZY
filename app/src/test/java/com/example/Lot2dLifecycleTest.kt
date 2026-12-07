@@ -25,10 +25,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * LOT 2d, step 1: tests only, no behaviour change.
- * Pins the CURRENT lifecycle of appointments and orders (BookingLifecycle.kt), the handling of
- * legacy / unknown statuses, the SQL compare-and-set of the DAO, its behaviour under concurrency
- * and the preservation of untouched data. Temporary databases with fictitious data only.
+ * LOT 2d: lifecycle of appointments and orders (BookingLifecycle.kt), legacy / unknown statuses,
+ * the transactional DAO operations (read + lifecycle check + compare-and-set), their behaviour
+ * under concurrency and the preservation of untouched data. Temporary databases, fictitious data only.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -96,66 +95,89 @@ class Lot2dLifecycleTest {
         }
     }
 
-    // ------------------------------------------------------------------ Room compare-and-set
-
-    /** Same sequence as BeautizyViewModel.transitionAppointment: read, check lifecycle, compare-and-set. */
-    private suspend fun guardedAppointmentTransition(dao: BeautizyDao, id: Int, target: AppointmentStatus): Boolean {
-        val current = dao.getAppointmentById(id) ?: return false
-        if (!AppointmentStatus.fromCode(current.status).canTransitionTo(target)) return false
-        return dao.transitionAppointmentStatus(id, current.status, target.code) == 1
-    }
-
-    /** Same sequence as BeautizyViewModel.updateOrderStatus (after the permission check). */
-    private suspend fun guardedOrderTransition(dao: BeautizyDao, id: Int, target: OrderStatus): Boolean {
-        val current = dao.getOrderById(id) ?: return false
-        return OrderStatus.fromCode(current.status).canTransitionTo(target) &&
-            dao.transitionOrderStatus(id, current.status, target.code) == 1
-    }
+    // ------------------------------------------------------------------ Room transactional operations
+    // LOT 2d step 2: the tests call the DAO operations themselves (read + lifecycle check +
+    // compare-and-set in one Room transaction); the raw compare-and-set queries are protected.
 
     @Test
-    fun appointmentCompareAndSet_appliesOnlyFromTheExpectedStatus() = withDb { dao ->
+    fun appointmentOperations_followTheLifecycle() = withDb { dao ->
         dao.insertAppointment(appt("BZY-CAS-1"))
         val id = dao.getAllAppointments().first().single().id
 
-        // Stale expected status: nothing written.
-        assertEquals(0, dao.transitionAppointmentStatus(id, "CANCELLED", "COMPLETED"))
-        assertEquals(0, dao.rescheduleAppointmentIfStatus(id, "COMPLETED", "Mar", "11:00", "x"))
-        assertEquals("UPCOMING", dao.getAppointmentById(id)?.status)
-        assertEquals("10:00", dao.getAppointmentById(id)?.timeSlot)
-
-        // Reschedule keeps UPCOMING, then a guarded transition closes it, then everything is refused.
-        assertEquals(1, dao.rescheduleAppointmentIfStatus(id, "UPCOMING", "Mar", "11:00", "moved"))
-        assertTrue(guardedAppointmentTransition(dao, id, AppointmentStatus.COMPLETED))
-        assertFalse(guardedAppointmentTransition(dao, id, AppointmentStatus.CANCELLED))
-        assertEquals(0, dao.rescheduleAppointmentIfStatus(id, "UPCOMING", "Mer", "12:00", ""))
+        // Reschedule keeps UPCOMING, then the appointment is closed, then everything is refused.
+        assertTrue(dao.rescheduleAppointment(id, "Mar", "11:00", "moved"))
+        assertFalse(dao.transitionAppointment(id, AppointmentStatus.UPCOMING))
+        assertFalse(dao.transitionAppointment(id, AppointmentStatus.UNKNOWN))
+        assertTrue(dao.transitionAppointment(id, AppointmentStatus.COMPLETED))
+        assertFalse(dao.transitionAppointment(id, AppointmentStatus.COMPLETED)) // double validation
+        assertFalse(dao.transitionAppointment(id, AppointmentStatus.CANCELLED))
+        assertFalse(dao.rescheduleAppointment(id, "Mer", "12:00", ""))
         val final = dao.getAppointmentById(id)
         assertEquals("COMPLETED", final?.status)
         assertEquals("Mar", final?.dateLabel)
         assertEquals("11:00", final?.timeSlot)
-        assertFalse(guardedAppointmentTransition(dao, 999_999, AppointmentStatus.CANCELLED))
+        assertEquals("moved", final?.notes)
+
+        dao.insertAppointment(appt("BZY-CAS-2"))
+        val id2 = dao.getAllAppointments().first().first { it.ticketCode == "BZY-CAS-2" }.id
+        assertTrue(dao.transitionAppointment(id2, AppointmentStatus.CANCELLED))
+        for (target in AppointmentStatus.entries) assertFalse("CANCELLED -> $target", dao.transitionAppointment(id2, target))
+        assertFalse(dao.rescheduleAppointment(id2, "Mer", "12:00", ""))
+        assertEquals("CANCELLED", dao.getAppointmentById(id2)?.status)
+
+        // Missing rows are refused, nothing is created.
+        assertFalse(dao.transitionAppointment(999_999, AppointmentStatus.CANCELLED))
+        assertFalse(dao.rescheduleAppointment(999_999, "Mar", "11:00", ""))
+        assertEquals(2, dao.getAllAppointments().first().size)
     }
 
     @Test
-    fun orderCompareAndSet_followsTheLifecycleAndRefusesStaleOrFinalStatuses() = withDb { dao ->
+    fun orderOperations_followTheLifecycleAndRefuseFinalStatuses() = withDb { dao ->
         dao.insertOrder(order("ORD-CAS-1", "PENDING"))
         val id = dao.getAllOrders().first().single().id
 
-        assertEquals(0, dao.transitionOrderStatus(id, "CONFIRMED", "SHIPPED"))
-        assertEquals("PENDING", dao.getOrderById(id)?.status)
-
-        assertFalse(guardedOrderTransition(dao, id, OrderStatus.DELIVERED)) // skipping steps
-        assertTrue(guardedOrderTransition(dao, id, OrderStatus.CONFIRMED))
-        assertFalse(guardedOrderTransition(dao, id, OrderStatus.CONFIRMED)) // double validation
-        assertTrue(guardedOrderTransition(dao, id, OrderStatus.SHIPPED))
-        assertTrue(guardedOrderTransition(dao, id, OrderStatus.DELIVERED))
-        for (target in OrderStatus.entries) assertFalse("DELIVERED -> $target", guardedOrderTransition(dao, id, target))
+        assertFalse(dao.transitionOrder(id, OrderStatus.SHIPPED)) // skipping steps
+        assertFalse(dao.transitionOrder(id, OrderStatus.DELIVERED))
+        assertTrue(dao.transitionOrder(id, OrderStatus.CONFIRMED))
+        assertFalse(dao.transitionOrder(id, OrderStatus.CONFIRMED)) // double validation
+        assertFalse(dao.transitionOrder(id, OrderStatus.PENDING)) // going back
+        assertTrue(dao.transitionOrder(id, OrderStatus.SHIPPED))
+        assertTrue(dao.transitionOrder(id, OrderStatus.DELIVERED))
+        for (target in OrderStatus.entries) assertFalse("DELIVERED -> $target", dao.transitionOrder(id, target))
         assertEquals("DELIVERED", dao.getOrderById(id)?.status)
 
         dao.insertOrder(order("ORD-CAS-2", "PENDING"))
         val id2 = dao.getAllOrders().first().first { it.orderCode == "ORD-CAS-2" }.id
-        assertTrue(guardedOrderTransition(dao, id2, OrderStatus.CANCELLED))
-        for (target in OrderStatus.entries) assertFalse("CANCELLED -> $target", guardedOrderTransition(dao, id2, target))
+        assertTrue(dao.transitionOrder(id2, OrderStatus.CANCELLED))
+        for (target in OrderStatus.entries) assertFalse("CANCELLED -> $target", dao.transitionOrder(id2, target))
         assertEquals("CANCELLED", dao.getOrderById(id2)?.status)
+
+        assertFalse(dao.transitionOrder(999_999, OrderStatus.CONFIRMED))
+        assertEquals(2, dao.getAllOrders().first().size)
+    }
+
+    @Test
+    fun everyStoredStatus_crossEveryTarget_matchesTheLifecycle() = withDb { dao ->
+        // Each (stored value, target) pair on a fresh row: the DAO result equals the lifecycle answer,
+        // and a refused call leaves the row byte-for-byte identical.
+        val storedAppointmentValues = AppointmentStatus.entries.map { it.code } + listOf("cancelled", " Upcoming", "WEIRD", "")
+        var n = 0
+        for (stored in storedAppointmentValues) for (target in AppointmentStatus.entries) {
+            dao.insertAppointment(appt("BZY-X-${n++}", status = stored))
+            val row = dao.getAllAppointments().first().first { it.ticketCode == "BZY-X-${n - 1}" }
+            val expected = AppointmentStatus.fromCode(stored).canTransitionTo(target)
+            assertEquals("'$stored' -> $target", expected, dao.transitionAppointment(row.id, target))
+            val after = dao.getAppointmentById(row.id)
+            assertEquals(if (expected) row.copy(status = target.code) else row, after)
+        }
+        val storedOrderValues = OrderStatus.entries.map { it.code } + listOf("shipped", "Pending ", "RETURNED", "")
+        for (stored in storedOrderValues) for (target in OrderStatus.entries) {
+            dao.insertOrder(order("ORD-X-${n++}", stored))
+            val row = dao.getAllOrders().first().first { it.orderCode == "ORD-X-${n - 1}" }
+            val expected = OrderStatus.fromCode(stored).canTransitionTo(target)
+            assertEquals("'$stored' -> $target", expected, dao.transitionOrder(row.id, target))
+            assertEquals(if (expected) row.copy(status = target.code) else row, dao.getOrderById(row.id))
+        }
     }
 
     @Test
@@ -171,25 +193,25 @@ class Lot2dLifecycleTest {
         // Unknown and final legacy values: every transition and reschedule is refused, the row is untouched.
         for (i in 0..4) {
             val row = apptRows.getValue("BZY-LEG-$i")
-            for (target in AppointmentStatus.entries) assertFalse(guardedAppointmentTransition(dao, row.id, target))
-            assertEquals(0, dao.rescheduleAppointmentIfStatus(row.id, "UPCOMING", "X", "Y", "Z"))
+            for (target in AppointmentStatus.entries) assertFalse(dao.transitionAppointment(row.id, target))
+            assertFalse(dao.rescheduleAppointment(row.id, "X", "Y", "Z"))
             assertEquals(row, dao.getAppointmentById(row.id))
         }
         for (i in 0..3) {
             val row = orderRows.getValue("ORD-LEG-$i")
-            for (target in OrderStatus.entries) assertFalse(guardedOrderTransition(dao, row.id, target))
+            for (target in OrderStatus.entries) assertFalse(dao.transitionOrder(row.id, target))
             assertEquals(row, dao.getOrderById(row.id))
         }
 
-        // Mixed case: the SQL comparison is case-sensitive, so the normalised code alone would not match;
-        // the stored value is used as the expected status, as the ViewModel does.
+        // Mixed case: the stored value is used as the expected status, so the legacy row still moves.
         val upcoming = apptRows.getValue("BZY-LEG-5")
-        assertEquals(0, dao.transitionAppointmentStatus(upcoming.id, "UPCOMING", "CANCELLED"))
-        assertTrue(guardedAppointmentTransition(dao, upcoming.id, AppointmentStatus.CANCELLED))
+        assertTrue(dao.rescheduleAppointment(upcoming.id, "Mar", "11:00", ""))
+        assertEquals("Upcoming", dao.getAppointmentById(upcoming.id)?.status) // reschedule never rewrites status
+        assertTrue(dao.transitionAppointment(upcoming.id, AppointmentStatus.CANCELLED))
         assertEquals("CANCELLED", dao.getAppointmentById(upcoming.id)?.status)
 
         val pending = orderRows.getValue("ORD-LEG-4")
-        assertTrue(guardedOrderTransition(dao, pending.id, OrderStatus.CONFIRMED))
+        assertTrue(dao.transitionOrder(pending.id, OrderStatus.CONFIRMED))
         assertEquals("CONFIRMED", dao.getOrderById(pending.id)?.status)
     }
 
@@ -202,8 +224,8 @@ class Lot2dLifecycleTest {
         val targetAppt = apptsBefore.values.first { it.ticketCode == "BZY-KEEP-2" }
         val targetOrder = ordersBefore.values.first { it.orderCode == "ORD-KEEP-2" }
 
-        assertTrue(guardedAppointmentTransition(dao, targetAppt.id, AppointmentStatus.CANCELLED))
-        assertTrue(guardedOrderTransition(dao, targetOrder.id, OrderStatus.CONFIRMED))
+        assertTrue(dao.transitionAppointment(targetAppt.id, AppointmentStatus.CANCELLED))
+        assertTrue(dao.transitionOrder(targetOrder.id, OrderStatus.CONFIRMED))
 
         val apptsAfter = dao.getAllAppointments().first().associateBy { it.id }
         val ordersAfter = dao.getAllOrders().first().associateBy { it.id }
@@ -226,21 +248,31 @@ class Lot2dLifecycleTest {
         repeat(ROUNDS) { round ->
             dao.insertAppointment(appt("BZY-CONC-$round"))
             val id = dao.getAllAppointments().first().first { it.ticketCode == "BZY-CONC-$round" }.id
-            val gate = CompletableDeferred<Unit>()
-            val results = coroutineScope {
-                val jobs = (0 until N).map { i ->
-                    val target = if (i % 2 == 0) AppointmentStatus.CANCELLED else AppointmentStatus.COMPLETED
-                    async(Dispatchers.IO) {
-                        gate.await()
-                        target to dao.transitionAppointmentStatus(id, "UPCOMING", target.code)
-                    }
-                }
-                gate.complete(Unit)
-                jobs.awaitAll()
+            val results = race(N) { i ->
+                val target = if (i % 2 == 0) AppointmentStatus.CANCELLED else AppointmentStatus.COMPLETED
+                target to dao.transitionAppointment(id, target)
             }
-            val winners = results.filter { it.second == 1 }
+            val winners = results.filter { it.second }
             assertEquals("round $round", 1, winners.size)
             assertEquals(winners.single().first.code, dao.getAppointmentById(id)?.status)
+        }
+    }
+
+    @Test
+    fun concurrentCancelAndReschedule_neverMoveAClosedAppointment() = withFileDb("lot2d_conc_resched") { dao ->
+        repeat(ROUNDS) { round ->
+            dao.insertAppointment(appt("BZY-RS-$round"))
+            val id = dao.getAllAppointments().first().first { it.ticketCode == "BZY-RS-$round" }.id
+            val results = race(N) { i ->
+                if (i == 0) "cancel" to dao.transitionAppointment(id, AppointmentStatus.CANCELLED)
+                else "move$i" to dao.rescheduleAppointment(id, "J$i", "H$i", "N$i")
+            }
+            assertTrue(results.single { it.first == "cancel" }.second)
+            val row = dao.getAppointmentById(id)!!
+            assertEquals("CANCELLED", row.status)
+            // Once cancelled nothing can move it: the stored slot is the original one or one written before the cancel.
+            assertFalse(dao.rescheduleAppointment(id, "Z", "Z", "Z"))
+            assertEquals(row, dao.getAppointmentById(id))
         }
     }
 
@@ -249,43 +281,33 @@ class Lot2dLifecycleTest {
         repeat(ROUNDS) { round ->
             dao.insertOrder(order("ORD-CONC-$round", "SHIPPED"))
             val id = dao.getAllOrders().first().first { it.orderCode == "ORD-CONC-$round" }.id
-            val gate = CompletableDeferred<Unit>()
-            val results = coroutineScope {
-                val jobs = (0 until N).map { i ->
-                    val target = if (i % 2 == 0) OrderStatus.DELIVERED else OrderStatus.CANCELLED
-                    async(Dispatchers.IO) {
-                        gate.await()
-                        target to dao.transitionOrderStatus(id, "SHIPPED", target.code)
-                    }
-                }
-                gate.complete(Unit)
-                jobs.awaitAll()
+            val results = race(N) { i ->
+                val target = if (i % 2 == 0) OrderStatus.DELIVERED else OrderStatus.CANCELLED
+                target to dao.transitionOrder(id, target)
             }
-            val winners = results.filter { it.second == 1 }
+            val winners = results.filter { it.second }
             assertEquals("round $round", 1, winners.size)
             assertEquals(winners.single().first.code, dao.getOrderById(id)?.status)
         }
     }
 
     @Test
-    fun concurrentGuardedDoubleValidation_onlyOneConfirmation() = withFileDb("lot2d_conc_guarded") { dao ->
+    fun concurrentDoubleValidation_onlyOneConfirmation() = withFileDb("lot2d_conc_guarded") { dao ->
         repeat(ROUNDS) { round ->
             dao.insertOrder(order("ORD-DBL-$round", "PENDING"))
             val id = dao.getAllOrders().first().first { it.orderCode == "ORD-DBL-$round" }.id
-            val gate = CompletableDeferred<Unit>()
-            val results = coroutineScope {
-                val jobs = (0 until N).map {
-                    async(Dispatchers.IO) {
-                        gate.await()
-                        guardedOrderTransition(dao, id, OrderStatus.CONFIRMED)
-                    }
-                }
-                gate.complete(Unit)
-                jobs.awaitAll()
-            }
+            val results = race(N) { dao.transitionOrder(id, OrderStatus.CONFIRMED) }
             assertEquals("round $round", 1, results.count { it })
             assertEquals("CONFIRMED", dao.getOrderById(id)?.status)
         }
+    }
+
+    /** Starts [n] coroutines on the IO pool, released together by one gate, and returns their results. */
+    private suspend fun <T> race(n: Int, op: suspend (Int) -> T): List<T> = coroutineScope {
+        val gate = CompletableDeferred<Unit>()
+        val jobs = (0 until n).map { i -> async(Dispatchers.IO) { gate.await(); op(i) } }
+        gate.complete(Unit)
+        jobs.awaitAll()
     }
 
     // ------------------------------------------------------------------ helpers
