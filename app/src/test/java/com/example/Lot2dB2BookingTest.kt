@@ -118,7 +118,7 @@ class Lot2dB2BookingTest {
         assertTrue(server.catalogues.getValue(EST_EMPTY).activeProfessionals.isEmpty())
         assertTrue(server.catalogues.getValue(EST_EMPTY).bookableServices.isEmpty())
         // A professional of another establishment is never bookable here (Mode A).
-        val outcome = runBlocking<Unit> { server.engine().bookWithProfessional(sel(server, EST_A, "srv_cut", TOMORROW, "10:00"), "pro_b1") }
+        val outcome = runBlocking { server.engine().bookWithProfessional(sel(server, EST_A, "srv_cut", TOMORROW, "10:00"), "pro_b1") }
         assertTrue(outcome is B2BookingOutcome.Invalid)
         assertEquals(0, server.commits.get())
         // The parser drops malformed documents instead of inventing values.
