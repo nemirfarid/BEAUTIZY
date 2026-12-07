@@ -142,6 +142,22 @@ service cloud.firestore {
       data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function appointmentChangedKeys() {
+      return incoming().diff(existing()).affectedKeys();
+    }
+
+    // Cancellation: only status and updatedAt change, and the new status is CANCELLED.
+    function isAppointmentCancellation() {
+      return appointmentChangedKeys().hasOnly(['status', 'updatedAt']) &&
+        incoming().status == 'CANCELLED';
+    }
+
+    // Reschedule: only date, time slot, notes and updatedAt change; the status stays UPCOMING.
+    function isAppointmentReschedule() {
+      return appointmentChangedKeys().hasOnly(['dateLabel', 'timeSlot', 'notes', 'updatedAt']) &&
+        incoming().status == 'UPCOMING';
+    }
+
     function isValidFavorite(data, userId) {
       return data.keys().hasAll([
         'userId', 'establishmentId', 'establishmentNameFr', 'wilayaCode', 'createdAt'
@@ -293,17 +309,17 @@ service cloud.firestore {
         isValidId(appointmentId) &&
         isValidAppointment(incoming(), userId) &&
         incoming().status == 'UPCOMING';
-      // A customer may reschedule or cancel an upcoming appointment, never mark it
-      // COMPLETED nor reopen a closed one; immutable identity fields are preserved.
+      // LOT 2d: an UPCOMING appointment can only be cancelled or rescheduled by its owner.
+      // Identity, establishment, service, stylist and price fields are frozen; COMPLETED is never
+      // reachable from the client; updatedAt must be the server time of the request.
       allow update: if isOwner(userId) &&
         isValidId(appointmentId) &&
         isValidAppointment(incoming(), userId) &&
-        incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().ticketCode == existing().ticketCode &&
         existing().status == 'UPCOMING' &&
-        incoming().status in ['UPCOMING', 'CANCELLED'];
-      allow delete: if isOwner(userId);
+        incoming().updatedAt == request.time &&
+        (isAppointmentCancellation() || isAppointmentReschedule());
+      // Appointments are never deleted from the client (history is kept; cancel instead).
+      allow delete: if false;
     }
 
     match /users/{userId}/favorites/{establishmentId} {

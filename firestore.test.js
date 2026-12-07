@@ -5,6 +5,9 @@ const {
 } = require("@firebase/rules-unit-testing");
 const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
+const firebase = require("firebase/compat/app");
+require("firebase/compat/firestore");
+const serverTime = () => firebase.firestore.FieldValue.serverTimestamp();
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
@@ -106,10 +109,11 @@ test("Authenticated owner: valid Kotlin appointment create, list, and partial st
     aliceDb.collection("users").doc(ALICE_UID).collection("appointments").get()
   );
 
+  // LOT 2d: updatedAt must be the server time (the app sends FieldValue.serverTimestamp()).
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("appointments").doc("appt_1").update({
       status: "CANCELLED",
-      updatedAt: new Date(Date.now() - 1000),
+      updatedAt: serverTime(),
     })
   );
 
@@ -166,7 +170,7 @@ test("Cross-user isolation: Bob cannot read or modify Alice's appointments", asy
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).collection("appointments").doc("appt_1").update({
       status: "CANCELLED",
-      updatedAt: new Date(Date.now() - 1000),
+      updatedAt: serverTime(),
     })
   );
 });
@@ -378,11 +382,11 @@ test("Appointments: customer cannot create COMPLETED nor mark an appointment COM
   const col = aliceDb.collection("users").doc(ALICE_UID).collection("appointments");
   await assertFails(col.doc("appt_c").set({ ...base, status: "COMPLETED" }));
   await assertSucceeds(col.doc("appt_u").set({ ...base, status: "UPCOMING" }));
-  await assertFails(col.doc("appt_u").update({ status: "COMPLETED", updatedAt: new Date(Date.now() - 1000) }));
-  await assertFails(col.doc("appt_u").update({ ticketCode: "VRO-9999", updatedAt: new Date(Date.now() - 1000) }));
-  await assertSucceeds(col.doc("appt_u").update({ status: "CANCELLED", updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(col.doc("appt_u").update({ status: "COMPLETED", updatedAt: serverTime() }));
+  await assertFails(col.doc("appt_u").update({ ticketCode: "VRO-9999", updatedAt: serverTime() }));
+  await assertSucceeds(col.doc("appt_u").update({ status: "CANCELLED", updatedAt: serverTime() }));
   // A cancelled appointment cannot be reopened.
-  await assertFails(col.doc("appt_u").update({ status: "UPCOMING", updatedAt: new Date(Date.now() - 500) }));
+  await assertFails(col.doc("appt_u").update({ status: "UPCOMING", updatedAt: serverTime() }));
 });
 
 // ---------------------------------------------------------------------------
@@ -477,4 +481,144 @@ test("Bookings: customer can only cancel own UPCOMING booking, never complete it
   const slot = aliceDb.collection("establishments").doc("est_pro_owned").collection("slots").doc("2026-12-10_14-00");
   await assertFails(slot.update({ bookingId: "bk_x" }));
   await assertSucceeds(slot.delete());
+});
+
+// ---------------------------------------------------------------------------
+// LOT 2d step 3 — users/{uid}/appointments: frozen fields, cancel / reschedule only, no delete
+// ---------------------------------------------------------------------------
+const LEGACY_CREATED_AT = new Date(Date.now() - 60000); // fixed so a full rewrite keeps createdAt unchanged
+
+function legacyAppointment(overrides = {}) {
+  const past = LEGACY_CREATED_AT;
+  return {
+    userId: ALICE_UID,
+    ticketCode: "BZY-261207-AAAA-BBBB-CCCC-DDDD",
+    establishmentId: "est_oran_vero_akid",
+    establishmentNameFr: "Maison Test",
+    establishmentNameAr: "دار تجريبية",
+    establishmentNameEn: "Test House",
+    serviceId: "srv_1",
+    serviceNameFr: "Brushing",
+    serviceNameAr: "تصفيف",
+    serviceNameEn: "Blow-dry",
+    stylistNameFr: "Équipe Salon",
+    stylistNameAr: "فريق الصالون",
+    dateLabel: "Lun 14 Déc",
+    timeSlot: "10:00",
+    priceDzd: 2500,
+    status: "UPCOMING",
+    notes: "Première visite",
+    createdAt: past,
+    updatedAt: past,
+    ...overrides,
+  };
+}
+
+async function seedAppointment(id, overrides = {}) {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(ALICE_UID).collection("appointments").doc(id)
+      .set(legacyAppointment(overrides));
+  });
+}
+
+const aliceAppt = (id) =>
+  testEnv.authenticatedContext(ALICE_UID).firestore().collection("users").doc(ALICE_UID).collection("appointments").doc(id);
+
+test("LOT 2d appointments: cancellation allowed only as status + updatedAt(server time) to CANCELLED", async () => {
+  await seedAppointment("a_cancel");
+  const ref = aliceAppt("a_cancel");
+  // updatedAt must equal request.time: a client clock value or a missing updatedAt is refused.
+  await assertFails(ref.update({ status: "CANCELLED", updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(ref.update({ status: "CANCELLED" }));
+  // Cancellation mixed with any other change is refused.
+  await assertFails(ref.update({ status: "CANCELLED", notes: "x", updatedAt: serverTime() }));
+  await assertFails(ref.update({ status: "CANCELLED", priceDzd: 0, updatedAt: serverTime() }));
+  await assertSucceeds(ref.update({ status: "CANCELLED", updatedAt: serverTime() }));
+  // Final: no reopen, no reschedule, no second cancellation.
+  await assertFails(ref.update({ status: "UPCOMING", updatedAt: serverTime() }));
+  await assertFails(ref.update({ dateLabel: "Mar 15 Déc", updatedAt: serverTime() }));
+  await assertFails(ref.update({ status: "CANCELLED", updatedAt: serverTime() }));
+});
+
+test("LOT 2d appointments: reschedule allowed only on dateLabel, timeSlot, notes + updatedAt, status kept UPCOMING", async () => {
+  await seedAppointment("a_move");
+  const ref = aliceAppt("a_move");
+  await assertSucceeds(ref.update({ dateLabel: "Mar 15 Déc", timeSlot: "11:30", notes: "Décalé", updatedAt: serverTime() }));
+  await assertSucceeds(ref.update({ timeSlot: "12:00", updatedAt: serverTime() }));
+  await assertFails(ref.update({ timeSlot: "13:00", updatedAt: new Date(Date.now() - 1000) }));
+  // Reschedule mixed with a status change or a frozen field is refused.
+  await assertFails(ref.update({ timeSlot: "13:00", status: "CANCELLED", updatedAt: serverTime() }));
+  await assertFails(ref.update({ timeSlot: "13:00", serviceId: "srv_2", updatedAt: serverTime() }));
+  // Field rules still apply (length limits).
+  await assertFails(ref.update({ timeSlot: "x".repeat(31), updatedAt: serverTime() }));
+});
+
+test("LOT 2d appointments: price, establishment, service, stylist and identity fields are frozen", async () => {
+  await seedAppointment("a_frozen");
+  const ref = aliceAppt("a_frozen");
+  const frozen = {
+    priceDzd: 1,
+    establishmentId: "est_other",
+    establishmentNameFr: "Autre",
+    establishmentNameAr: "آخر",
+    establishmentNameEn: "Other",
+    serviceId: "srv_9",
+    serviceNameFr: "Autre",
+    serviceNameAr: "آخر",
+    serviceNameEn: "Other",
+    stylistNameFr: "Autre",
+    stylistNameAr: "آخر",
+    userId: BOB_UID,
+    ticketCode: "BZY-FAKE",
+    createdAt: new Date(Date.now() - 120000),
+  };
+  for (const [field, value] of Object.entries(frozen)) {
+    await assertFails(ref.update({ [field]: value, updatedAt: serverTime() }));
+  }
+  // Removing a frozen optional field is a change too.
+  await assertFails(ref.update({ establishmentNameAr: firebase.firestore.FieldValue.delete(), updatedAt: serverTime() }));
+  // The document is untouched.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const snap = await ctx.firestore().collection("users").doc(ALICE_UID).collection("appointments").doc("a_frozen").get();
+    const data = snap.data();
+    if (data.priceDzd !== 2500 || data.establishmentId !== "est_oran_vero_akid" || data.ticketCode !== "BZY-261207-AAAA-BBBB-CCCC-DDDD") {
+      throw new Error("frozen appointment fields were modified");
+    }
+  });
+});
+
+test("LOT 2d appointments: client can never reach COMPLETED, add fields, or delete", async () => {
+  await seedAppointment("a_misc");
+  const ref = aliceAppt("a_misc");
+  await assertFails(ref.update({ status: "COMPLETED", updatedAt: serverTime() }));
+  await assertFails(ref.update({ status: "UNKNOWN", updatedAt: serverTime() }));
+  await assertFails(ref.update({ isPaid: true, updatedAt: serverTime() }));
+  await assertFails(ref.update({ updatedAt: serverTime(), id: "a_misc" }));
+  await assertFails(ref.set({ ...legacyAppointment(), status: "CANCELLED", updatedAt: serverTime(), extra: 1 }));
+  await assertFails(ref.delete());
+  // A full-document set that only cancels is still a valid cancellation.
+  await assertSucceeds(ref.set({ ...legacyAppointment(), status: "CANCELLED", updatedAt: serverTime() }));
+  await assertFails(ref.delete());
+  // Already COMPLETED (written by the server side): frozen for the client.
+  await seedAppointment("a_done", { status: "COMPLETED" });
+  await assertFails(aliceAppt("a_done").update({ status: "CANCELLED", updatedAt: serverTime() }));
+  await assertFails(aliceAppt("a_done").update({ dateLabel: "Mar 15 Déc", updatedAt: serverTime() }));
+  await assertFails(aliceAppt("a_done").delete());
+});
+
+test("LOT 2d appointments: another user cannot read, cancel, reschedule or delete them", async () => {
+  await seedAppointment("a_alice");
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ref = bobDb.collection("users").doc(ALICE_UID).collection("appointments").doc("a_alice");
+  await assertFails(ref.get());
+  await assertFails(ref.update({ status: "CANCELLED", updatedAt: serverTime() }));
+  await assertFails(ref.update({ timeSlot: "18:00", updatedAt: serverTime() }));
+  await assertFails(ref.delete());
+  // Bob cannot create an appointment in Alice's space either, even with his own userId.
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("appointments").doc("a_bob")
+      .set(legacyAppointment({ userId: BOB_UID, createdAt: new Date(Date.now() - 1000), updatedAt: new Date(Date.now() - 1000) }))
+  );
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauth.collection("users").doc(ALICE_UID).collection("appointments").doc("a_alice").get());
 });
