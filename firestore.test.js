@@ -422,13 +422,25 @@ async function bookWithSlot(db, uid, bookingId, slotId = "2026-12-10_14-00", est
   return batch.commit();
 }
 
-test("Bookings: customer books a free slot; a second customer cannot double-book it", async () => {
+// LOT 2d (B2): the legacy slot-only creation path is closed. Legacy bookings that already exist are
+// seeded with rules disabled (as historical data) to keep testing their cancel / complete / free rules.
+async function seedLegacyBooking(_db, uid, bookingId, slotId = "2026-12-10_14-00", est = "est_pro_owned") {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const estRef = ctx.firestore().collection("establishments").doc(est);
+    await estRef.collection("slots").doc(slotId).set({ bookingId, customerUid: uid, createdAt: new Date(Date.now() - 2000) });
+    await estRef.collection("bookings").doc(bookingId).set(bookingData(uid, { slotId }));
+  });
+}
+
+test("Bookings (legacy): slot-only creation is closed for everybody; a seeded legacy slot cannot be double-booked", async () => {
   await seedRoles();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  await assertSucceeds(bookWithSlot(aliceDb, ALICE_UID, "bk_alice"));
+  // LOT 2d (B2): the legacy slot-only creation is refused for everybody (agenda bookings replace it).
+  await assertFails(bookWithSlot(aliceDb, ALICE_UID, "bk_alice"));
+  await seedLegacyBooking(aliceDb, ALICE_UID, "bk_alice");
   await assertFails(bookWithSlot(bobDb, BOB_UID, "bk_bob")); // same slot already taken
-  await assertSucceeds(bookWithSlot(bobDb, BOB_UID, "bk_bob2", "2026-12-10_15-00"));
+  await assertFails(bookWithSlot(bobDb, BOB_UID, "bk_bob2", "2026-12-10_15-00"));
 });
 
 test("Bookings: cannot create without claiming the slot, nor for someone else, nor already COMPLETED", async () => {
@@ -447,9 +459,9 @@ test("Bookings: cannot create without claiming the slot, nor for someone else, n
 test("Bookings: owning pro sees and completes; other customers and other pros are denied", async () => {
   await seedRoles();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  await assertSucceeds(bookWithSlot(aliceDb, ALICE_UID, "bk_1"));
+  await assertSucceeds(seedLegacyBooking(aliceDb, ALICE_UID, "bk_1"));
   // a second establishment not owned by PRO_UID
-  await assertSucceeds(bookWithSlot(aliceDb, ALICE_UID, "bk_other", "2026-12-12_10-00", "est_other"));
+  await assertSucceeds(seedLegacyBooking(aliceDb, ALICE_UID, "bk_other", "2026-12-12_10-00", "est_other"));
 
   const proDb = testEnv.authenticatedContext(PRO_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
@@ -472,7 +484,7 @@ test("Bookings: owning pro sees and completes; other customers and other pros ar
 test("Bookings: customer can only cancel own UPCOMING booking, never complete it; no deletion", async () => {
   await seedRoles();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  await assertSucceeds(bookWithSlot(aliceDb, ALICE_UID, "bk_c"));
+  await assertSucceeds(seedLegacyBooking(aliceDb, ALICE_UID, "bk_c"));
   const ref = aliceDb.collection("establishments").doc("est_pro_owned").collection("bookings").doc("bk_c");
   await assertFails(ref.update({ status: "COMPLETED", updatedAt: serverTime() }));
   await assertFails(ref.delete());
@@ -648,7 +660,7 @@ async function seedRaw(path, data) {
 
 test("LOT 2d B1: a slot cannot be freed while its booking is UPCOMING or COMPLETED, only once CANCELLED", async () => {
   await seedRoles();
-  await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, "bk_b1"));
+  await assertSucceeds(seedLegacyBooking(userDb(ALICE_UID), ALICE_UID, "bk_b1"));
   const slotPathStr = `establishments/${EST}/slots/2026-12-10_14-00`;
   // UPCOMING: nobody can free it (customer, owning pro, admin).
   for (const uid of [ALICE_UID, PRO_UID, ADMIN_UID]) {
@@ -666,20 +678,20 @@ test("LOT 2d B1: a slot cannot be freed while its booking is UPCOMING or COMPLET
   batch.delete(alice.doc(slotPathStr));
   await assertSucceeds(batch.commit());
   if ((await readAsAdmin(slotPathStr)) !== null) throw new Error("slot should be freed");
-  // Once freed, another customer can book the same slot with a new booking.
-  await assertSucceeds(bookWithSlot(userDb(BOB_UID), BOB_UID, "bk_b1_bob2"));
+  // Once freed, the legacy slot-only creation stays closed (new bookings use the agenda, B2).
+  await assertFails(bookWithSlot(userDb(BOB_UID), BOB_UID, "bk_b1_bob2"));
 });
 
 test("LOT 2d B1: COMPLETED keeps its slot; a CANCELLED booking's slot can be freed later by customer or owning pro only", async () => {
   await seedRoles();
-  await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, "bk_done", "2026-12-11_09-00"));
+  await assertSucceeds(seedLegacyBooking(userDb(ALICE_UID), ALICE_UID, "bk_done", "2026-12-11_09-00"));
   const bookingDone = estOf(userDb(PRO_UID)).collection("bookings").doc("bk_done");
   await assertSucceeds(bookingDone.update({ status: "COMPLETED", updatedAt: serverTime() }));
   for (const uid of [ALICE_UID, PRO_UID, ADMIN_UID]) {
     await assertFails(userDb(uid).doc(`establishments/${EST}/slots/2026-12-11_09-00`).delete());
   }
 
-  await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, "bk_c1", "2026-12-11_10-00"));
+  await assertSucceeds(seedLegacyBooking(userDb(ALICE_UID), ALICE_UID, "bk_c1", "2026-12-11_10-00"));
   await assertSucceeds(estOf(userDb(ALICE_UID)).collection("bookings").doc("bk_c1").update({ status: "CANCELLED", updatedAt: serverTime() }));
   await assertFails(userDb(BOB_UID).doc(`establishments/${EST}/slots/2026-12-11_10-00`).delete());
   await assertSucceeds(userDb(PRO_UID).doc(`establishments/${EST}/slots/2026-12-11_10-00`).delete());
@@ -699,7 +711,7 @@ test("LOT 2d B3: no orphan slot can be created, and an existing orphan slot cann
   batch.set(estOf(alice).collection("bookings").doc("bk_mismatch"), bookingData(ALICE_UID, { slotId: "2026-12-12_11-00" }));
   await assertFails(batch.commit());
   // Slot pointing to a booking that already exists (not created in the same batch).
-  await assertSucceeds(bookWithSlot(alice, ALICE_UID, "bk_existing", "2026-12-12_13-00"));
+  await assertSucceeds(seedLegacyBooking(alice, ALICE_UID, "bk_existing", "2026-12-12_13-00"));
   await assertFails(slots.doc("2026-12-12_14-00").set({ bookingId: "bk_existing", customerUid: ALICE_UID, createdAt: created() }));
   // Slot created by Alice for a booking of Bob in the same batch.
   batch = alice.batch();
@@ -717,7 +729,7 @@ test("LOT 2d B3: no orphan slot can be created, and an existing orphan slot cann
 
 test("LOT 2d B4: a booking update can only change status and updatedAt (server time)", async () => {
   await seedRoles();
-  await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, "bk_b4", "2026-12-13_10-00"));
+  await assertSucceeds(seedLegacyBooking(userDb(ALICE_UID), ALICE_UID, "bk_b4", "2026-12-13_10-00"));
   const asAlice = estOf(userDb(ALICE_UID)).collection("bookings").doc("bk_b4");
   const asPro = estOf(userDb(PRO_UID)).collection("bookings").doc("bk_b4");
   const frozen = {
@@ -743,7 +755,7 @@ test("LOT 2d B4: a booking update can only change status and updatedAt (server t
 
 test("LOT 2d: unauthenticated users and other professionals cannot touch bookings or slots", async () => {
   await seedRoles();
-  await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, "bk_acl", "2026-12-14_10-00", "est_other"));
+  await assertSucceeds(seedLegacyBooking(userDb(ALICE_UID), ALICE_UID, "bk_acl", "2026-12-14_10-00", "est_other"));
   const unauth = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauth.doc("establishments/est_other/slots/2026-12-14_10-00").get());
   await assertFails(unauth.doc("establishments/est_other/bookings/bk_acl").get());
@@ -757,21 +769,15 @@ test("LOT 2d: unauthenticated users and other professionals cannot touch booking
   await assertSucceeds(userDb(ADMIN_UID).doc("establishments/est_other/slots/2026-12-14_10-00").delete());
 });
 
-test("LOT 2d concurrency: N customers booking the same slot at once, exactly one succeeds", async () => {
+test("LOT 2d concurrency: N customers racing on the closed legacy slot path all fail", async () => {
   await seedRoles();
   const uids = [ALICE_UID, BOB_UID, CAROL_UID, "dave_1", "erin_2", "frank_3"];
   const results = await Promise.allSettled(
     uids.map((uid, i) => bookWithSlot(userDb(uid), uid, `bk_race_${i}`, "2026-12-15_10-00"))
   );
   const winners = results.filter((r) => r.status === "fulfilled").length;
-  if (winners !== 1) throw new Error(`expected exactly 1 booking, got ${winners}`);
-  const slot = await readAsAdmin(`establishments/${EST}/slots/2026-12-15_10-00`);
-  const winnerIndex = results.findIndex((r) => r.status === "fulfilled");
-  if (slot.bookingId !== `bk_race_${winnerIndex}`) throw new Error("slot does not point to the winning booking");
-  for (let i = 0; i < uids.length; i++) {
-    const b = await readAsAdmin(`establishments/${EST}/bookings/bk_race_${i}`);
-    if ((b !== null) !== (i === winnerIndex)) throw new Error(`booking ${i} existence is inconsistent`);
-  }
+  if (winners !== 0) throw new Error(`legacy creation must be closed, got ${winners}`);
+  if ((await readAsAdmin(`establishments/${EST}/slots/2026-12-15_10-00`)) !== null) throw new Error("no slot expected");
 });
 
 test("LOT 2d concurrency: completing and cancel+free racing on one booking stay consistent", async () => {
@@ -779,7 +785,7 @@ test("LOT 2d concurrency: completing and cancel+free racing on one booking stay 
   for (let round = 0; round < 5; round++) {
     const slotId = `2026-12-16_1${round}-00`;
     const id = `bk_rc_${round}`;
-    await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, id, slotId));
+    await assertSucceeds(seedLegacyBooking(userDb(ALICE_UID), ALICE_UID, id, slotId));
     const alice = userDb(ALICE_UID);
     const cancelAndFree = alice.batch();
     cancelAndFree.update(estOf(alice).collection("bookings").doc(id), { status: "CANCELLED", updatedAt: serverTime() });
@@ -792,4 +798,326 @@ test("LOT 2d concurrency: completing and cancel+free racing on one booking stay 
     if (booking.status === "CANCELLED" && slot !== null) throw new Error(`round ${round}: cancelled but slot kept`);
     if (booking.status === "COMPLETED" && slot === null) throw new Error(`round ${round}: completed but slot freed`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// LOT 2d (B2) — professional catalogue + per-professional agenda (5-minute cells, Africa/Algiers)
+// ---------------------------------------------------------------------------
+const CELLS = 288;
+const EST_A = "est_pro_owned"; // owned by PRO_UID (see seedRoles)
+const EST_B = "est_other";
+const zeros = () => "0".repeat(CELLS);
+const minutesOf = (hhmm) => parseInt(hhmm.slice(0, 2), 10) * 60 + parseInt(hhmm.slice(3, 5), 10);
+function cellsBetween(from, to) {
+  const a = minutesOf(from) / 5;
+  const b = minutesOf(to) / 5;
+  return "0".repeat(a) + "1".repeat(b - a) + "0".repeat(CELLS - b);
+}
+const WORKDAY = cellsBetween("09:00", "18:00");
+const CATALOGUE = {
+  srv_cut: { nameFr: "Coupe", durationMinutes: 45, priceDzd: 1500, rituals: {} },
+  srv_color: { nameFr: "Coloration", durationMinutes: 120, priceDzd: 6000, rituals: { rit_gold: { bonusMinutes: 25, netAddDzd: 1200 } } },
+};
+
+// Algiers calendar helpers (UTC+1, no DST).
+function algiersDate(offsetDays) {
+  const d = new Date(Date.now() + 3600 * 1000 + offsetDays * 86400 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+function isoDow(dateStr) {
+  const d = new Date(`${dateStr}T00:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+function nextDays(count, predicate, from = 2) {
+  const out = [];
+  for (let i = from; out.length < count && i < 29; i++) {
+    const ds = algiersDate(i);
+    if (predicate(ds)) out.push(ds);
+  }
+  return out;
+}
+const [DAY, DAY2, CLOSED_DAY, SPECIAL_DAY] = nextDays(4, (d) => isoDow(d) !== 7);
+const SUNDAY = nextDays(1, (d) => isoDow(d) === 7)[0];
+
+async function seedCatalogue() {
+  await seedRoles();
+  const weekly = { "1": WORKDAY, "2": WORKDAY, "3": WORKDAY, "4": WORKDAY, "5": WORKDAY, "6": WORKDAY, "7": zeros() };
+  const exceptions = { [CLOSED_DAY]: zeros(), [SPECIAL_DAY]: cellsBetween("14:00", "16:00") };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const pro = (est, id, serviceIds, active = true) =>
+      db.doc(`establishments/${est}/professionals/${id}`).set({ nameFr: id, active, serviceIds, weeklyCells: weekly, exceptions });
+    await pro(EST_A, "pro_a1", ["srv_cut", "srv_color"]);
+    await pro(EST_A, "pro_a2", ["srv_cut"]);
+    await pro(EST_A, "pro_off", ["srv_cut"], false);
+    await pro(EST_B, "pro_b1", ["srv_cut", "srv_color"]);
+    for (const est of [EST_A, EST_B]) {
+      for (const [id, svc] of Object.entries(CATALOGUE)) await db.doc(`establishments/${est}/services/${id}`).set(svc);
+    }
+  });
+}
+
+function catalogueDuration(service, ritual) {
+  return CATALOGUE[service].durationMinutes + (ritual ? CATALOGUE[service].rituals[ritual].bonusMinutes : 0);
+}
+function cataloguePrice(service, ritual) {
+  return CATALOGUE[service].priceDzd + (ritual ? CATALOGUE[service].rituals[ritual].netAddDzd : 0);
+}
+
+function agendaBooking(uid, o) {
+  const duration = o.durationMinutes ?? catalogueDuration(o.service, o.ritual);
+  const data = {
+    customerUid: uid,
+    ticketCode: `BZY-${o.id}`,
+    serviceId: o.service,
+    serviceNameFr: CATALOGUE[o.service]?.nameFr ?? "Inconnu",
+    professionalId: o.pro,
+    slotDate: o.date,
+    startTime: o.time,
+    durationMinutes: duration,
+    slotId: `${o.pro}_${o.date}_${o.time.replace(":", "-")}`,
+    dateLabel: o.date,
+    timeSlot: o.time,
+    priceDzd: o.priceDzd ?? cataloguePrice(o.service, o.ritual),
+    status: "UPCOMING",
+    createdAt: new Date(Date.now() - 2000),
+    updatedAt: new Date(Date.now() - 2000),
+    ...(o.ritual ? { ritualId: o.ritual } : {}),
+    ...(o.extra || {}),
+  };
+  return data;
+}
+
+function markCells(cells, time, minutes, ch) {
+  const a = minutesOf(time) / 5;
+  const n = minutes / 5;
+  return cells.slice(0, a) + ch.repeat(n) + cells.slice(a + n);
+}
+
+async function currentCells(db, est, agendaId) {
+  const snap = await db.doc(`establishments/${est}/agendas/${agendaId}`).get();
+  return snap.exists ? snap.data().cells : zeros();
+}
+
+// What the app does: one batch = booking + its agenda cells. Options let a "modified client" cheat.
+async function bookAgenda(uid, o) {
+  const db = o.db || userDb(uid);
+  const est = o.est || EST_A;
+  const data = agendaBooking(uid, o);
+  const agendaId = `${o.pro}_${o.date}`;
+  const before = o.cellsBefore ?? (await currentCells(db, est, agendaId));
+  const cells = o.cellsFn ? o.cellsFn(before) : markCells(before, o.time, data.durationMinutes, "1");
+  const batch = db.batch();
+  if (!o.skipAgenda) batch.set(db.doc(`establishments/${est}/agendas/${agendaId}`), { cells, lastOp: `${o.id}:BOOK` });
+  if (!o.skipBooking) batch.set(db.doc(`establishments/${est}/bookings/${o.id}`), data);
+  return batch.commit();
+}
+
+async function cancelAgenda(uid, o) {
+  const db = o.db || userDb(uid);
+  const est = o.est || EST_A;
+  const booking = await readAsAdmin(`establishments/${est}/bookings/${o.id}`);
+  const agendaId = `${booking.professionalId}_${booking.slotDate}`;
+  const before = await readAsAdmin(`establishments/${est}/agendas/${agendaId}`);
+  const cells = o.cellsFn ? o.cellsFn(before.cells) : markCells(before.cells, booking.startTime, booking.durationMinutes, "0");
+  const batch = db.batch();
+  if (!o.skipBooking) batch.update(db.doc(`establishments/${est}/bookings/${o.id}`), { status: o.status || "CANCELLED", updatedAt: serverTime() });
+  if (!o.skipAgenda) batch.set(db.doc(`establishments/${est}/agendas/${agendaId}`), { cells, lastOp: `${o.lastOpId || o.id}:RELEASE` });
+  return batch.commit();
+}
+
+// Mode B (first available professional): try the establishment's professionals for this service in
+// order, each attempt being one atomic batch. Returns the professional obtained, or null.
+async function autoAssign(uid, o, pros) {
+  for (const pro of pros) {
+    try {
+      await bookAgenda(uid, { ...o, pro, id: `${o.id}_${pro}` });
+      return pro;
+    } catch (e) {
+      // conflict or not allowed: try the next professional
+    }
+  }
+  return null;
+}
+
+async function agendaCells(est, agendaId) {
+  const a = await readAsAdmin(`establishments/${est}/agendas/${agendaId}`);
+  return a ? a.cells : zeros();
+}
+
+test("B2: two different professionals get the same time; one professional never twice", async () => {
+  await seedCatalogue();
+  await assertSucceeds(bookAgenda(ALICE_UID, { id: "b2_1", pro: "pro_a1", service: "srv_cut", date: DAY, time: "10:00" }));
+  await assertSucceeds(bookAgenda(BOB_UID, { id: "b2_2", pro: "pro_a2", service: "srv_cut", date: DAY, time: "10:00" }));
+  // Same professional, same start, or any overlapping start: refused.
+  await assertFails(bookAgenda(CAROL_UID, { id: "b2_3", pro: "pro_a1", service: "srv_cut", date: DAY, time: "10:00" }));
+  await assertFails(bookAgenda(CAROL_UID, { id: "b2_4", pro: "pro_a1", service: "srv_cut", date: DAY, time: "10:40" }));
+  await assertFails(bookAgenda(CAROL_UID, { id: "b2_5", pro: "pro_a1", service: "srv_cut", date: DAY, time: "09:20" }));
+  // Back to back is fine.
+  await assertSucceeds(bookAgenda(CAROL_UID, { id: "b2_6", pro: "pro_a1", service: "srv_cut", date: DAY, time: "10:45" }));
+  await assertSucceeds(bookAgenda(CAROL_UID, { id: "b2_7", pro: "pro_a1", service: "srv_cut", date: DAY, time: "09:15" }));
+  // Same professional on another day is independent.
+  await assertSucceeds(bookAgenda(BOB_UID, { id: "b2_8", pro: "pro_a1", service: "srv_cut", date: DAY2, time: "10:00" }));
+});
+
+test("B2: the real duration (service + ritual) blocks overlaps", async () => {
+  await seedCatalogue();
+  // Coloration 120 min + ritual 25 min = 145 min: 10:00 -> 12:25.
+  await assertSucceeds(bookAgenda(ALICE_UID, { id: "d_1", pro: "pro_a1", service: "srv_color", ritual: "rit_gold", date: DAY, time: "10:00" }));
+  const cells = await agendaCells(EST_A, `pro_a1_${DAY}`);
+  if (cells !== markCells(zeros(), "10:00", 145, "1")) throw new Error("agenda must hold exactly 145 minutes");
+  await assertFails(bookAgenda(BOB_UID, { id: "d_2", pro: "pro_a1", service: "srv_cut", date: DAY, time: "12:20" }));
+  await assertFails(bookAgenda(BOB_UID, { id: "d_3", pro: "pro_a1", service: "srv_cut", date: DAY, time: "12:00" }));
+  await assertSucceeds(bookAgenda(BOB_UID, { id: "d_4", pro: "pro_a1", service: "srv_cut", date: DAY, time: "12:25" }));
+  // An unknown ritual is refused.
+  await assertFails(bookAgenda(BOB_UID, { id: "d_5", pro: "pro_a1", service: "srv_color", ritual: "rit_fake", durationMinutes: 120, priceDzd: 6000, date: DAY, time: "15:00" }));
+});
+
+test("B2: concurrent bookings of one professional never produce a double booking", async () => {
+  await seedCatalogue();
+  const uids = [ALICE_UID, BOB_UID, CAROL_UID, "dave_1", "erin_2", "frank_3"];
+  // All start times overlap each other (45-minute service).
+  const times = ["10:00", "10:00", "10:15", "10:30", "10:15", "10:00"];
+  const results = await Promise.allSettled(
+    uids.map((uid, i) => bookAgenda(uid, { id: `race_${i}`, pro: "pro_a1", service: "srv_cut", date: DAY, time: times[i], cellsBefore: zeros() }))
+  );
+  const winners = results.map((r, i) => (r.status === "fulfilled" ? i : -1)).filter((i) => i >= 0);
+  if (winners.length !== 1) throw new Error(`expected exactly 1 booking, got ${winners.length}`);
+  const w = winners[0];
+  if ((await agendaCells(EST_A, `pro_a1_${DAY}`)) !== markCells(zeros(), times[w], 45, "1")) throw new Error("agenda must hold only the winner");
+  for (let i = 0; i < uids.length; i++) {
+    const b = await readAsAdmin(`establishments/${EST_A}/bookings/race_${i}`);
+    if ((b !== null) !== (i === w)) throw new Error(`booking ${i} existence is inconsistent`);
+  }
+});
+
+test("B2 mode A: only an active professional of THIS establishment who performs the service", async () => {
+  await seedCatalogue();
+  await assertFails(bookAgenda(ALICE_UID, { id: "m_1", pro: "pro_a2", service: "srv_color", date: DAY, time: "10:00" })); // not his service
+  await assertFails(bookAgenda(ALICE_UID, { id: "m_2", pro: "pro_b1", service: "srv_cut", date: DAY, time: "10:00" })); // other establishment
+  await assertFails(bookAgenda(ALICE_UID, { id: "m_3", pro: "pro_off", service: "srv_cut", date: DAY, time: "10:00" })); // inactive
+  await assertFails(bookAgenda(ALICE_UID, { id: "m_4", pro: "pro_ghost", service: "srv_cut", date: DAY, time: "10:00" })); // unknown
+  await assertFails(bookAgenda(ALICE_UID, { id: "m_5", pro: "pro_a1", service: "srv_ghost", durationMinutes: 45, priceDzd: 1500, date: DAY, time: "10:00" }));
+  await assertSucceeds(bookAgenda(ALICE_UID, { id: "m_6", pro: "pro_a1", service: "srv_color", date: DAY, time: "10:00" }));
+  await assertSucceeds(bookAgenda(ALICE_UID, { id: "m_7", est: EST_B, pro: "pro_b1", service: "srv_cut", date: DAY, time: "10:00" }));
+});
+
+test("B2 mode B: automatic assignment picks only an available professional, or fails cleanly", async () => {
+  await seedCatalogue();
+  const pros = ["pro_a1", "pro_a2"];
+  const base = { service: "srv_cut", date: DAY, time: "11:00" };
+  if ((await autoAssign(ALICE_UID, { ...base, id: "auto_1" }, pros)) !== "pro_a1") throw new Error("first free professional expected");
+  if ((await autoAssign(BOB_UID, { ...base, id: "auto_2" }, pros)) !== "pro_a2") throw new Error("second professional expected");
+  if ((await autoAssign(CAROL_UID, { ...base, id: "auto_3" }, pros)) !== null) throw new Error("nobody must be available");
+  for (const pro of pros) {
+    if ((await readAsAdmin(`establishments/${EST_A}/bookings/auto_3_${pro}`)) !== null) throw new Error("no write on failure");
+  }
+  // Concurrent automatic assignments: 3 customers, 2 professionals -> exactly 2 succeed, on different professionals.
+  const t = { service: "srv_cut", date: DAY, time: "15:00" };
+  const got = await Promise.all([ALICE_UID, BOB_UID, CAROL_UID].map((u, i) => autoAssign(u, { ...t, id: `auto_c${i}` }, pros)));
+  const assigned = got.filter((g) => g !== null);
+  if (assigned.length !== 2 || new Set(assigned).size !== 2) throw new Error(`unexpected assignment ${JSON.stringify(got)}`);
+});
+
+test("B2: a modified client cannot cheat on duration, cells, price, key, hours or dates", async () => {
+  await seedCatalogue();
+  const ok = { pro: "pro_a1", service: "srv_color", date: DAY, time: "10:00" };
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_1", durationMinutes: 60 })); // shorter duration
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_2", cellsFn: (c) => markCells(c, "10:00", 60, "1") })); // fewer cells
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_3", cellsFn: (c) => markCells(c, "10:00", 180, "1") })); // extra cells
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_4", cellsFn: (c) => markCells(markCells(c, "10:00", 120, "1"), "16:00", 30, "1") }));
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_5", priceDzd: 100 })); // price
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_6", extra: { slotId: "anything" } })); // non-deterministic key
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_7", extra: { timeSlot: "11:00" } }));
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_8", skipAgenda: true })); // booking without agenda
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_9", skipBooking: true })); // agenda without booking
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_10", time: "10:02" })); // off the 5-minute grid
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_11", time: "08:30" })); // before opening
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_12", time: "16:30" })); // ends after 18:00
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_13", date: SUNDAY })); // weekly day off
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_14", date: CLOSED_DAY })); // exception: closed
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_15", service: "srv_cut", date: SPECIAL_DAY, time: "10:00" })); // exception hours
+  await assertSucceeds(bookAgenda(ALICE_UID, { ...ok, id: "c_16", service: "srv_cut", date: SPECIAL_DAY, time: "14:00" }));
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_17", date: algiersDate(31) })); // beyond 30 days
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_18", date: algiersDate(-1) })); // past
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_19", date: "2026-02-30" })); // not a real date
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_20", extra: { customerUid: BOB_UID } })); // for someone else
+  await assertFails(bookAgenda(ALICE_UID, { ...ok, id: "c_21", extra: { status: "COMPLETED" } }));
+  // Taking cells already occupied by someone else, while declaring an empty agenda.
+  await assertSucceeds(bookAgenda(BOB_UID, { pro: "pro_a2", service: "srv_cut", date: DAY, time: "10:00", id: "c_22" }));
+  await assertFails(bookAgenda(ALICE_UID, { pro: "pro_a2", service: "srv_cut", date: DAY, time: "10:30", id: "c_23", cellsBefore: zeros() }));
+  // Wiping someone else's cells while booking elsewhere.
+  await assertFails(bookAgenda(ALICE_UID, { pro: "pro_a2", service: "srv_cut", date: DAY, time: "14:00", id: "c_24",
+    cellsFn: (c) => markCells(markCells(c, "10:00", 45, "0"), "14:00", 45, "1") }));
+  if ((await agendaCells(EST_A, `pro_a2_${DAY}`)) !== markCells(zeros(), "10:00", 45, "1")) throw new Error("agenda must be untouched");
+  // Direct agenda writes are never accepted on their own.
+  await assertFails(userDb(ALICE_UID).doc(`establishments/${EST_A}/agendas/pro_a2_${DAY}`).set({ cells: zeros(), lastOp: "c_22:RELEASE" }));
+  await assertFails(userDb(ALICE_UID).doc(`establishments/${EST_A}/agendas/pro_a2_${DAY}`).delete());
+});
+
+test("B2 release (B1): cells are freed only together with a cancellation, never abusively", async () => {
+  await seedCatalogue();
+  await assertSucceeds(bookAgenda(ALICE_UID, { id: "r_1", pro: "pro_a1", service: "srv_cut", date: DAY, time: "10:00" }));
+  await assertFails(cancelAgenda(ALICE_UID, { id: "r_1", skipAgenda: true })); // cancel without release
+  await assertFails(cancelAgenda(ALICE_UID, { id: "r_1", skipBooking: true })); // release without cancel
+  await assertFails(cancelAgenda(BOB_UID, { id: "r_1" })); // another customer
+  await assertFails(cancelAgenda(ALICE_UID, { id: "r_1", cellsFn: (c) => zeros().slice(0, 0) + markCells(c, "10:00", 45, "0").replace(/^0/, "1") }));
+  await assertSucceeds(cancelAgenda(ALICE_UID, { id: "r_1" }));
+  if ((await agendaCells(EST_A, `pro_a1_${DAY}`)) !== zeros()) throw new Error("cells must be free");
+  // Re-booked by Bob; Alice's old booking can never release them again.
+  await assertSucceeds(bookAgenda(BOB_UID, { id: "r_2", pro: "pro_a1", service: "srv_cut", date: DAY, time: "10:00" }));
+  await assertFails(cancelAgenda(ALICE_UID, { id: "r_1", skipBooking: true }));
+  await assertFails(cancelAgenda(ALICE_UID, { id: "r_1" }));
+  // The owning professional can cancel + release; a completed booking keeps its cells.
+  await assertSucceeds(cancelAgenda(PRO_UID, { id: "r_2" }));
+  await assertSucceeds(bookAgenda(CAROL_UID, { id: "r_3", pro: "pro_a1", service: "srv_cut", date: DAY, time: "10:00" }));
+  await assertSucceeds(estOf(userDb(PRO_UID)).collection("bookings").doc("r_3").update({ status: "COMPLETED", updatedAt: serverTime() }));
+  await assertFails(cancelAgenda(PRO_UID, { id: "r_3" }));
+  await assertFails(cancelAgenda(PRO_UID, { id: "r_3", skipBooking: true }));
+  if ((await agendaCells(EST_A, `pro_a1_${DAY}`)) !== markCells(zeros(), "10:00", 45, "1")) throw new Error("completed keeps its cells");
+  // A professional of another establishment cannot cancel.
+  await assertSucceeds(bookAgenda(ALICE_UID, { id: "r_4", est: EST_B, pro: "pro_b1", service: "srv_cut", date: DAY, time: "10:00" }));
+  await assertFails(cancelAgenda(PRO_UID, { id: "r_4", est: EST_B }));
+});
+
+test("B2 (B4): professional, date, time, duration, key, ritual and price of a booking are frozen", async () => {
+  await seedCatalogue();
+  await assertSucceeds(bookAgenda(ALICE_UID, { id: "f_1", pro: "pro_a1", service: "srv_color", ritual: "rit_gold", date: DAY, time: "10:00" }));
+  const asPro = estOf(userDb(PRO_UID)).collection("bookings").doc("f_1");
+  const frozen = { professionalId: "pro_a2", slotDate: DAY2, startTime: "11:00", durationMinutes: 5, slotId: "x", ritualId: "r", priceDzd: 1, customerUid: BOB_UID };
+  for (const [field, value] of Object.entries(frozen)) {
+    await assertFails(asPro.update({ status: "COMPLETED", [field]: value, updatedAt: serverTime() }));
+  }
+  await assertSucceeds(asPro.update({ status: "COMPLETED", updatedAt: serverTime() }));
+});
+
+test("B2 catalogue: only an admin writes professionals and services; nobody deletes them", async () => {
+  await seedCatalogue();
+  const pro = { nameFr: "Nouvelle", active: true, serviceIds: ["srv_cut"], weeklyCells: { "1": WORKDAY }, exceptions: {} };
+  for (const uid of [ALICE_UID, PRO_UID]) {
+    await assertFails(userDb(uid).doc(`establishments/${EST_A}/professionals/pro_new`).set(pro));
+    await assertFails(userDb(uid).doc(`establishments/${EST_A}/professionals/pro_a2`).update({ serviceIds: ["srv_cut", "srv_color"] }));
+    await assertFails(userDb(uid).doc(`establishments/${EST_A}/services/srv_cut`).update({ durationMinutes: 5 }));
+  }
+  await assertSucceeds(userDb(ADMIN_UID).doc(`establishments/${EST_A}/professionals/pro_new`).set(pro));
+  await assertSucceeds(userDb(ADMIN_UID).doc(`establishments/${EST_A}/services/srv_new`).set({ nameFr: "Soin", durationMinutes: 50, priceDzd: 2000, rituals: {} }));
+  await assertFails(userDb(ADMIN_UID).doc(`establishments/${EST_A}/services/srv_bad`).set({ nameFr: "X", durationMinutes: 47, priceDzd: 1, rituals: {} }));
+  await assertFails(userDb(ADMIN_UID).doc(`establishments/${EST_A}/professionals/pro_new`).delete());
+  await assertFails(userDb(ADMIN_UID).doc(`establishments/${EST_A}/services/srv_new`).delete());
+  // Catalogue and agendas are readable for availability display; agendas require sign-in.
+  await assertSucceeds(testEnv.unauthenticatedContext().firestore().doc(`establishments/${EST_A}/professionals/pro_a1`).get());
+  await assertFails(testEnv.unauthenticatedContext().firestore().doc(`establishments/${EST_A}/agendas/pro_a1_${DAY}`).get());
+});
+
+test("B2 compatibility: historical bookings without professional keep their cancel / complete rules", async () => {
+  await seedCatalogue();
+  await seedLegacyBooking(null, ALICE_UID, "legacy_1", "2026-12-20_10-00", EST_A);
+  await seedLegacyBooking(null, ALICE_UID, "legacy_2", "2026-12-20_11-00", EST_A);
+  const alice = userDb(ALICE_UID);
+  const batch = alice.batch();
+  batch.update(estOf(alice).collection("bookings").doc("legacy_1"), { status: "CANCELLED", updatedAt: serverTime() });
+  batch.delete(estOf(alice).collection("slots").doc("2026-12-20_10-00"));
+  await assertSucceeds(batch.commit());
+  await assertSucceeds(estOf(userDb(PRO_UID)).collection("bookings").doc("legacy_2").update({ status: "COMPLETED", updatedAt: serverTime() }));
+  await assertFails(userDb(PRO_UID).doc(`establishments/${EST_A}/slots/2026-12-20_11-00`).delete());
 });
