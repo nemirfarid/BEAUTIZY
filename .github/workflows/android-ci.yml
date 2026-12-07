@@ -114,6 +114,16 @@ jobs:
           - { mode: datastore, rep: 4 }
           - { mode: datastore, rep: 5 }
           - { mode: datastore, rep: 6 }
+          # Role-inheritance proof for ExampleRobolectricTest (shared JVM: forkEvery forced to 0 here only)
+          - { mode: roles_alone, rep: 1 }
+          - { mode: roles_alone, rep: 2 }
+          - { mode: roles_alone, rep: 3 }
+          - { mode: roles_after_2b, rep: 1 }
+          - { mode: roles_after_2b, rep: 2 }
+          - { mode: roles_after_2b, rep: 3 }
+          - { mode: roles_after_2c, rep: 1 }
+          - { mode: roles_after_2c, rep: 2 }
+          - { mode: roles_after_2c, rep: 3 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -134,12 +144,20 @@ jobs:
           gradle.taskGraph.whenReady { graph ->
               graph.allTasks.findAll { it instanceof Test }.each { t ->
                   t.maxParallelForks = 1
+                  if (System.getenv("DIAG_FORK_EVERY") != null) { t.forkEvery = System.getenv("DIAG_FORK_EVERY") as long }
                   t.doFirst { println "DIAG ${t.path} maxParallelForks=${t.maxParallelForks} forkEvery=${t.forkEvery} timeout=${t.timeout.getOrNull()}" }
               }
           }
           GRADLE
+          EX="--tests com.example.ExampleRobolectricTest.verifyTrilingualSwitchFourBusinessSpacesNavigationAndLocalExports"
           if [ "$MODE" = isolated ]; then
             FILTER="--tests com.example.DzPhase4BeautyLuxuryTest"; WINDOW=480
+          elif [ "$MODE" = roles_alone ]; then
+            export DIAG_FORK_EVERY=0; FILTER="$EX"; WINDOW=480
+          elif [ "$MODE" = roles_after_2b ]; then
+            export DIAG_FORK_EVERY=0; FILTER="--tests com.example.DzPhase2BIntegrationTest $EX"; WINDOW=600
+          elif [ "$MODE" = roles_after_2c ]; then
+            export DIAG_FORK_EVERY=0; FILTER="--tests com.example.DzPhase2CIntegrationTest $EX"; WINDOW=600
           else
             FILTER="--tests com.example.DzPhase2BIntegrationTest --tests com.example.DzPhase2CIntegrationTest --tests com.example.DzPhase4BeautyLuxuryTest --tests com.example.DzPhase5QualityAndReleaseTest --tests com.example.Lot1RoleSecurityTest"; WINDOW=720
           fi
