@@ -161,6 +161,7 @@ fun BeautizyAppRoot(
     val favoriteSalonIds by viewModel.favoriteSalonIds.collectAsStateWithLifecycle()
     val effectiveFavorites by viewModel.effectiveFavorites.collectAsStateWithLifecycle()
     val currentFirebaseEmail by viewModel.currentFirebaseEmail.collectAsStateWithLifecycle()
+    val currentFirebaseUid by viewModel.currentFirebaseUid.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(snackbarMessage) {
@@ -528,12 +529,20 @@ fun BeautizyAppRoot(
                             initialServiceId = selectedServiceIdForBooking,
                             initialProId = selectedProfessionalId,
                             strings = strings,
-                            onBookingConfirmed = { srv, establishment, pro, date, time, notes ->
-                                viewModel.confirmBooking(srv, establishment, pro, date, time, notes)
+                            isSignedIn = currentFirebaseUid != null,
+                            bookingEngine = viewModel.b2BookingEngine,
+                            onRequestSignIn = {
+                                viewModel.signInWithGoogle(
+                                    context = context,
+                                    onSuccess = {
+                                        viewModel.showFeedback(
+                                            strings.pick("Connecté avec Google", "تم تسجيل الدخول بجوجل", "Signed in with Google")
+                                        )
+                                    },
+                                    onError = { err -> viewModel.showFeedback(err) }
+                                )
                             },
-                            onBookingConfirmedWithPromo = { srv, establishment, pro, date, time, notes, finalPrice, promo ->
-                                viewModel.confirmBooking(srv, establishment, pro, date, time, notes, finalPrice, promo)
-                            },
+                            onBookingConfirmed = { booking -> viewModel.recordConfirmedB2Booking(booking) },
                             onNavigateToAppointments = {
                                 viewModel.switchBottomTab(BeautizyScreen.APPOINTMENTS)
                             }

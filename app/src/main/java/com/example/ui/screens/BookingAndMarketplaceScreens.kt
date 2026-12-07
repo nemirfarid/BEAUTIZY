@@ -47,6 +47,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +70,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AlgeriaGeoData
 import com.example.data.AppointmentEntity
+import com.example.data.B2BookingEngine
+import com.example.data.B2BookingOutcome
+import com.example.data.B2BookingSelection
+import com.example.data.B2Catalogue
+import com.example.data.B2Cells
+import com.example.data.B2ConfirmedBooking
+import com.example.data.B2Date
 import com.example.data.BeautizyCatalog
 import com.example.data.BeautyProduct
 import com.example.data.CartItemEntity
@@ -154,8 +164,8 @@ fun EstablishmentDetailScreen(
         )
     }
     val allServices = extraServices + catalogServices
+    // LOT 2d B2: only the professionals of THIS establishment, never those of another one.
     val stylists = BeautizyCatalog.professionals.filter { it.establishmentId == establishment.id }
-        .ifEmpty { BeautizyCatalog.professionals }
 
     LazyColumn(
         modifier = Modifier
@@ -546,6 +556,22 @@ fun EstablishmentDetailScreen(
                 }
             }
             1 -> {
+                if (stylists.isEmpty()) {
+                    item {
+                        Text(
+                            text = strings.pick(
+                                "Aucun professionnel disponible dans cet établissement.",
+                                "لا يوجد مختص متاح في هذا الصالون.",
+                                "No professional available in this establishment."
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.inkSecondary,
+                            modifier = Modifier
+                                .padding(16.dp)
+                                .testTag("establishment_no_professional")
+                        )
+                    }
+                }
                 items(stylists, key = { it.id }) { pro ->
                     PremiumCard(
                         onClick = { onOpenProfessional(pro.id) },
@@ -936,50 +962,235 @@ fun PhotoGalleryScreen(strings: BilingualStrings, proGallery: List<ProGalleryEnt
     }
 }
 
+private enum class B2Mode { MANUAL, FIRST_AVAILABLE }
+
+private sealed interface B2CatalogueUiState {
+    data object Loading : B2CatalogueUiState
+    data class Loaded(val catalogue: B2Catalogue) : B2CatalogueUiState
+    data class Error(val message: String) : B2CatalogueUiState
+}
+
+@Composable
+private fun B2InfoCard(tag: String, title: String, body: String, action: (@Composable () -> Unit)? = null) {
+    val colors = LocalDzDesignTokens.current.colors
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvasBackground)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        PremiumCard(
+            elevated = true,
+            contentPadding = PaddingValues(22.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(tag)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.accentGoldInk,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(text = body, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
+            if (action != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                action()
+            }
+        }
+    }
+}
+
+private fun b2DateLabel(date: B2Date, strings: BilingualStrings): String {
+    val i = date.isoDayOfWeek - 1
+    val day = when (strings.langCode) {
+        "ar" -> listOf("الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد")[i]
+        "en" -> listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[i]
+        else -> listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")[i]
+    }
+    return "%s %02d/%02d".format(java.util.Locale.ROOT, day, date.day, date.month)
+}
+
+/**
+ * LOT 2d B2 — Booking wizard wired to the Firestore professional catalogue and agendas.
+ *
+ * Mode A (MANUAL): service -> optional ritual -> professional of THIS establishment -> real date
+ * and free time of that professional -> confirm. Mode B (FIRST_AVAILABLE): service -> ritual ->
+ * date -> time -> the first professional whose booking Firestore accepts. Nothing is shown as
+ * confirmed before the Firestore transaction succeeded. A Google sign-in is required.
+ * The hard-coded local catalogue is never used as a fallback.
+ */
 @Composable
 fun BookingWizardScreen(
     establishment: Establishment,
     initialServiceId: String,
     initialProId: String,
     strings: BilingualStrings,
-    onBookingConfirmed: (ServiceOffering, Establishment, ProfessionalProfile, String, String, String) -> Unit,
-    onNavigateToAppointments: () -> Unit,
-    onBookingConfirmedWithPromo: ((ServiceOffering, Establishment, ProfessionalProfile, String, String, String, Int, String) -> Unit)? = null
+    isSignedIn: Boolean,
+    bookingEngine: B2BookingEngine?,
+    onRequestSignIn: () -> Unit,
+    onBookingConfirmed: (B2ConfirmedBooking) -> Unit,
+    onNavigateToAppointments: () -> Unit
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
 
-    val services = BeautizyCatalog.services.filter { it.establishmentId == establishment.id }
-        .ifEmpty { BeautizyCatalog.services }
-    val stylists = BeautizyCatalog.professionals.filter { it.establishmentId == establishment.id }
-        .ifEmpty { BeautizyCatalog.professionals }
+    if (bookingEngine == null) {
+        B2InfoCard(
+            tag = "b2_unavailable",
+            title = strings.pick("Réservation indisponible", "الحجز غير متاح", "Booking unavailable"),
+            body = strings.pick(
+                "Le service de réservation en ligne n'est pas disponible sur cet appareil.",
+                "خدمة الحجز عبر الإنترنت غير متاحة على هذا الجهاز.",
+                "Online booking is not available on this device."
+            )
+        )
+        return
+    }
+    if (!isSignedIn) {
+        B2InfoCard(
+            tag = "b2_sign_in_required",
+            title = strings.pick("Connexion Google requise", "يلزم تسجيل الدخول بجوجل", "Google sign-in required"),
+            body = strings.pick(
+                "Connectez-vous avec Google pour consulter les disponibilités réelles et réserver.",
+                "سجّل الدخول بحساب جوجل لعرض المواعيد المتاحة فعلياً والحجز.",
+                "Sign in with Google to see real availability and book."
+            )
+        ) {
+            PremiumButton(
+                text = strings.pick("Se connecter avec Google", "تسجيل الدخول بجوجل", "Sign in with Google"),
+                onClick = onRequestSignIn,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("b2_sign_in_btn")
+            )
+        }
+        return
+    }
 
-    var selectedService by remember {
-        mutableStateOf(services.find { it.id == initialServiceId } ?: services.first())
+    val scope = rememberCoroutineScope()
+    var catalogueReload by remember { mutableIntStateOf(0) }
+    var catalogueState by remember(establishment.id) { mutableStateOf<B2CatalogueUiState>(B2CatalogueUiState.Loading) }
+    LaunchedEffect(establishment.id, catalogueReload) {
+        catalogueState = B2CatalogueUiState.Loading
+        catalogueState = try {
+            B2CatalogueUiState.Loaded(bookingEngine.loadCatalogue(establishment.id))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            B2CatalogueUiState.Error(e.localizedMessage ?: e.javaClass.simpleName)
+        }
     }
-    var selectedStylist by remember {
-        mutableStateOf(stylists.find { it.id == initialProId } ?: stylists.first())
+
+    val retryButton: @Composable () -> Unit = {
+        PremiumButton(
+            text = strings.pick("Réessayer", "إعادة المحاولة", "Retry"),
+            onClick = { catalogueReload++ },
+            style = PremiumButtonStyle.SECONDARY,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("b2_retry_btn")
+        )
     }
-    var selectedRitualPack by remember { mutableStateOf<RitualPack?>(null) }
-    var promoCodeInput by remember { mutableStateOf("") }
-    var appliedPromoCode by remember { mutableStateOf("") }
-    val dateOptions = when (strings.langCode) {
-        "ar" -> listOf("السبت 30 نوفمبر", "الأحد 01 ديسمبر", "الإثنين 02 ديسمبر", "الثلاثاء 03 ديسمبر")
-        "en" -> listOf("Sat 30 Nov", "Sun 01 Dec", "Mon 02 Dec", "Tue 03 Dec")
-        else -> listOf("Sam 30 Nov", "Dim 01 Déc", "Lun 02 Déc", "Mar 03 Déc")
+
+    val catalogue = when (val st = catalogueState) {
+        B2CatalogueUiState.Loading -> {
+            B2InfoCard(
+                tag = "b2_loading",
+                title = strings.pick("Chargement…", "جارٍ التحميل…", "Loading…"),
+                body = strings.pick(
+                    "Lecture des professionnels et des prestations de cet établissement.",
+                    "جارٍ قراءة المختصين وخدمات هذا الصالون.",
+                    "Reading this establishment's professionals and services."
+                )
+            )
+            return
+        }
+        is B2CatalogueUiState.Error -> {
+            B2InfoCard(
+                tag = "b2_load_error",
+                title = strings.pick("Connexion impossible", "تعذّر الاتصال", "Cannot connect"),
+                body = strings.pick(
+                    "Impossible de lire le catalogue de l'établissement. Vérifiez votre connexion réseau.",
+                    "تعذّرت قراءة كتالوج الصالون. تحقّق من اتصالك بالشبكة.",
+                    "The establishment's catalogue could not be read. Check your network connection."
+                ),
+                action = retryButton
+            )
+            return
+        }
+        is B2CatalogueUiState.Loaded -> st.catalogue
     }
-    var selectedDate by remember { mutableStateOf(dateOptions.first()) }
-    var selectedTime by remember { mutableStateOf(selectedStylist.availableSlots.first()) }
+
+    if (catalogue.activeProfessionals.isEmpty()) {
+        B2InfoCard(
+            tag = "b2_no_professional",
+            title = strings.pick(
+                "Aucun professionnel disponible dans cet établissement",
+                "لا يوجد مختص متاح في هذا الصالون",
+                "No professional available in this establishment"
+            ),
+            body = strings.pick(
+                "Cet établissement n'a encore aucun professionnel affecté : la réservation en ligne n'est pas possible.",
+                "لم يتم تعيين أي مختص لهذا الصالون بعد: الحجز عبر الإنترنت غير ممكن.",
+                "No professional is assigned to this establishment yet: online booking is not possible."
+            )
+        )
+        return
+    }
+    val services = catalogue.bookableServices
+    if (services.isEmpty()) {
+        B2InfoCard(
+            tag = "b2_no_service",
+            title = strings.pick("Aucune prestation réservable", "لا توجد خدمة قابلة للحجز", "No bookable service"),
+            body = strings.pick(
+                "Aucune prestation de cet établissement n'est assurée par un professionnel actif.",
+                "لا توجد خدمة في هذا الصالون يقدّمها مختص نشط.",
+                "No service of this establishment is performed by an active professional."
+            )
+        )
+        return
+    }
+
+    val dates = remember(catalogue) { bookingEngine.bookableDates() }
+    var serviceId by remember(catalogue) {
+        mutableStateOf(services.firstOrNull { it.id == initialServiceId }?.id ?: services.first().id)
+    }
+    val service = services.first { it.id == serviceId }
+    var ritualId by remember(catalogue, serviceId) { mutableStateOf<String?>(null) }
+    val ritual = service.ritual(ritualId)
+    val eligible = catalogue.eligibleProfessionals(service.id)
+    var mode by remember(catalogue) { mutableStateOf(B2Mode.MANUAL) }
+    var proId by remember(catalogue, serviceId) {
+        mutableStateOf(eligible.firstOrNull { it.id == initialProId }?.id ?: eligible.first().id)
+    }
+    var date by remember(catalogue) { mutableStateOf(dates.first()) }
+    var startMinutes by remember(catalogue, serviceId, ritualId, date, mode, proId) { mutableStateOf<Int?>(null) }
     var notes by remember { mutableStateOf("") }
-    var payAtSalon by remember { mutableStateOf(true) }
-    var isConfirmed by remember { mutableStateOf(false) }
+    var availabilityReload by remember { mutableIntStateOf(0) }
+    var availability by remember { mutableStateOf<Map<String, List<Int>>?>(null) }
+    var availabilityError by remember { mutableStateOf(false) }
+    var submitting by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var confirmed by remember { mutableStateOf<B2ConfirmedBooking?>(null) }
+    val duration = service.totalDuration(ritual)
 
-    val baseTotalDzd = selectedService.priceDzd + (selectedRitualPack?.netAddDzd ?: 0)
-    val promoDiscountDzd = BeautizyCatalog.evaluatePromoDiscount(appliedPromoCode, baseTotalDzd)
-    val finalTotalDzd = (baseTotalDzd - promoDiscountDzd).coerceAtLeast(0)
-    val totalDurationMin = selectedService.durationMinutes + (selectedRitualPack?.bonusMinutes ?: 0)
+    // Real availability of every eligible professional of THIS establishment for the chosen day.
+    LaunchedEffect(catalogue, serviceId, ritualId, date, availabilityReload) {
+        availability = null
+        availabilityError = false
+        try {
+            availability = bookingEngine.availability(establishment.id, eligible, date, duration)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            availabilityError = true
+        }
+    }
 
-    if (isConfirmed) {
+    confirmed?.let { booking ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -991,12 +1202,11 @@ fun BookingWizardScreen(
                 elevated = true,
                 highlighted = true,
                 contentPadding = PaddingValues(26.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("b2_confirmed_card")
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = null,
@@ -1013,10 +1223,17 @@ fun BookingWizardScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = strings.bookingConfirmedSubtitle,
+                        text = "${strings.pick(booking.professional.nameFr, booking.professional.nameAr, booking.professional.nameEn)} • " +
+                            "${b2DateLabel(booking.date, strings)} • ${booking.startTime} • ${booking.durationMinutes} ${strings.durationMinSuffix}",
                         style = MaterialTheme.typography.bodyLarge,
                         color = colors.inkSecondary,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("b2_confirmed_summary")
+                    )
+                    Text(
+                        text = "#${booking.ticketCode}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkSecondary
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                     PremiumButton(
@@ -1034,6 +1251,13 @@ fun BookingWizardScreen(
         return
     }
 
+    val shownStarts: List<Int>? = availability?.let { av ->
+        when (mode) {
+            B2Mode.MANUAL -> av[proId].orEmpty()
+            B2Mode.FIRST_AVAILABLE -> av.values.flatten().distinct().sorted()
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1045,8 +1269,6 @@ fun BookingWizardScreen(
         contentPadding = PaddingValues(bottom = 32.dp)
     ) {
         item {
-            DemoRecordBadge(label = strings.demoBannerNotice)
-            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = strings.pick(establishment.nameFr, establishment.nameAr, establishment.nameEn),
                 style = MaterialTheme.typography.headlineSmall,
@@ -1060,7 +1282,7 @@ fun BookingWizardScreen(
                     strings.pick("Créneau", "الموعد", "Slot"),
                     strings.pick("Validation", "التأكيد", "Confirm")
                 ),
-                activeStepIndex = 2,
+                activeStepIndex = if (startMinutes == null) 1 else 2,
                 modifier = Modifier.testTag("booking_wizard_stepper")
             )
         }
@@ -1075,12 +1297,13 @@ fun BookingWizardScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 services.forEach { srv ->
-                    val chosen = srv.id == selectedService.id
+                    val chosen = srv.id == service.id
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { selectedService = srv },
+                            .clickable { serviceId = srv.id }
+                            .testTag("b2_service_${srv.id}"),
                         shape = RoundedCornerShape(16.dp),
                         color = if (chosen) colors.accentRoseContainer.copy(alpha = 0.72f) else colors.surfaceCard,
                         border = when {
@@ -1117,34 +1340,31 @@ fun BookingWizardScreen(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = strings.pick("Forfaits Rituels Maison (-15%)", "باقات طقوس الدار (توفير 15%)", "Maison Ritual Add-Ons (-15%)"),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.accentGoldInk,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(BeautizyCatalog.ritualPacks, key = { it.id }) { pack ->
-                    val chosen = selectedRitualPack?.id == pack.id
-                    PremiumFilterChip(
-                        selected = chosen,
-                        label = "${strings.pick(pack.nameFr, pack.nameAr, pack.nameEn)} (+${pack.netAddDzd} DA)",
-                        onClick = {
-                            selectedRitualPack = if (chosen) null else pack
-                        },
-                        modifier = Modifier.testTag("ritual_pack_chip_${pack.id}")
-                    )
+            if (service.rituals.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = strings.pick("Rituel (optionnel)", "طقس إضافي (اختياري)", "Ritual (optional)"),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.accentGoldInk,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(service.rituals, key = { it.id }) { r ->
+                        val chosen = ritualId == r.id
+                        PremiumFilterChip(
+                            selected = chosen,
+                            label = "${strings.pick(r.nameFr, r.nameAr, r.nameEn)} (+${r.bonusMinutes} ${strings.durationMinSuffix}, +${r.netAddDzd} DA)",
+                            onClick = { ritualId = if (chosen) null else r.id },
+                            modifier = Modifier.testTag("b2_ritual_${r.id}")
+                        )
+                    }
                 }
             }
         }
 
         item {
-            PremiumCard(
-                contentPadding = PaddingValues(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            PremiumCard(contentPadding = PaddingValues(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = strings.step2StylistDateLabel,
                     style = MaterialTheme.typography.titleMedium,
@@ -1152,26 +1372,46 @@ fun BookingWizardScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(stylists, key = { it.id }) { pro ->
-                        val chosen = pro.id == selectedStylist.id
-                        PremiumFilterChip(
-                            selected = chosen,
-                            label = strings.pick(pro.nameFr, pro.nameAr, pro.nameEn),
-                            onClick = { selectedStylist = pro }
-                        )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PremiumFilterChip(
+                        selected = mode == B2Mode.MANUAL,
+                        label = strings.pick("Je choisis mon professionnel", "أختار المختص", "I choose my professional"),
+                        onClick = { mode = B2Mode.MANUAL },
+                        modifier = Modifier.testTag("b2_mode_manual")
+                    )
+                    PremiumFilterChip(
+                        selected = mode == B2Mode.FIRST_AVAILABLE,
+                        label = strings.pick("Premier professionnel disponible", "أول مختص متاح", "First available professional"),
+                        onClick = { mode = B2Mode.FIRST_AVAILABLE },
+                        modifier = Modifier.testTag("b2_mode_auto")
+                    )
+                }
+                if (mode == B2Mode.MANUAL) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(eligible, key = { it.id }) { pro ->
+                            val free = availability?.get(pro.id)?.size
+                            val suffix = if (free == null) "" else " ($free)"
+                            PremiumFilterChip(
+                                selected = pro.id == proId,
+                                label = strings.pick(pro.nameFr, pro.nameAr, pro.nameEn) + suffix,
+                                onClick = { proId = pro.id },
+                                modifier = Modifier.testTag("b2_pro_${pro.id}")
+                            )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(text = strings.selectDateTitle, style = MaterialTheme.typography.labelLarge, color = colors.inkPrimary)
                 Spacer(modifier = Modifier.height(6.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(dateOptions) { d ->
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("b2_dates_row")) {
+                    items(dates, key = { it.iso }) { d ->
                         PremiumFilterChip(
-                            selected = selectedDate == d,
-                            label = d,
-                            onClick = { selectedDate = d }
+                            selected = date == d,
+                            label = b2DateLabel(d, strings),
+                            onClick = { date = d },
+                            modifier = Modifier.testTag("b2_date_${d.iso}")
                         )
                     }
                 }
@@ -1179,23 +1419,62 @@ fun BookingWizardScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(text = strings.selectTimeTitle, style = MaterialTheme.typography.labelLarge, color = colors.inkPrimary)
                 Spacer(modifier = Modifier.height(6.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(selectedStylist.availableSlots) { slot ->
-                        PremiumFilterChip(
-                            selected = selectedTime == slot,
-                            label = slot,
-                            onClick = { selectedTime = slot }
+                when {
+                    availabilityError -> Column {
+                        Text(
+                            text = strings.pick(
+                                "Disponibilités illisibles : vérifiez votre connexion réseau.",
+                                "تعذّرت قراءة المواعيد المتاحة: تحقّق من اتصالك بالشبكة.",
+                                "Availability could not be read: check your network connection."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSecondary,
+                            modifier = Modifier.testTag("b2_availability_error")
                         )
+                        PremiumButton(
+                            text = strings.pick("Réessayer", "إعادة المحاولة", "Retry"),
+                            onClick = { availabilityReload++ },
+                            style = PremiumButtonStyle.SECONDARY,
+                            modifier = Modifier.testTag("b2_availability_retry_btn")
+                        )
+                    }
+                    shownStarts == null -> Text(
+                        text = strings.pick("Lecture des agendas…", "جارٍ قراءة المواعيد…", "Reading agendas…"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary,
+                        modifier = Modifier.testTag("b2_availability_loading")
+                    )
+                    shownStarts.isEmpty() -> Text(
+                        text = if (mode == B2Mode.MANUAL) strings.pick(
+                            "Aucun créneau libre pour ce professionnel ce jour-là.",
+                            "لا يوجد موعد متاح لهذا المختص في هذا اليوم.",
+                            "No free slot for this professional on that day."
+                        ) else strings.pick(
+                            "Aucun professionnel disponible ce jour-là pour cette prestation.",
+                            "لا يوجد مختص متاح في هذا اليوم لهذه الخدمة.",
+                            "No professional is available that day for this service."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary,
+                        modifier = Modifier.testTag("b2_no_times")
+                    )
+                    else -> LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("b2_times_row")) {
+                        items(shownStarts, key = { it }) { start ->
+                            val label = B2Cells.minutesToTime(start)
+                            PremiumFilterChip(
+                                selected = startMinutes == start,
+                                label = label,
+                                onClick = { startMinutes = start },
+                                modifier = Modifier.testTag("b2_time_${label.replace(':', '-')}")
+                            )
+                        }
                     }
                 }
             }
         }
 
         item {
-            PremiumCard(
-                contentPadding = PaddingValues(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            PremiumCard(contentPadding = PaddingValues(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = strings.step3ConfirmLabel,
                     style = MaterialTheme.typography.titleMedium,
@@ -1205,70 +1484,26 @@ fun BookingWizardScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 PremiumTextField(
                     value = notes,
-                    onValueChange = { notes = it },
+                    onValueChange = { notes = it.take(300) },
                     label = strings.bookingNotesLabel,
                     modifier = Modifier.testTag("booking_notes_input")
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    PremiumTextField(
-                        value = promoCodeInput,
-                        onValueChange = { promoCodeInput = it },
-                        label = strings.pick("Code Promo (BEAUTIZY10 / ORANVIP)", "رمز التخفيض", "Promo Code"),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("booking_promo_input")
-                    )
-                    PremiumButton(
-                        text = strings.pick("Appliquer", "تطبيق", "Apply"),
-                        style = PremiumButtonStyle.SECONDARY,
-                        onClick = { appliedPromoCode = promoCodeInput.trim().uppercase() },
-                        modifier = Modifier.testTag("booking_apply_promo_btn")
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(text = strings.paymentMethodLabel, style = MaterialTheme.typography.labelLarge, color = colors.inkPrimary)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { payAtSalon = true }
-                ) {
-                    RadioButton(
-                        selected = true,
-                        onClick = { payAtSalon = true },
-                        colors = RadioButtonDefaults.colors(selectedColor = colors.accentGoldInk)
-                    )
-                    Text(
-                        text = strings.payAtSalonOption,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.inkPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.surfaceBeige,
-                    border = if (colors.isDark) BorderStroke(0.75.dp, colors.borderSubtle) else null
-                ) {
-                    Text(
-                        text = strings.cibEdahabiaDemoOption,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.inkSecondary,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = strings.pick(
+                        "Paiement au salon. Le prix est celui du catalogue de l'établissement, vérifié par le serveur : les codes promo ne s'appliquent pas à la réservation en ligne.",
+                        "الدفع في الصالون. السعر هو سعر كتالوج الصالون ويتحقق منه الخادم: رموز التخفيض لا تنطبق على الحجز عبر الإنترنت.",
+                        "Pay at the salon. The price is the establishment's catalogue price, checked by the server: promo codes do not apply to online booking."
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.inkSecondary,
+                    modifier = Modifier.testTag("b2_price_note")
+                )
             }
         }
 
         item {
+            val chosenPro = eligible.firstOrNull { it.id == proId }
             PremiumCard(
                 elevated = true,
                 highlighted = true,
@@ -1278,42 +1513,29 @@ fun BookingWizardScreen(
                     .testTag("booking_wizard_recap_card")
             ) {
                 Text(
-                    text = strings.pick("RÉCAPITULATIF CONCIERGERIE", "ملخص الحجز", "CONCIERGE SUMMARY"),
+                    text = strings.pick("RÉCAPITULATIF", "ملخص الحجز", "SUMMARY"),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.accentGoldInk,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = strings.pick(selectedService.nameFr, selectedService.nameAr, selectedService.nameEn),
+                    text = strings.pick(service.nameFr, service.nameAr, service.nameEn) +
+                        (ritual?.let { " + " + strings.pick(it.nameFr, it.nameAr, it.nameEn) } ?: ""),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.inkPrimary,
                     fontWeight = FontWeight.Bold
                 )
+                val who = if (mode == B2Mode.MANUAL && chosenPro != null) {
+                    strings.pick(chosenPro.nameFr, chosenPro.nameAr, chosenPro.nameEn)
+                } else {
+                    strings.pick("Premier professionnel disponible", "أول مختص متاح", "First available professional")
+                }
                 Text(
-                    text = "${strings.pick(selectedStylist.nameFr, selectedStylist.nameAr, selectedStylist.nameEn)} • $selectedDate • $selectedTime",
+                    text = "$who • ${b2DateLabel(date, strings)} • ${startMinutes?.let { B2Cells.minutesToTime(it) } ?: "--:--"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary
                 )
-                selectedRitualPack?.let { pack ->
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "+ ${strings.pick(pack.nameFr, pack.nameAr, pack.nameEn)} (-${formatDzd(pack.savingsDzd, strings.currencySuffix)})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.statusSuccess,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                if (promoDiscountDzd > 0) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${strings.pick("Remise", "تخفيض", "Discount")} $appliedPromoCode : -${formatDzd(promoDiscountDzd, strings.currencySuffix)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.statusSuccess,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("booking_promo_discount_label")
-                    )
-                }
                 Spacer(modifier = Modifier.height(10.dp))
                 CoutureDashedDivider(color = colors.accentGoldTrim.copy(alpha = 0.45f))
                 Spacer(modifier = Modifier.height(10.dp))
@@ -1323,13 +1545,14 @@ fun BookingWizardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "$totalDurationMin ${strings.durationMinSuffix}",
+                        text = "$duration ${strings.durationMinSuffix}",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.inkSecondary,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("b2_total_duration")
                     )
                     Text(
-                        text = formatDzd(finalTotalDzd, strings.currencySuffix),
+                        text = formatDzd(service.totalPrice(ritual), strings.currencySuffix),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.accentGoldInk,
                         fontWeight = FontWeight.Bold,
@@ -1337,39 +1560,105 @@ fun BookingWizardScreen(
                     )
                 }
             }
+            message?.let {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.accentGoldInk,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("b2_message")
+                )
+            }
             Spacer(modifier = Modifier.height(12.dp))
             PremiumButton(
-                text = "${strings.confirmBookingBtn} (${formatDzd(finalTotalDzd, strings.currencySuffix)})",
+                text = if (submitting) {
+                    strings.pick("Vérification par le serveur…", "جارٍ التحقق من الخادم…", "Checking with the server…")
+                } else {
+                    "${strings.confirmBookingBtn} (${formatDzd(service.totalPrice(ritual), strings.currencySuffix)})"
+                },
+                enabled = !submitting && startMinutes != null,
                 onClick = {
-                    val mergedNotes = buildString {
-                        if (notes.isNotBlank()) append(notes.trim())
-                        selectedRitualPack?.let { p ->
-                            if (isNotEmpty()) append(" • ")
-                            append("Pack: ${p.nameFr}")
+                    val start = startMinutes ?: return@PremiumButton
+                    val selection = B2BookingSelection(
+                        catalogue = catalogue,
+                        serviceId = service.id,
+                        ritualId = ritual?.id,
+                        date = date,
+                        startMinutes = start,
+                        notes = notes
+                    )
+                    val manualPro = proId
+                    val chosenMode = mode
+                    submitting = true
+                    message = null
+                    scope.launch {
+                        val outcome = try {
+                            if (chosenMode == B2Mode.MANUAL) {
+                                bookingEngine.bookWithProfessional(selection, manualPro)
+                            } else {
+                                bookingEngine.bookFirstAvailable(selection)
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            B2BookingOutcome.Failure(e.localizedMessage ?: e.javaClass.simpleName)
+                        }
+                        submitting = false
+                        when (outcome) {
+                            is B2BookingOutcome.Confirmed -> {
+                                onBookingConfirmed(outcome.booking)
+                                confirmed = outcome.booking
+                            }
+                            B2BookingOutcome.SlotTaken -> {
+                                message = strings.pick(
+                                    "Ce créneau vient d'être réservé par quelqu'un d'autre. Choisissez un autre horaire.",
+                                    "تم حجز هذا الموعد للتو من طرف شخص آخر. اختر وقتاً آخر.",
+                                    "This slot has just been booked by someone else. Choose another time."
+                                )
+                                availabilityReload++
+                            }
+                            B2BookingOutcome.NoProfessionalAvailable -> {
+                                message = strings.pick(
+                                    "Aucun professionnel n'est disponible à cet horaire. Choisissez un autre horaire ou une autre date.",
+                                    "لا يوجد مختص متاح في هذا الوقت. اختر وقتاً أو تاريخاً آخر.",
+                                    "No professional is available at that time. Choose another time or date."
+                                )
+                                availabilityReload++
+                            }
+                            B2BookingOutcome.Network -> message = strings.pick(
+                                "Connexion réseau impossible : la réservation n'a pas été enregistrée. Réessayez.",
+                                "تعذّر الاتصال بالشبكة: لم يتم تسجيل الحجز. أعد المحاولة.",
+                                "No network connection: the booking was not saved. Please try again."
+                            )
+                            B2BookingOutcome.Denied -> {
+                                message = strings.pick(
+                                    "Réservation refusée par le serveur (créneau ou catalogue modifié). Rien n'a été réservé.",
+                                    "رفض الخادم الحجز (تغيّر الموعد أو الكتالوج). لم يتم حجز أي شيء.",
+                                    "The server refused the booking (slot or catalogue changed). Nothing was booked."
+                                )
+                                availabilityReload++
+                            }
+                            B2BookingOutcome.NotSignedIn -> message = strings.pick(
+                                "Connectez-vous avec Google pour réserver.",
+                                "سجّل الدخول بجوجل للحجز.",
+                                "Sign in with Google to book."
+                            )
+                            is B2BookingOutcome.Invalid -> {
+                                message = strings.pick(
+                                    "Cet horaire n'est plus réservable. Choisissez un autre créneau.",
+                                    "هذا الموعد لم يعد قابلاً للحجز. اختر موعداً آخر.",
+                                    "This time can no longer be booked. Choose another slot."
+                                )
+                                availabilityReload++
+                            }
+                            is B2BookingOutcome.Failure -> message = strings.pick(
+                                "La réservation n'a pas pu être enregistrée. Réessayez.",
+                                "تعذّر تسجيل الحجز. أعد المحاولة.",
+                                "The booking could not be saved. Please try again."
+                            )
                         }
                     }
-                    if (onBookingConfirmedWithPromo != null) {
-                        onBookingConfirmedWithPromo(
-                            selectedService,
-                            establishment,
-                            selectedStylist,
-                            selectedDate,
-                            selectedTime,
-                            mergedNotes,
-                            finalTotalDzd,
-                            appliedPromoCode
-                        )
-                    } else {
-                        onBookingConfirmed(
-                            selectedService,
-                            establishment,
-                            selectedStylist,
-                            selectedDate,
-                            selectedTime,
-                            mergedNotes
-                        )
-                    }
-                    isConfirmed = true
                 },
                 style = PremiumButtonStyle.PRIMARY,
                 leadingIcon = Icons.Default.CalendarMonth,

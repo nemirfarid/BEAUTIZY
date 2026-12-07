@@ -205,14 +205,12 @@ class DzPriorityLotProTest {
     }
 
     @Test
-    fun test03_bookingWizardRitualPackAndPromoAppliesDiscount() {
-        val est = BeautizyCatalog.establishments.first()
-        val initialService = BeautizyCatalog.services.first { it.establishmentId == est.id }
-        val initialPro = BeautizyCatalog.professionals.first { it.establishmentId == est.id }
-        val pack = BeautizyCatalog.ritualPacks.first()
-
-        var capturedPrice = -1
-        var capturedPromo = ""
+    fun test03_bookingWizardRitualUsesCatalogueDurationAndPrice() {
+        // LOT 2d B2: rituals come from the establishment's Firestore service; the booked price is
+        // the catalogue price checked by the server rules (promo codes no longer apply online).
+        val est = BeautizyCatalog.establishments.first { it.id == B2FakeServer.EST_A }
+        val server = B2FakeServer.standard()
+        var captured: com.example.data.B2ConfirmedBooking? = null
 
         composeTestRule.setContent {
             BeautizyTheme(
@@ -223,41 +221,46 @@ class DzPriorityLotProTest {
             ) {
                 BookingWizardScreen(
                     establishment = est,
-                    initialServiceId = initialService.id,
-                    initialProId = initialPro.id,
+                    initialServiceId = "srv_color",
+                    initialProId = "pro_a1",
                     strings = AppStrings.forLang("fr"),
-                    onBookingConfirmed = { _, _, _, _, _, _ -> },
-                    onNavigateToAppointments = {},
-                    onBookingConfirmedWithPromo = { _, _, _, _, _, _, finalPrice, promo ->
-                        capturedPrice = finalPrice
-                        capturedPromo = promo
-                    }
+                    isSignedIn = true,
+                    bookingEngine = server.engine(),
+                    onRequestSignIn = {},
+                    onBookingConfirmed = { captured = it },
+                    onNavigateToAppointments = {}
                 )
             }
         }
 
         composeTestRule.onNodeWithTag("booking_wizard_list")
-            .performScrollToNode(hasTestTag("ritual_pack_chip_${pack.id}"))
-        composeTestRule.onNodeWithTag("ritual_pack_chip_${pack.id}").performClick()
+            .performScrollToNode(hasTestTag("b2_ritual_rit_gold"))
+        composeTestRule.onNodeWithTag("b2_ritual_rit_gold").performClick()
 
         composeTestRule.onNodeWithTag("booking_wizard_list")
-            .performScrollToNode(hasTestTag("booking_promo_input"))
-        composeTestRule.onNodeWithTag("booking_promo_input").performTextInput("BEAUTIZY10")
-        composeTestRule.onNodeWithTag("booking_apply_promo_btn").performClick()
+            .performScrollToNode(hasTestTag("b2_dates_row"))
+        composeTestRule.onNodeWithTag("b2_dates_row")
+            .performScrollToNode(hasTestTag("b2_date_${B2FakeServer.TOMORROW.iso}"))
+        composeTestRule.onNodeWithTag("b2_date_${B2FakeServer.TOMORROW.iso}").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("booking_wizard_list")
+            .performScrollToNode(hasTestTag("b2_times_row"))
+        composeTestRule.onNodeWithTag("b2_times_row").performScrollToNode(hasTestTag("b2_time_09-00"))
+        composeTestRule.onNodeWithTag("b2_time_09-00").performClick()
 
         composeTestRule.onNodeWithTag("booking_wizard_list")
-            .performScrollToNode(hasTestTag("booking_promo_discount_label"))
-        composeTestRule.onNodeWithTag("booking_promo_discount_label").assertIsDisplayed()
+            .performScrollToNode(hasTestTag("b2_price_note"))
+        composeTestRule.onNodeWithTag("b2_price_note").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("booking_wizard_list")
             .performScrollToNode(hasTestTag("confirm_booking_submit_btn"))
         composeTestRule.onNodeWithTag("confirm_booking_submit_btn").performClick()
         composeTestRule.waitForIdle()
 
-        val expectedBase = initialService.priceDzd + pack.netAddDzd
-        val expectedDiscount = BeautizyCatalog.evaluatePromoDiscount("BEAUTIZY10", expectedBase)
-        assertEquals(expectedBase - expectedDiscount, capturedPrice)
-        assertEquals("BEAUTIZY10", capturedPromo)
+        val booking = captured!!
+        assertEquals("rit_gold", booking.ritual?.id)
+        assertEquals(B2FakeServer.COLOR.durationMinutes + 25, booking.durationMinutes)
+        assertEquals(B2FakeServer.COLOR.priceDzd + 1200, booking.priceDzd)
     }
 
     @Test

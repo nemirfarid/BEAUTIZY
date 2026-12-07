@@ -8,6 +8,11 @@ import com.example.data.AdminAuditLogEntity
 import com.example.data.AdminCategoryEntity
 import com.example.data.AdminUserEntity
 import com.example.data.AlgeriaGeoData
+import com.example.data.B2BookingEngine
+import com.example.data.B2CancelOutcome
+import com.example.data.B2ConfirmedBooking
+import com.example.data.B2Keys
+import com.example.data.FirestoreB2BookingGateway
 import com.example.data.AlgerianValidation
 import com.example.data.AppointmentEntity
 import com.example.data.BackupPreviewSummary
@@ -320,6 +325,22 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     private val firestoreFavRepo: FirestoreFavoritesRepository? =
         if (firestoreDb != null && firebaseAuth != null) {
             FirestoreFavoritesRepository(firestoreDb, firebaseAuth)
+        } else null
+
+    /**
+     * LOT 2d B2: booking engine on the Firestore professional catalogue and agendas; null when
+     * Firebase is not available on this device (the wizard then refuses to book).
+     */
+    val b2BookingEngine: B2BookingEngine? =
+        if (firestoreDb != null && firebaseAuth != null) {
+            B2BookingEngine(
+                gateway = FirestoreB2BookingGateway(firestoreDb, firebaseAuth),
+                newTicketCode = {
+                    BeautizyIds.generateUnique(BeautizyIds.APPOINTMENT_PREFIX) {
+                        dao.countAppointmentsWithTicket(it) > 0
+                    }
+                }
+            )
         } else null
 
     private val _currentFirebaseUid = MutableStateFlow(firebaseAuth?.currentUser?.uid)
@@ -1285,55 +1306,47 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun confirmBooking(
-        service: ServiceOffering,
-        establishment: Establishment,
-        stylist: ProfessionalProfile,
-        dateLabel: String,
-        timeSlot: String,
-        notes: String,
-        finalPriceDzd: Int? = null,
-        promoCode: String = ""
-    ) {
+    /**
+     * LOT 2d B2: records locally a booking that Firestore has ALREADY accepted (booking + agenda
+     * transaction committed). The local row keeps the real ISO date as dateLabel, which is how a
+     * B2 appointment is recognised later (cancellation must release its agenda cells).
+     */
+    fun recordConfirmedB2Booking(booking: B2ConfirmedBooking) {
         viewModelScope.launch {
-            val effectivePrice = (finalPriceDzd ?: service.priceDzd).coerceAtLeast(0)
-            val resolvedNotes = buildString {
-                append(notes.trim())
-                if (promoCode.isNotBlank()) {
+            val price = booking.priceDzd.coerceAtLeast(0)
+            val notes = buildString {
+                append(booking.notes)
+                booking.ritual?.let { r ->
                     if (isNotEmpty()) append(" • ")
-                    append("Promo: ${promoCode.trim().uppercase()}")
+                    append("Rituel: ${r.nameFr}")
                 }
-            }
-            // LOT 2: collision-resistant ticket, verified free in Room before use.
-            val ticketCode = BeautizyIds.generateUnique(BeautizyIds.APPOINTMENT_PREFIX) {
-                dao.countAppointmentsWithTicket(it) > 0
-            }
+            }.take(300)
             dao.insertAppointment(
                 AppointmentEntity(
-                    ticketCode = ticketCode,
-                    establishmentId = establishment.id,
-                    establishmentNameFr = establishment.nameFr,
-                    establishmentNameAr = establishment.nameAr,
-                    serviceId = service.id,
-                    serviceNameFr = service.nameFr,
-                    serviceNameAr = service.nameAr,
-                    stylistNameFr = stylist.nameFr,
-                    stylistNameAr = stylist.nameAr,
-                    dateLabel = dateLabel,
-                    timeSlot = timeSlot,
-                    priceDzd = effectivePrice,
+                    ticketCode = booking.ticketCode,
+                    establishmentId = booking.establishmentId,
+                    establishmentNameFr = resolveEstablishment(booking.establishmentId).nameFr,
+                    establishmentNameAr = resolveEstablishment(booking.establishmentId).nameAr,
+                    serviceId = booking.service.id,
+                    serviceNameFr = booking.service.nameFr,
+                    serviceNameAr = booking.service.nameAr,
+                    stylistNameFr = booking.professional.nameFr,
+                    stylistNameAr = booking.professional.nameAr,
+                    dateLabel = booking.date.iso,
+                    timeSlot = booking.startTime,
+                    priceDzd = price,
                     status = "UPCOMING",
                     customerPhone = userPrefs.value.userPhone,
-                    notes = resolvedNotes
+                    notes = notes
                 )
             )
-            prefsRepo.addLoyaltyPoints((effectivePrice / 100).coerceAtLeast(10))
+            prefsRepo.addLoyaltyPoints((price / 100).coerceAtLeast(10))
             dao.insertNotification(
                 NotificationEntity(
-                    titleFr = "Nouveau RDV Confirmé #$ticketCode",
-                    titleAr = "تم تأكيد موعد جديد #$ticketCode",
-                    messageFr = "${service.nameFr} chez ${establishment.nameFr} le $dateLabel à $timeSlot ($effectivePrice DA).",
-                    messageAr = "${service.nameAr} في ${establishment.nameAr} يوم $dateLabel على الساعة $timeSlot ($effectivePrice د.ج).",
+                    titleFr = "Nouveau RDV Confirmé #${booking.ticketCode}",
+                    titleAr = "تم تأكيد موعد جديد #${booking.ticketCode}",
+                    messageFr = "${booking.service.nameFr} avec ${booking.professional.nameFr} le ${booking.date.iso} à ${booking.startTime} ($price DA).",
+                    messageAr = "${booking.service.nameAr} مع ${booking.professional.nameAr} يوم ${booking.date.iso} على الساعة ${booking.startTime} ($price د.ج).",
                     timeLabelFr = "À l'instant",
                     timeLabelAr = "الآن",
                     isRead = false,
@@ -1343,29 +1356,30 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             SyncArchitectureManager.enqueueLocalOperation(
                 dao = dao,
                 entityTable = "appointments",
-                recordUuid = ticketCode,
+                recordUuid = booking.ticketCode,
                 operationType = "CREATE_APPOINTMENT",
                 actorRole = "CUSTOMER",
-                payloadSummary = "$ticketCode (${service.nameFr} - $effectivePrice DA)"
+                payloadSummary = "${booking.ticketCode} (${booking.service.nameFr} - $price DA)"
             )
             if (firebaseAuth?.currentUser != null) {
+                val est = resolveEstablishment(booking.establishmentId)
                 firestoreApptRepo?.createAppointment(
-                    ticketCode = ticketCode,
-                    establishmentId = establishment.id,
-                    establishmentNameFr = establishment.nameFr,
-                    establishmentNameAr = establishment.nameAr,
-                    establishmentNameEn = establishment.nameEn,
-                    serviceId = service.id,
-                    serviceNameFr = service.nameFr,
-                    serviceNameAr = service.nameAr,
-                    serviceNameEn = service.nameEn,
-                    stylistNameFr = stylist.nameFr,
-                    stylistNameAr = stylist.nameAr,
-                    dateLabel = dateLabel,
-                    timeSlot = timeSlot,
-                    priceDzd = effectivePrice.toLong(),
+                    ticketCode = booking.ticketCode,
+                    establishmentId = booking.establishmentId,
+                    establishmentNameFr = est.nameFr,
+                    establishmentNameAr = est.nameAr,
+                    establishmentNameEn = est.nameEn,
+                    serviceId = booking.service.id,
+                    serviceNameFr = booking.service.nameFr,
+                    serviceNameAr = booking.service.nameAr,
+                    serviceNameEn = booking.service.nameEn,
+                    stylistNameFr = booking.professional.nameFr,
+                    stylistNameAr = booking.professional.nameAr,
+                    dateLabel = booking.date.iso,
+                    timeSlot = booking.startTime,
+                    priceDzd = price.toLong(),
                     status = "UPCOMING",
-                    notes = resolvedNotes
+                    notes = notes
                 )
             }
         }
@@ -1408,6 +1422,12 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             }
             if (check is SecurityCheckResult.Denied) {
                 showFeedback(check.messageForLang(latestPrefs.languageCode))
+                return@launch
+            }
+            // LOT 2d B2: a booking held in a professional's agenda is frozen on the server (B4);
+            // moving it means cancelling it (which frees its cells) and booking again.
+            if (targetAppt != null && B2Keys.isB2DateLabel(targetAppt.dateLabel)) {
+                showFeedback(b2RescheduleRefusedMessage(latestPrefs.languageCode))
                 return@launch
             }
             // LOT 2: only an UPCOMING appointment can be rescheduled (atomic compare-and-set).
@@ -1461,9 +1481,47 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 showFeedback(check.messageForLang(latestPrefs.languageCode))
                 return@launch
             }
+            // LOT 2d B2: a booking held in a professional's agenda is cancelled on the server first
+            // (booking CANCELLED + cells released in one transaction); the local row changes only
+            // once Firestore has accepted it.
+            if (targetAppt != null && B2Keys.isB2DateLabel(targetAppt.dateLabel) &&
+                AppointmentStatus.fromCode(targetAppt.status) == AppointmentStatus.UPCOMING
+            ) {
+                val engine = b2BookingEngine
+                val outcome = engine?.cancel(targetAppt.establishmentId, targetAppt.ticketCode)
+                    ?: B2CancelOutcome.Failure("Firebase unavailable")
+                if (outcome != B2CancelOutcome.Cancelled) {
+                    showFeedback(b2CancelRefusedMessage(outcome, latestPrefs.languageCode))
+                    return@launch
+                }
+            }
             if (!transitionAppointment(appointmentId, AppointmentStatus.CANCELLED)) {
                 showFeedback(invalidTransitionMessage(latestPrefs.languageCode))
             }
+        }
+    }
+
+    private fun b2RescheduleRefusedMessage(lang: String): String = when (lang) {
+        "ar" -> "لا يمكن تعديل هذا الحجز: ألغه ثم احجز موعداً جديداً."
+        "en" -> "This booking cannot be moved: cancel it, then book a new slot."
+        else -> "Cette réservation ne peut pas être déplacée : annulez-la puis réservez un nouveau créneau."
+    }
+
+    private fun b2CancelRefusedMessage(outcome: B2CancelOutcome, lang: String): String = when (outcome) {
+        B2CancelOutcome.NotSignedIn -> when (lang) {
+            "ar" -> "سجّل الدخول بجوجل لإلغاء هذا الحجز."
+            "en" -> "Sign in with Google to cancel this booking."
+            else -> "Connectez-vous avec Google pour annuler cette réservation."
+        }
+        B2CancelOutcome.Network -> when (lang) {
+            "ar" -> "تعذّر الاتصال بالشبكة: لم يتم إلغاء الحجز."
+            "en" -> "No network connection: the booking was not cancelled."
+            else -> "Connexion réseau impossible : la réservation n'a pas été annulée."
+        }
+        else -> when (lang) {
+            "ar" -> "رفض الخادم الإلغاء: لم يتم تغيير الحجز."
+            "en" -> "The server refused the cancellation: the booking is unchanged."
+            else -> "Annulation refusée par le serveur : la réservation est inchangée."
         }
     }
 

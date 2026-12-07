@@ -1,0 +1,135 @@
+package com.example.data
+
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
+
+/**
+ * LOT 2d B2 — Firestore implementation of [B2BookingGateway].
+ *
+ * Bookings and cancellations run in a Firestore transaction that re-reads the agenda, so the
+ * cells written are always computed from the latest server state; concurrent writers are
+ * retried by the SDK and, in the end, arbitrated by the security rules. A transaction needs
+ * the network: offline, it fails instead of pretending to succeed.
+ */
+class FirestoreB2BookingGateway(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth
+) : B2BookingGateway {
+
+    override val currentUid: String? get() = auth.currentUser?.uid
+
+    private fun est(establishmentId: String) = db.collection("establishments").document(establishmentId)
+
+    override suspend fun fetchCatalogue(establishmentId: String): B2Catalogue {
+        val pros = est(establishmentId).collection("professionals").get().await()
+        val services = est(establishmentId).collection("services").get().await()
+        return B2Catalogue(
+            establishmentId = establishmentId,
+            professionals = pros.documents.mapNotNull { d -> d.data?.let { B2CatalogueParser.professional(d.id, it) } }
+                .sortedBy { it.id },
+            services = services.documents.mapNotNull { d -> d.data?.let { B2CatalogueParser.service(d.id, it) } }
+                .sortedBy { it.id }
+        )
+    }
+
+    override suspend fun fetchAgendaCells(establishmentId: String, agendaId: String): String? {
+        val snap = est(establishmentId).collection("agendas").document(agendaId).get().await()
+        return if (snap.exists()) snap.getString("cells") else null
+    }
+
+    override suspend fun commitBooking(plan: B2BookingPlan): B2CommitResult = guarded {
+        val bookingRef = est(plan.establishmentId).collection("bookings").document(plan.bookingId)
+        val agendaRef = est(plan.establishmentId).collection("agendas").document(plan.agendaId)
+        db.runTransaction { tx ->
+            val agenda = tx.get(agendaRef)
+            val before = if (agenda.exists()) agenda.getString("cells") else B2Cells.ZEROS
+            if (!B2Cells.isValid(before) || !B2Cells.allAre(before!!, plan.firstCell, plan.cellCount, '0')) {
+                throw SlotTakenSignal()
+            }
+            val booking = HashMap<String, Any>(plan.bookingFields).apply {
+                put("createdAt", FieldValue.serverTimestamp())
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
+            tx.set(bookingRef, booking)
+            tx.set(
+                agendaRef,
+                mapOf(
+                    "cells" to B2Cells.mark(before, plan.firstCell, plan.cellCount, '1'),
+                    "lastOp" to "${plan.bookingId}:BOOK"
+                )
+            )
+            Unit
+        }.await()
+        B2CommitResult.Committed
+    }
+
+    override suspend fun bookingExists(establishmentId: String, bookingId: String): Boolean {
+        val snap = est(establishmentId).collection("bookings").document(bookingId).get().await()
+        return snap.exists() && snap.getString("customerUid") == currentUid
+    }
+
+    override suspend fun commitCancellation(establishmentId: String, bookingId: String): B2CommitResult = guarded {
+        val uid = currentUid ?: return@guarded B2CommitResult.Denied
+        val bookingRef = est(establishmentId).collection("bookings").document(bookingId)
+        db.runTransaction { tx ->
+            val booking = tx.get(bookingRef)
+            val proId = booking.getString("professionalId")
+            val date = booking.getString("slotDate")?.let { B2Date.parse(it) }
+            val start = booking.getString("startTime")?.let { B2Cells.timeToMinutes(it) }
+            val duration = booking.getLong("durationMinutes")?.toInt()
+            if (!booking.exists() || booking.getString("customerUid") != uid ||
+                booking.getString("status") != "UPCOMING" ||
+                proId == null || date == null || start == null || duration == null
+            ) throw NotApplicableSignal()
+            val first = start / B2_CELL_MINUTES
+            val count = B2Cells.cellCount(duration)
+            val agendaRef = est(establishmentId).collection("agendas").document(B2Keys.agendaId(proId, date))
+            val agenda = tx.get(agendaRef)
+            val before = agenda.getString("cells")
+            if (!agenda.exists() || !B2Cells.isValid(before) || !B2Cells.allAre(before!!, first, count, '1')) {
+                throw NotApplicableSignal()
+            }
+            tx.update(bookingRef, mapOf("status" to "CANCELLED", "updatedAt" to FieldValue.serverTimestamp()))
+            tx.set(
+                agendaRef,
+                mapOf("cells" to B2Cells.mark(before, first, count, '0'), "lastOp" to "$bookingId:RELEASE")
+            )
+            Unit
+        }.await()
+        B2CommitResult.Committed
+    }
+
+    private class SlotTakenSignal : RuntimeException("slot taken")
+    private class NotApplicableSignal : RuntimeException("not applicable")
+
+    private inline fun guarded(block: () -> B2CommitResult): B2CommitResult = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        classify(e)
+    }
+
+    companion object {
+        fun classify(error: Throwable): B2CommitResult {
+            val chain = generateSequence(error) { it.cause }.toList()
+            if (chain.any { it is SlotTakenSignal }) return B2CommitResult.SlotTaken
+            if (chain.any { it is NotApplicableSignal }) return B2CommitResult.NotApplicable
+            val fs = chain.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                ?: return B2CommitResult.Failure(error.message ?: error.javaClass.simpleName)
+            return when (fs.code) {
+                FirebaseFirestoreException.Code.PERMISSION_DENIED,
+                FirebaseFirestoreException.Code.UNAUTHENTICATED -> B2CommitResult.Denied
+                FirebaseFirestoreException.Code.UNAVAILABLE,
+                FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> B2CommitResult.Network
+                // Too much contention on the same agenda: someone else got the cells.
+                FirebaseFirestoreException.Code.ABORTED -> B2CommitResult.SlotTaken
+                else -> B2CommitResult.Failure(fs.code.name)
+            }
+        }
+    }
+}

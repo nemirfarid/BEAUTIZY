@@ -151,9 +151,9 @@ class DzUltraPremiumProTest {
 
     @Test
     fun test02_bookingWizardStepperAndConciergeRecapConfirmFlow() {
-        val est = BeautizyCatalog.establishments.first()
-        val initialService = BeautizyCatalog.services.first { it.establishmentId == est.id }
-        val initialPro = BeautizyCatalog.professionals.first { it.establishmentId == est.id }
+        // LOT 2d B2: the wizard books on the professional agenda (in-memory server, fictitious data).
+        val est = BeautizyCatalog.establishments.first { it.id == B2FakeServer.EST_A }
+        val server = B2FakeServer.standard()
         var confirmedNotes: String? = null
         var navigatedToAppointments = false
 
@@ -166,16 +166,30 @@ class DzUltraPremiumProTest {
             ) {
                 BookingWizardScreen(
                     establishment = est,
-                    initialServiceId = initialService.id,
-                    initialProId = initialPro.id,
+                    initialServiceId = "srv_cut",
+                    initialProId = "pro_a1",
                     strings = AppStrings.forLang("fr"),
-                    onBookingConfirmed = { _, _, _, _, _, n -> confirmedNotes = n },
+                    isSignedIn = true,
+                    bookingEngine = server.engine(),
+                    onRequestSignIn = {},
+                    onBookingConfirmed = { confirmedNotes = it.notes },
                     onNavigateToAppointments = { navigatedToAppointments = true }
                 )
             }
         }
 
         composeTestRule.onNodeWithTag("booking_wizard_stepper").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("booking_wizard_list")
+            .performScrollToNode(hasTestTag("b2_dates_row"))
+        composeTestRule.onNodeWithTag("b2_dates_row")
+            .performScrollToNode(hasTestTag("b2_date_${B2FakeServer.TOMORROW.iso}"))
+        composeTestRule.onNodeWithTag("b2_date_${B2FakeServer.TOMORROW.iso}").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("booking_wizard_list")
+            .performScrollToNode(hasTestTag("b2_times_row"))
+        composeTestRule.onNodeWithTag("b2_times_row").performScrollToNode(hasTestTag("b2_time_09-30"))
+        composeTestRule.onNodeWithTag("b2_time_09-30").performClick()
 
         composeTestRule.onNodeWithTag("booking_wizard_list")
             .performScrollToNode(hasTestTag("booking_notes_input"))
