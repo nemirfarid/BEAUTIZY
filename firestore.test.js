@@ -454,7 +454,7 @@ test("Bookings: owning pro sees and completes; other customers and other pros ar
   const proDb = testEnv.authenticatedContext(PRO_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ref = (db, est, id) => db.collection("establishments").doc(est).collection("bookings").doc(id);
-  const later = () => new Date(Date.now() - 1000);
+  const later = () => serverTime(); // LOT 2d: updatedAt must be the server time
 
   await assertSucceeds(ref(proDb, "est_pro_owned", "bk_1").get());
   await assertSucceeds(proDb.collection("establishments").doc("est_pro_owned").collection("bookings").get());
@@ -474,9 +474,9 @@ test("Bookings: customer can only cancel own UPCOMING booking, never complete it
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   await assertSucceeds(bookWithSlot(aliceDb, ALICE_UID, "bk_c"));
   const ref = aliceDb.collection("establishments").doc("est_pro_owned").collection("bookings").doc("bk_c");
-  await assertFails(ref.update({ status: "COMPLETED", updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(ref.update({ status: "COMPLETED", updatedAt: serverTime() }));
   await assertFails(ref.delete());
-  await assertSucceeds(ref.update({ status: "CANCELLED", updatedAt: new Date(Date.now() - 1000) }));
+  await assertSucceeds(ref.update({ status: "CANCELLED", updatedAt: serverTime() }));
   // the customer frees the slot; a slot can never be overwritten in place
   const slot = aliceDb.collection("establishments").doc("est_pro_owned").collection("slots").doc("2026-12-10_14-00");
   await assertFails(slot.update({ bookingId: "bk_x" }));
@@ -621,4 +621,175 @@ test("LOT 2d appointments: another user cannot read, cancel, reschedule or delet
   );
   const unauth = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauth.collection("users").doc(ALICE_UID).collection("appointments").doc("a_alice").get());
+});
+
+// ---------------------------------------------------------------------------
+// LOT 2d step 4 — establishments/{id}/bookings + slots: B1 (active slot), B3 (orphans), B4 (frozen fields)
+// ---------------------------------------------------------------------------
+const EST = "est_pro_owned";
+const estOf = (db, est = EST) => db.collection("establishments").doc(est);
+const userDb = (uid) => testEnv.authenticatedContext(uid).firestore();
+const CAROL_UID = "carol_654";
+
+async function readAsAdmin(path) {
+  let data;
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const snap = await ctx.firestore().doc(path).get();
+    data = snap.exists ? snap.data() : null;
+  });
+  return data;
+}
+
+async function seedRaw(path, data) {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(path).set(data);
+  });
+}
+
+test("LOT 2d B1: a slot cannot be freed while its booking is UPCOMING or COMPLETED, only once CANCELLED", async () => {
+  await seedRoles();
+  await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, "bk_b1"));
+  const slotPathStr = `establishments/${EST}/slots/2026-12-10_14-00`;
+  // UPCOMING: nobody can free it (customer, owning pro, admin).
+  for (const uid of [ALICE_UID, PRO_UID, ADMIN_UID]) {
+    await assertFails(userDb(uid).doc(slotPathStr).delete());
+  }
+  // Another customer can never free it.
+  await assertFails(userDb(BOB_UID).doc(slotPathStr).delete());
+  // The slot is still held: a second booking of the same slot is refused.
+  await assertFails(bookWithSlot(userDb(BOB_UID), BOB_UID, "bk_b1_bob"));
+
+  // Cancel + free in ONE batch is allowed for the customer.
+  const alice = userDb(ALICE_UID);
+  const batch = alice.batch();
+  batch.update(estOf(alice).collection("bookings").doc("bk_b1"), { status: "CANCELLED", updatedAt: serverTime() });
+  batch.delete(alice.doc(slotPathStr));
+  await assertSucceeds(batch.commit());
+  if ((await readAsAdmin(slotPathStr)) !== null) throw new Error("slot should be freed");
+  // Once freed, another customer can book the same slot with a new booking.
+  await assertSucceeds(bookWithSlot(userDb(BOB_UID), BOB_UID, "bk_b1_bob2"));
+});
+
+test("LOT 2d B1: COMPLETED keeps its slot; a CANCELLED booking's slot can be freed later by customer or owning pro only", async () => {
+  await seedRoles();
+  await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, "bk_done", "2026-12-11_09-00"));
+  const bookingDone = estOf(userDb(PRO_UID)).collection("bookings").doc("bk_done");
+  await assertSucceeds(bookingDone.update({ status: "COMPLETED", updatedAt: serverTime() }));
+  for (const uid of [ALICE_UID, PRO_UID, ADMIN_UID]) {
+    await assertFails(userDb(uid).doc(`establishments/${EST}/slots/2026-12-11_09-00`).delete());
+  }
+
+  await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, "bk_c1", "2026-12-11_10-00"));
+  await assertSucceeds(estOf(userDb(ALICE_UID)).collection("bookings").doc("bk_c1").update({ status: "CANCELLED", updatedAt: serverTime() }));
+  await assertFails(userDb(BOB_UID).doc(`establishments/${EST}/slots/2026-12-11_10-00`).delete());
+  await assertSucceeds(userDb(PRO_UID).doc(`establishments/${EST}/slots/2026-12-11_10-00`).delete());
+});
+
+test("LOT 2d B3: no orphan slot can be created, and an existing orphan slot cannot be claimed", async () => {
+  await seedRoles();
+  const alice = userDb(ALICE_UID);
+  const slots = estOf(alice).collection("slots");
+  const created = () => new Date(Date.now() - 2000);
+  // Slot alone (no booking in the batch).
+  await assertFails(slots.doc("2026-12-12_10-00").set({ bookingId: "bk_ghost", customerUid: ALICE_UID, createdAt: created() }));
+  // Slot whose booking points to ANOTHER slot.
+  let batch = alice.batch();
+  batch.set(slots.doc("2026-12-12_11-00"), { bookingId: "bk_mismatch", customerUid: ALICE_UID, createdAt: created() });
+  batch.set(slots.doc("2026-12-12_12-00"), { bookingId: "bk_mismatch", customerUid: ALICE_UID, createdAt: created() });
+  batch.set(estOf(alice).collection("bookings").doc("bk_mismatch"), bookingData(ALICE_UID, { slotId: "2026-12-12_11-00" }));
+  await assertFails(batch.commit());
+  // Slot pointing to a booking that already exists (not created in the same batch).
+  await assertSucceeds(bookWithSlot(alice, ALICE_UID, "bk_existing", "2026-12-12_13-00"));
+  await assertFails(slots.doc("2026-12-12_14-00").set({ bookingId: "bk_existing", customerUid: ALICE_UID, createdAt: created() }));
+  // Slot created by Alice for a booking of Bob in the same batch.
+  batch = alice.batch();
+  batch.set(slots.doc("2026-12-12_15-00"), { bookingId: "bk_bob_x", customerUid: ALICE_UID, createdAt: created() });
+  batch.set(estOf(alice).collection("bookings").doc("bk_bob_x"), bookingData(BOB_UID, { slotId: "2026-12-12_15-00" }));
+  await assertFails(batch.commit());
+
+  // A legacy orphan slot (written before these rules) cannot be claimed by a new booking...
+  await seedRaw(`establishments/${EST}/slots/2026-12-12_16-00`, { bookingId: "bk_future", customerUid: BOB_UID, createdAt: new Date(Date.now() - 5000) });
+  await assertFails(estOf(userDb(BOB_UID)).collection("bookings").doc("bk_future").set(bookingData(BOB_UID, { slotId: "2026-12-12_16-00" })));
+  // ...and can be cleaned up by its customer or the owning pro, never by another customer.
+  await assertFails(userDb(CAROL_UID).doc(`establishments/${EST}/slots/2026-12-12_16-00`).delete());
+  await assertSucceeds(userDb(PRO_UID).doc(`establishments/${EST}/slots/2026-12-12_16-00`).delete());
+});
+
+test("LOT 2d B4: a booking update can only change status and updatedAt (server time)", async () => {
+  await seedRoles();
+  await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, "bk_b4", "2026-12-13_10-00"));
+  const asAlice = estOf(userDb(ALICE_UID)).collection("bookings").doc("bk_b4");
+  const asPro = estOf(userDb(PRO_UID)).collection("bookings").doc("bk_b4");
+  const frozen = {
+    customerUid: BOB_UID, ticketCode: "BZY-FAKE", serviceId: "srv_9", serviceNameFr: "Autre",
+    slotId: "2026-12-13_11-00", dateLabel: "Ven 11 Déc", timeSlot: "18:00", priceDzd: 1,
+    notes: "x", createdAt: new Date(Date.now() - 100000),
+  };
+  for (const [field, value] of Object.entries(frozen)) {
+    await assertFails(asAlice.update({ status: "CANCELLED", [field]: value, updatedAt: serverTime() }));
+    await assertFails(asPro.update({ status: "COMPLETED", [field]: value, updatedAt: serverTime() }));
+  }
+  await assertFails(asPro.update({ status: "COMPLETED", extra: true, updatedAt: serverTime() }));
+  await assertFails(asPro.update({ status: "COMPLETED", updatedAt: new Date(Date.now() - 1000) }));
+  await assertFails(asPro.update({ status: "UNKNOWN", updatedAt: serverTime() }));
+  await assertFails(asAlice.update({ status: "COMPLETED", updatedAt: serverTime() }));
+  await assertFails(asPro.delete());
+  await assertSucceeds(asPro.update({ status: "COMPLETED", updatedAt: serverTime() }));
+  const data = await readAsAdmin(`establishments/${EST}/bookings/bk_b4`);
+  if (data.priceDzd !== 2500 || data.timeSlot !== "14:00" || data.slotId !== "2026-12-13_10-00") {
+    throw new Error("frozen booking fields were modified");
+  }
+});
+
+test("LOT 2d: unauthenticated users and other professionals cannot touch bookings or slots", async () => {
+  await seedRoles();
+  await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, "bk_acl", "2026-12-14_10-00", "est_other"));
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauth.doc("establishments/est_other/slots/2026-12-14_10-00").get());
+  await assertFails(unauth.doc("establishments/est_other/bookings/bk_acl").get());
+  await assertFails(bookWithSlot(unauth, ALICE_UID, "bk_unauth", "2026-12-14_11-00", "est_other"));
+  // PRO_UID does not own est_other: cannot read, complete, cancel or free.
+  await assertFails(userDb(PRO_UID).doc("establishments/est_other/bookings/bk_acl").get());
+  await assertFails(userDb(PRO_UID).doc("establishments/est_other/bookings/bk_acl").update({ status: "CANCELLED", updatedAt: serverTime() }));
+  await assertSucceeds(userDb(ALICE_UID).doc("establishments/est_other/bookings/bk_acl").update({ status: "CANCELLED", updatedAt: serverTime() }));
+  await assertFails(userDb(PRO_UID).doc("establishments/est_other/slots/2026-12-14_10-00").delete());
+  await assertFails(userDb(BOB_UID).doc("establishments/est_other/slots/2026-12-14_10-00").delete());
+  await assertSucceeds(userDb(ADMIN_UID).doc("establishments/est_other/slots/2026-12-14_10-00").delete());
+});
+
+test("LOT 2d concurrency: N customers booking the same slot at once, exactly one succeeds", async () => {
+  await seedRoles();
+  const uids = [ALICE_UID, BOB_UID, CAROL_UID, "dave_1", "erin_2", "frank_3"];
+  const results = await Promise.allSettled(
+    uids.map((uid, i) => bookWithSlot(userDb(uid), uid, `bk_race_${i}`, "2026-12-15_10-00"))
+  );
+  const winners = results.filter((r) => r.status === "fulfilled").length;
+  if (winners !== 1) throw new Error(`expected exactly 1 booking, got ${winners}`);
+  const slot = await readAsAdmin(`establishments/${EST}/slots/2026-12-15_10-00`);
+  const winnerIndex = results.findIndex((r) => r.status === "fulfilled");
+  if (slot.bookingId !== `bk_race_${winnerIndex}`) throw new Error("slot does not point to the winning booking");
+  for (let i = 0; i < uids.length; i++) {
+    const b = await readAsAdmin(`establishments/${EST}/bookings/bk_race_${i}`);
+    if ((b !== null) !== (i === winnerIndex)) throw new Error(`booking ${i} existence is inconsistent`);
+  }
+});
+
+test("LOT 2d concurrency: completing and cancel+free racing on one booking stay consistent", async () => {
+  await seedRoles();
+  for (let round = 0; round < 5; round++) {
+    const slotId = `2026-12-16_1${round}-00`;
+    const id = `bk_rc_${round}`;
+    await assertSucceeds(bookWithSlot(userDb(ALICE_UID), ALICE_UID, id, slotId));
+    const alice = userDb(ALICE_UID);
+    const cancelAndFree = alice.batch();
+    cancelAndFree.update(estOf(alice).collection("bookings").doc(id), { status: "CANCELLED", updatedAt: serverTime() });
+    cancelAndFree.delete(estOf(alice).collection("slots").doc(slotId));
+    const complete = estOf(userDb(PRO_UID)).collection("bookings").doc(id).update({ status: "COMPLETED", updatedAt: serverTime() });
+    const [c, p] = await Promise.allSettled([cancelAndFree.commit(), complete]);
+    const booking = await readAsAdmin(`establishments/${EST}/bookings/${id}`);
+    const slot = await readAsAdmin(`establishments/${EST}/slots/${slotId}`);
+    if ((c.status === "fulfilled") === (p.status === "fulfilled")) throw new Error(`round ${round}: exactly one must win`);
+    if (booking.status === "CANCELLED" && slot !== null) throw new Error(`round ${round}: cancelled but slot kept`);
+    if (booking.status === "COMPLETED" && slot === null) throw new Error(`round ${round}: completed but slot freed`);
+  }
 });

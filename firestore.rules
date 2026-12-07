@@ -230,6 +230,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/establishments/$(establishmentId)/slots/$(slotId);
     }
 
+    function bookingPath(establishmentId, bookingId) {
+      return /databases/$(database)/documents/establishments/$(establishmentId)/bookings/$(bookingId);
+    }
+
     function isValidBooking(data) {
       return data.keys().hasAll([
         'customerUid', 'ticketCode', 'serviceId', 'slotId', 'dateLabel', 'timeSlot',
@@ -252,13 +256,11 @@ service cloud.firestore {
       data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
-    function bookingIdentityUnchanged() {
-      return incoming().customerUid == existing().customerUid &&
-        incoming().ticketCode == existing().ticketCode &&
-        incoming().serviceId == existing().serviceId &&
-        incoming().slotId == existing().slotId &&
-        incoming().priceDzd == existing().priceDzd &&
-        incoming().createdAt == existing().createdAt;
+    // LOT 2d (B4): an update of a booking may only change its status and updatedAt (server time).
+    // Customer, ticket, service, slot, date, time, price, notes and createdAt are frozen.
+    function bookingOnlyStatusChanged() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        incoming().updatedAt == request.time;
     }
 
     match /establishments/{establishmentId}/bookings/{bookingId} {
@@ -273,10 +275,14 @@ service cloud.firestore {
         incoming().customerUid == request.auth.uid &&
         incoming().status == 'UPCOMING' &&
         // the slot must be claimed for THIS booking in the same batch
+        // LOT 2d (B3): the slot must be NEW (never an existing / orphan slot) and claimed in the same
+        // batch, for THIS booking and THIS customer.
+        !exists(slotPath(establishmentId, incoming().slotId)) &&
         existsAfter(slotPath(establishmentId, incoming().slotId)) &&
-        getAfter(slotPath(establishmentId, incoming().slotId)).data.bookingId == bookingId;
+        getAfter(slotPath(establishmentId, incoming().slotId)).data.bookingId == bookingId &&
+        getAfter(slotPath(establishmentId, incoming().slotId)).data.customerUid == request.auth.uid;
       allow update: if isValidBooking(incoming()) &&
-        bookingIdentityUnchanged() &&
+        bookingOnlyStatusChanged() &&
         existing().status == 'UPCOMING' &&
         (
           // customer: cancel only
@@ -289,17 +295,30 @@ service cloud.firestore {
 
     match /establishments/{establishmentId}/slots/{slotId} {
       allow get, list: if isAuthenticated();
-      // create-only: an existing slot can never be re-created or taken over
+      // create-only: an existing slot can never be re-created or taken over.
+      // LOT 2d (B3): a slot is only created in the same batch as a NEW UPCOMING booking of the same
+      // customer that points to this slot, so no orphan slot can be created.
       allow create: if isAuthenticated() &&
         isValidId(slotId) &&
         incoming().keys().hasOnly(['bookingId', 'customerUid', 'createdAt']) &&
         incoming().customerUid == request.auth.uid &&
         isValidId(incoming().bookingId) &&
-        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        !exists(bookingPath(establishmentId, incoming().bookingId)) &&
+        existsAfter(bookingPath(establishmentId, incoming().bookingId)) &&
+        getAfter(bookingPath(establishmentId, incoming().bookingId)).data.slotId == slotId &&
+        getAfter(bookingPath(establishmentId, incoming().bookingId)).data.customerUid == request.auth.uid &&
+        getAfter(bookingPath(establishmentId, incoming().bookingId)).data.status == 'UPCOMING';
       allow update: if false;
-      // freeing a slot (after a cancellation) is limited to its customer, the owning pro or an admin
+      // LOT 2d (B1): a slot is freed only by its customer, the owning pro or an admin, and only once
+      // its booking is CANCELLED (same batch or earlier) or does not exist (legacy orphan slot).
+      // A slot of an UPCOMING or COMPLETED booking can never be freed.
       allow delete: if isAuthenticated() &&
-        (resource.data.customerUid == request.auth.uid || canManageEstablishment(establishmentId));
+        (resource.data.customerUid == request.auth.uid || canManageEstablishment(establishmentId)) &&
+        (
+          !existsAfter(bookingPath(establishmentId, resource.data.bookingId)) ||
+          getAfter(bookingPath(establishmentId, resource.data.bookingId)).data.status == 'CANCELLED'
+        );
     }
 
     match /users/{userId}/appointments/{appointmentId} {
