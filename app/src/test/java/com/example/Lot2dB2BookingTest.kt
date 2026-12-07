@@ -87,7 +87,7 @@ class Lot2dB2BookingTest {
         val a1 = server.catalogues.getValue(EST_A).professionals.first { it.id == "pro_a1" }
         val starts = engine.freeStarts(a1, TOMORROW, 45, null)
         assertEquals(9 * 60, starts.first())
-        assertEquals(17 * 60, starts.last()) // 17:00 + 45 min still ends before 18:00; 17:15 would not
+        assertEquals(17 * 60 + 15, starts.last()) // a 45-min service starting at 17:15 ends exactly at 18:00
         assertTrue(engine.freeStarts(a1, SUNDAY, 45, null).isEmpty()) // weekly day off
         assertTrue(engine.freeStarts(a1, CLOSED_DAY, 45, null).isEmpty()) // dated exception
         assertTrue(engine.freeStarts(a1, TODAY.plusDays(31), 45, null).isEmpty()) // > 30 days
