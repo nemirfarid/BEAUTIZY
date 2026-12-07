@@ -91,45 +91,17 @@ sealed class RestoreExecutionResult {
 object BackupRestoreManager {
 
     /**
-     * LOT 2d: status kept when a MERGE restore meets an appointment that already exists locally
-     * (same ticketCode). [localStatus] is null for a row that does not exist yet: the backup value is
-     * restored as before. Otherwise the backup can only move the row FORWARD along BookingLifecycle:
-     * a final (COMPLETED / CANCELLED) or unknown local status is never changed, so a cancelled
-     * appointment is never reactivated and an unknown legacy value is never rewritten.
+     * LOT 2d (rule A, decided by the owner): during a MERGE restore, an appointment that already exists
+     * locally (same ticketCode) keeps EXACTLY its local status: the backup never moves it forward nor
+     * backward. [localStatus] is null for a row that does not exist yet: the backup value is restored.
      */
-    internal fun mergedAppointmentStatus(localStatus: String?, backupStatus: String): String {
-        if (localStatus == null) return backupStatus
-        val local = AppointmentStatus.fromCode(localStatus)
-        val backup = AppointmentStatus.fromCode(backupStatus)
-        if (local == AppointmentStatus.UNKNOWN || local.isFinal || backup == local) return localStatus
-        return if (isReachable(local, backup) { it.canTransitionTo(this) }) backupStatus else localStatus
-    }
+    internal fun mergedAppointmentStatus(localStatus: String?, backupStatus: String): String =
+        localStatus ?: backupStatus
 
-    /** Same principle for orders (same orderCode): DELIVERED, CANCELLED and unknown local values are kept. */
-    internal fun mergedOrderStatus(localStatus: String?, backupStatus: String): String {
-        if (localStatus == null) return backupStatus
-        val local = OrderStatus.fromCode(localStatus)
-        val backup = OrderStatus.fromCode(backupStatus)
-        if (local == OrderStatus.UNKNOWN || backup == local) return localStatus
-        return if (isReachable(local, backup) { it.canTransitionTo(this) }) backupStatus else localStatus
-    }
+    /** Same rule A for orders (same orderCode): an existing local status is always kept as is. */
+    internal fun mergedOrderStatus(localStatus: String?, backupStatus: String): String =
+        localStatus ?: backupStatus
 
-    /** True if [target] can be reached from [from] through one or more allowed transitions. */
-    private inline fun <reified T : Enum<T>> isReachable(from: T, target: T, allowedFrom: T.(T) -> Boolean): Boolean {
-        val seen = mutableSetOf(from)
-        val queue = ArrayDeque(listOf(from))
-        while (queue.isNotEmpty()) {
-            val current = queue.removeFirst()
-            for (next in enumValues<T>()) {
-                if (next !in seen && next.allowedFrom(current)) {
-                    if (next == target) return true
-                    seen += next
-                    queue += next
-                }
-            }
-        }
-        return false
-    }
     const val SUPPORTED_FORMAT_VERSION = "BEAUTIZY_BACKUP_V1"
     const val BACKUP_FORMAT_VERSION = SUPPORTED_FORMAT_VERSION
     /**

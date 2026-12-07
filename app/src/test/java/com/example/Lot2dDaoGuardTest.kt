@@ -27,8 +27,8 @@ import java.lang.reflect.Modifier
 
 /**
  * LOT 2d step 2: guards against any return of an unconditional status change in the Room DAO, and
- * checks that a MERGE backup restore never reactivates a cancelled appointment nor moves a final or
- * unknown status backwards. Temporary databases with fictitious data only.
+ * checks rule A of the MERGE backup restore: an existing local status is always kept as is.
+ * Temporary databases with fictitious data only.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -91,101 +91,99 @@ class Lot2dDaoGuardTest {
     // ------------------------------------------------------------------ restore merge
 
     @Test
-    fun mergeStatusRules_matchTheLifecycle() {
+    fun mergeStatusRule_A_existingLocalStatusIsAlwaysKept() {
         val m = BackupRestoreManager
-        // New row: backup value restored as before.
-        assertEquals("UPCOMING", m.mergedAppointmentStatus(null, "UPCOMING"))
-        assertEquals("WEIRD", m.mergedAppointmentStatus(null, "WEIRD"))
-        // Forward moves are restored.
-        assertEquals("CANCELLED", m.mergedAppointmentStatus("UPCOMING", "CANCELLED"))
-        assertEquals("COMPLETED", m.mergedAppointmentStatus("UPCOMING", "COMPLETED"))
-        // A cancelled / completed appointment is never reactivated or changed.
-        for (local in listOf("CANCELLED", "cancelled", "COMPLETED")) {
-            for (backup in listOf("UPCOMING", "COMPLETED", "CANCELLED", "WEIRD")) {
-                assertEquals("$local <- $backup", local, m.mergedAppointmentStatus(local, backup))
-            }
+        val apptValues = AppointmentStatus.entries.map { it.code } + listOf("cancelled", "Upcoming", "WEIRD", "")
+        val orderValues = OrderStatus.entries.map { it.code } + listOf("delivered", "Pending", "RETURNED", "paid", "")
+        // Existing row: the local value is returned exactly, whatever the backup says (no forward, no backward).
+        for (local in apptValues) for (backup in apptValues) {
+            assertEquals("appointment '$local' <- '$backup'", local, m.mergedAppointmentStatus(local, backup))
         }
-        // Unknown local value is never rewritten; unknown backup value never overwrites a known one.
-        assertEquals("WEIRD", m.mergedAppointmentStatus("WEIRD", "CANCELLED"))
-        assertEquals("UPCOMING", m.mergedAppointmentStatus("UPCOMING", "WEIRD"))
-        assertEquals("Upcoming", m.mergedAppointmentStatus("Upcoming", "UPCOMING")) // same status: no rewrite
-
-        assertEquals("CONFIRMED", m.mergedOrderStatus("PENDING", "CONFIRMED"))
-        assertEquals("DELIVERED", m.mergedOrderStatus("PENDING", "DELIVERED")) // reachable through allowed steps
-        assertEquals("CANCELLED", m.mergedOrderStatus("SHIPPED", "CANCELLED"))
-        assertEquals("SHIPPED", m.mergedOrderStatus("SHIPPED", "PENDING")) // backwards: kept
-        assertEquals("CONFIRMED", m.mergedOrderStatus("CONFIRMED", "PENDING"))
-        for (local in listOf("DELIVERED", "CANCELLED", "delivered", "paid")) {
-            for (backup in OrderStatus.entries.map { it.code } + "WEIRD") {
-                assertEquals("$local <- $backup", local, m.mergedOrderStatus(local, backup))
-            }
+        for (local in orderValues) for (backup in orderValues) {
+            assertEquals("order '$local' <- '$backup'", local, m.mergedOrderStatus(local, backup))
         }
-        assertEquals("PENDING", m.mergedOrderStatus("PENDING", "RETURNED"))
+        // New row (absent locally): the backup value is restored as before, unknown values included.
+        for (backup in apptValues) assertEquals(backup, m.mergedAppointmentStatus(null, backup))
+        for (backup in orderValues) assertEquals(backup, m.mergedOrderStatus(null, backup))
     }
 
     @Test
-    fun mergeRestore_neverReactivatesNorRegresses_butStillRestoresForwardMovesAndOtherFields() = runBlocking<Unit> {
+    fun mergeRestore_keepsEveryExistingLocalStatus_andRestoresNewRowsAndOtherFields() = runBlocking<Unit> {
         val db = Room.inMemoryDatabaseBuilder(context, BeautizyDatabase::class.java).allowMainThreadQueries().build()
         try {
             val dao = db.dao()
-            // Backup taken while everything was still open.
-            dao.insertAppointment(appt("BZY-M-CANCEL", "UPCOMING", notes = "backup"))
-            dao.insertAppointment(appt("BZY-M-DONE", "UPCOMING", notes = "backup"))
-            dao.insertAppointment(appt("BZY-M-LEGACY", "UPCOMING", notes = "backup"))
-            dao.insertOrder(order("ORD-M-DELIV", "PENDING"))
-            dao.insertOrder(order("ORD-M-SHIP", "PENDING"))
-            val backup = BackupRestoreManager.createFullJsonBackup(context, dao, UserPreferencesState())
+            // Backup B1: the more advanced state (forward-move candidates) plus rows that will be new locally.
+            dao.insertAppointment(appt("BZY-A-DONE", "COMPLETED", notes = "backup"))
+            dao.insertAppointment(appt("BZY-A-CANC", "CANCELLED", notes = "backup"))
+            dao.insertAppointment(appt("BZY-A-NEW", "COMPLETED", notes = "backup"))
+            dao.insertAppointment(appt("BZY-A-NEWX", "WEIRD", notes = "backup"))
+            dao.insertOrder(order("ORD-A-DELIV", "DELIVERED"))
+            dao.insertOrder(order("ORD-A-NEW", "SHIPPED"))
+            val advanced = BackupRestoreManager.createFullJsonBackup(context, dao, UserPreferencesState())
 
-            // Local state moved on afterwards (and one legacy unknown value).
-            val appts = dao.getAllAppointments().first().associateBy { it.ticketCode }
-            val orders = dao.getAllOrders().first().associateBy { it.orderCode }
-            assertTrue(dao.transitionAppointment(appts.getValue("BZY-M-CANCEL").id, AppointmentStatus.CANCELLED))
-            assertTrue(dao.transitionAppointment(appts.getValue("BZY-M-DONE").id, AppointmentStatus.COMPLETED))
+            // Local state is OLDER: UPCOMING / PENDING. B1 must not move them forward.
             dao.clearAppointmentsTable()
-            dao.insertAppointment(appts.getValue("BZY-M-CANCEL").copy(status = "CANCELLED", notes = "local"))
-            dao.insertAppointment(appts.getValue("BZY-M-DONE").copy(status = "COMPLETED", notes = "local"))
-            dao.insertAppointment(appts.getValue("BZY-M-LEGACY").copy(status = "WEIRD", notes = "local"))
-            val delivId = orders.getValue("ORD-M-DELIV").id
-            assertTrue(dao.transitionOrder(delivId, OrderStatus.CONFIRMED))
-            assertTrue(dao.transitionOrder(delivId, OrderStatus.SHIPPED))
-            assertTrue(dao.transitionOrder(delivId, OrderStatus.DELIVERED))
-            assertTrue(dao.transitionOrder(orders.getValue("ORD-M-SHIP").id, OrderStatus.CONFIRMED))
-            assertTrue(dao.transitionOrder(orders.getValue("ORD-M-SHIP").id, OrderStatus.SHIPPED))
-
-            val result = BackupRestoreManager.restoreFromBackup(
-                dao, backup.rawJsonContent, RestoreStrategy.MERGE_PRESERVE_EXISTING, false, db
-            )
-            assertTrue(result is RestoreExecutionResult.Success)
-
-            val after = dao.getAllAppointments().first().associateBy { it.ticketCode }
-            assertEquals(3, after.size)
-            assertEquals("CANCELLED", after.getValue("BZY-M-CANCEL").status) // never reactivated
-            assertEquals("COMPLETED", after.getValue("BZY-M-DONE").status)
-            assertEquals("WEIRD", after.getValue("BZY-M-LEGACY").status) // unknown kept as is
-            // Other fields keep the previous restore behaviour (backup values applied).
-            assertEquals("backup", after.getValue("BZY-M-CANCEL").notes)
-            val afterOrders = dao.getAllOrders().first().associateBy { it.orderCode }
-            assertEquals(2, afterOrders.size)
-            assertEquals("DELIVERED", afterOrders.getValue("ORD-M-DELIV").status)
-            assertEquals("SHIPPED", afterOrders.getValue("ORD-M-SHIP").status)
-
-            // Forward move: local went back in time (older copy), the backup's more advanced status is restored.
-            val newer = BackupRestoreManager.createFullJsonBackup(context, dao, UserPreferencesState())
-            val shipId = afterOrders.getValue("ORD-M-SHIP").id
             dao.clearOrdersTable()
-            dao.insertOrder(afterOrders.getValue("ORD-M-SHIP").copy(id = shipId, status = "CONFIRMED"))
-            BackupRestoreManager.restoreFromBackup(dao, newer.rawJsonContent, RestoreStrategy.MERGE_PRESERVE_EXISTING, false, db)
-            val forward = dao.getAllOrders().first().associateBy { it.orderCode }
-            assertEquals("SHIPPED", forward.getValue("ORD-M-SHIP").status)
-            assertEquals("DELIVERED", forward.getValue("ORD-M-DELIV").status) // new row restored as in backup
+            dao.insertAppointment(appt("BZY-A-DONE", "UPCOMING", notes = "local"))
+            dao.insertAppointment(appt("BZY-A-CANC", "UPCOMING", notes = "local"))
+            dao.insertOrder(order("ORD-A-DELIV", "PENDING"))
+            assertTrue(
+                BackupRestoreManager.restoreFromBackup(
+                    dao, advanced.rawJsonContent, RestoreStrategy.MERGE_PRESERVE_EXISTING, false, db
+                ) is RestoreExecutionResult.Success
+            )
+            var appts = dao.getAllAppointments().first().associateBy { it.ticketCode }
+            var orders = dao.getAllOrders().first().associateBy { it.orderCode }
+            assertEquals("UPCOMING", appts.getValue("BZY-A-DONE").status) // UPCOMING -> COMPLETED refused
+            assertEquals("UPCOMING", appts.getValue("BZY-A-CANC").status) // UPCOMING -> CANCELLED refused
+            assertEquals("PENDING", orders.getValue("ORD-A-DELIV").status) // PENDING -> DELIVERED refused
+            // New rows are restored with the backup status, unknown value included.
+            assertEquals("COMPLETED", appts.getValue("BZY-A-NEW").status)
+            assertEquals("WEIRD", appts.getValue("BZY-A-NEWX").status)
+            assertEquals("SHIPPED", orders.getValue("ORD-A-NEW").status)
+            // Other fields of existing rows keep the previous restore behaviour (backup values applied).
+            assertEquals("backup", appts.getValue("BZY-A-DONE").notes)
+            assertEquals(4, appts.size)
+            assertEquals(2, orders.size)
+
+            // Backup B2: open state. Local rows become terminal or unknown: never reactivated nor rewritten.
+            dao.clearAppointmentsTable()
+            dao.clearOrdersTable()
+            dao.insertAppointment(appt("BZY-A-DONE", "UPCOMING"))
+            dao.insertAppointment(appt("BZY-A-CANC", "UPCOMING"))
+            dao.insertAppointment(appt("BZY-A-NEWX", "UPCOMING"))
+            dao.insertOrder(order("ORD-A-DELIV", "PENDING"))
+            dao.insertOrder(order("ORD-A-NEW", "PENDING"))
+            val open = BackupRestoreManager.createFullJsonBackup(context, dao, UserPreferencesState())
+            val ids = dao.getAllAppointments().first().associate { it.ticketCode to it.id }
+            val orderIds = dao.getAllOrders().first().associate { it.orderCode to it.id }
+            assertTrue(dao.transitionAppointment(ids.getValue("BZY-A-DONE"), AppointmentStatus.COMPLETED))
+            assertTrue(dao.transitionAppointment(ids.getValue("BZY-A-CANC"), AppointmentStatus.CANCELLED))
+            dao.clearAppointmentsTable()
+            dao.insertAppointment(appt("BZY-A-DONE", "COMPLETED"))
+            dao.insertAppointment(appt("BZY-A-CANC", "cancelled"))
+            dao.insertAppointment(appt("BZY-A-NEWX", "WEIRD"))
+            for (step in listOf(OrderStatus.CONFIRMED, OrderStatus.SHIPPED, OrderStatus.DELIVERED)) {
+                assertTrue(dao.transitionOrder(orderIds.getValue("ORD-A-DELIV"), step))
+            }
+            assertTrue(dao.transitionOrder(orderIds.getValue("ORD-A-NEW"), OrderStatus.CANCELLED))
+            BackupRestoreManager.restoreFromBackup(dao, open.rawJsonContent, RestoreStrategy.MERGE_PRESERVE_EXISTING, false, db)
+            appts = dao.getAllAppointments().first().associateBy { it.ticketCode }
+            orders = dao.getAllOrders().first().associateBy { it.orderCode }
+            assertEquals("COMPLETED", appts.getValue("BZY-A-DONE").status)
+            assertEquals("cancelled", appts.getValue("BZY-A-CANC").status) // never reactivated, raw value kept
+            assertEquals("WEIRD", appts.getValue("BZY-A-NEWX").status) // unknown kept as is
+            assertEquals("DELIVERED", orders.getValue("ORD-A-DELIV").status)
+            assertEquals("CANCELLED", orders.getValue("ORD-A-NEW").status)
 
             // Explicitly confirmed full replace keeps restoring the backup exactly (unchanged behaviour).
-            BackupRestoreManager.restoreFromBackup(dao, backup.rawJsonContent, RestoreStrategy.REPLACE_ALL_CONFIRMED, true, db)
+            BackupRestoreManager.restoreFromBackup(dao, open.rawJsonContent, RestoreStrategy.REPLACE_ALL_CONFIRMED, true, db)
             assertEquals(setOf("UPCOMING"), dao.getAllAppointments().first().map { it.status }.toSet())
             assertEquals(setOf("PENDING"), dao.getAllOrders().first().map { it.status }.toSet())
+            assertEquals(3, dao.getAllAppointments().first().size)
 
-            File(backup.filePath).delete()
-            File(newer.filePath).delete()
+            File(advanced.filePath).delete()
+            File(open.filePath).delete()
         } finally {
             db.close()
         }
