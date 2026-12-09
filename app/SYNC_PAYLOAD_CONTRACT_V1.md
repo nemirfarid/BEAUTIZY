@@ -120,6 +120,6 @@ Une donnée exclue ne peut être réintroduite qu'après justification, minimisa
 | Endpoint générique de synchronisation | Absent |
 | Worker/dispatcher Android | Absent |
 | Livraison distante | Désactivée |
-| Tests de conformité JSON Schema | À ajouter avec un validateur Draft 2020-12 |
+| Tests de conformité JSON Schema | Ajoutés (`test-sync-schema.js`) ; validation Draft 2020-12 réussie en CI run #208 (tentative 2) |
 
 **Conclusion :** cette proposition définit une frontière de sécurité et un périmètre de travail. Elle ne rend aucune donnée synchronisable tant que les champs autorisés et les contrôles côté serveur ne sont pas effectivement implémentés et testés.
