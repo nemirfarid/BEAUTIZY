@@ -2,6 +2,7 @@ package com.example.data.admin
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,6 +19,24 @@ class AdminApiClientPolicyTest {
         preventCredentialRedirects(connection)
 
         assertFalse(connection.instanceFollowRedirects)
+    }
+
+    @Test
+    fun acceptsHttpsAndExplicitLocalEmulatorHosts() {
+        validateAdminApiBaseUrl("https://admin.example.test")
+        validateAdminApiBaseUrl("http://localhost:8080")
+        validateAdminApiBaseUrl("http://127.0.0.1:8080")
+        validateAdminApiBaseUrl("http://10.0.2.2:8080")
+    }
+
+    @Test
+    fun rejectsCleartextRemoteHostsAndEmbeddedApiPaths() {
+        assertThrows(IllegalArgumentException::class.java) {
+            validateAdminApiBaseUrl("http://admin.example.test")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateAdminApiBaseUrl("https://admin.example.test/v1/admin")
+        }
     }
 
     @Test
@@ -55,6 +74,11 @@ class AdminApiClientPolicyTest {
         assertEquals(503, error.httpStatus)
         assertEquals("SERVER_ERROR", error.code)
         assertEquals("Admin API request failed", error.message)
+    }
+
+    @Test
+    fun unknownHttpStatusUsesGenericErrorCode() {
+        assertEquals("HTTP_ERROR", adminApiFailureFromResponse(418, "").code)
     }
 
     private class TestConnection(url: URL) : HttpURLConnection(url) {
