@@ -418,3 +418,31 @@ Le client Android n'est pas connecté à cette route. Les documents de modérati
 Le code des tests et le job CI sont ajoutés. Le premier workflow de cette révision est encore en attente ; aucune réussite d'exécution n'est revendiquée à ce stade. Les tests utilisent uniquement des comptes et documents synthétiques dans les émulateurs. Aucun environnement Firebase de production n'est ciblé.
 
 **Statut LOT10-L : suite d'intégration et automatisation CI ajoutées ; résultat d'exécution en attente.**
+
+
+## LOT10-M — Gestion serveur du catalogue national
+
+### Modèle observé
+
+L'écran national manipule `AdminCategoryEntity` avec les champs `id`, `nameFr`, `nameAr`, `nameEn`, `isActive` et `sortOrder`. Les modifications existantes sont locales à Room et ajoutent des opérations à la Sync Outbox. Aucune collection Firestore de catégories nationales n'était définie par le modèle examiné.
+
+### Endpoint ajouté
+
+`PUT /v1/admin/categories/:id`
+
+- Création ou mise à jour dans `admin_categories/{id}`.
+- Validation stricte des trois noms, du booléen `isActive` et de `sortOrder`.
+- `expectedVersion` obligatoire, avec incrément de version.
+- Vérification du rôle ADMIN actif dans la transaction.
+- Opération idempotente et journal d'audit immuable avant/après dans la même transaction.
+- Refus des documents existants mal formés et des versions obsolètes.
+
+### Tests
+
+Quatre tests HTTP simulés couvrent création, modification, versions obsolètes, document mal formé et entrées invalides. Le test d'intégration Firebase couvre aussi création puis désactivation d'une catégorie dans les émulateurs.
+
+### Limites
+
+Le client Android continue d'utiliser Room et la Sync Outbox. La nouvelle collection `admin_categories` n'est pas encore branchée à `BeautizyCatalog`, aux filtres publics ou à l'écran Admin. Aucune publication visible par les clients n'est revendiquée.
+
+**Statut LOT10-M : endpoint serveur, tests simulés et scénario Auth+Firestore Emulator ajoutés ; CI en attente de validation.**
