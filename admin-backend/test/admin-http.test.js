@@ -387,3 +387,26 @@ test("per-UID quota is enforced after token verification but before Firestore ro
   assert.equal((await second.json()).error, "RATE_LIMITED");
   assert.equal(roleReads, 1);
 });
+
+test("audit reader rejects malformed cursors before querying the audit collection", async (t) => {
+  const server = createAdminHttpServer({
+    adminAuth: { verifyIdToken: async () => ({ uid: "cursor-admin" }) },
+    firestore: {
+      collection(name) {
+        if (name === "roles") return { doc: () => ({
+          get: async () => ({ exists: true, data: () => ({ active: true, roles: ["ADMIN"] }) }),
+        }) };
+        throw new Error("Audit collection must not be queried for malformed cursor");
+      },
+    },
+    fieldValue: {},
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch("http://127.0.0.1:" + server.address().port +
+    "/v1/admin/audit?cursor=not%20base64!!", {
+    headers: { authorization: "Bearer valid-admin-token" },
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "INVALID_ARGUMENT");
+});
