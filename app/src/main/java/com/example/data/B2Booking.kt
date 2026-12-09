@@ -293,6 +293,8 @@ interface B2BookingGateway {
     suspend fun bookingExists(establishmentId: String, bookingId: String): Boolean
     /** Transaction: booking UPCOMING -> CANCELLED and its cells 1 -> 0 (RELEASE), together. */
     suspend fun commitCancellation(establishmentId: String, bookingId: String): B2CommitResult
+    /** Transaction: booking UPCOMING -> COMPLETED; the agenda remains occupied. */
+    suspend fun commitCompletion(establishmentId: String, bookingId: String): B2CommitResult
 }
 
 sealed interface B2BookingOutcome {
@@ -316,6 +318,15 @@ sealed interface B2CancelOutcome {
     data object Network : B2CancelOutcome
     data object NotCancellable : B2CancelOutcome
     data class Failure(val message: String) : B2CancelOutcome
+}
+
+sealed interface B2CompleteOutcome {
+    data object Completed : B2CompleteOutcome
+    data object NotSignedIn : B2CompleteOutcome
+    data object Denied : B2CompleteOutcome
+    data object Network : B2CompleteOutcome
+    data object NotCompletable : B2CompleteOutcome
+    data class Failure(val message: String) : B2CompleteOutcome
 }
 
 data class B2BookingSelection(
@@ -418,6 +429,18 @@ class B2BookingEngine(
             B2CommitResult.Network -> B2CancelOutcome.Network
             B2CommitResult.NotApplicable, B2CommitResult.SlotTaken -> B2CancelOutcome.NotCancellable
             is B2CommitResult.Failure -> B2CancelOutcome.Failure(r.message)
+        }
+    }
+
+    /** Only the owning professional/admin may complete; Firestore rules remain authoritative. */
+    suspend fun complete(establishmentId: String, bookingId: String): B2CompleteOutcome {
+        if (gateway.currentUid == null) return B2CompleteOutcome.NotSignedIn
+        return when (val r = gateway.commitCompletion(establishmentId, bookingId)) {
+            B2CommitResult.Committed -> B2CompleteOutcome.Completed
+            B2CommitResult.Denied -> B2CompleteOutcome.Denied
+            B2CommitResult.Network -> B2CompleteOutcome.Network
+            B2CommitResult.NotApplicable, B2CommitResult.SlotTaken -> B2CompleteOutcome.NotCompletable
+            is B2CommitResult.Failure -> B2CompleteOutcome.Failure(r.message)
         }
     }
 
