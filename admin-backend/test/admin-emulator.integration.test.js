@@ -202,6 +202,107 @@ test("admin HTTP integration against Auth + Firestore emulators", {
     createdDocs.push(...created);
   });
 
+  await t.test("concurrent identical category requests remain idempotent", async () => {
+    const admin = await makeUser("category-idempotency", ["ADMIN"]);
+    const categoryId = "cat_concurrent_" + randomUUID().replaceAll("-", "");
+    const requestId = randomUUID();
+    const body = {
+      requestId, reason: "Concurrent idempotency integration",
+      expectedVersion: 0,
+      data: {
+        nameFr: "Catégorie concurrente", nameAr: "فئة متزامنة", nameEn: "Concurrent Category",
+        isActive: true, sortOrder: 11,
+      },
+    };
+    const path = "/v1/admin/categories/" + categoryId;
+    const responses = await Promise.all([
+      put(admin.token, path, body),
+      put(admin.token, path, body),
+    ]);
+    const payloads = await Promise.all(responses.map(async (response) => ({
+      status: response.status, body: await response.json(),
+    })));
+    assert.deepEqual(payloads.map((item) => item.status).sort(), [200, 200]);
+    const saved = (await db.doc("admin_categories/" + categoryId).get()).data();
+    assert.equal(saved.version, 1);
+    assert.equal((await db.doc("admin_operations/" + requestId).get()).data().status, "SUCCEEDED");
+    assert.equal((await db.doc("admin_audit_logs/" + requestId).get()).exists, true);
+    createdDocs.push("admin_categories/" + categoryId,
+      "admin_operations/" + requestId, "admin_audit_logs/" + requestId);
+  });
+
+  await t.test("concurrent category writes with the same expectedVersion allow only one winner", async () => {
+    const admin = await makeUser("category-race", ["ADMIN"]);
+    const categoryId = "cat_race_" + randomUUID().replaceAll("-", "");
+    const createId = randomUUID();
+    const base = {
+      nameFr: "Version initiale", nameAr: "الإصدار الأول", nameEn: "Initial Version",
+      isActive: true, sortOrder: 3,
+    };
+    const created = await put(admin.token, "/v1/admin/categories/" + categoryId, {
+      requestId: createId, reason: "Create concurrency fixture",
+      expectedVersion: 0, data: base,
+    });
+    assert.equal(created.status, 200, await created.text());
+    const firstId = randomUUID();
+    const secondId = randomUUID();
+    const path = "/v1/admin/categories/" + categoryId;
+    const [first, second] = await Promise.all([
+      put(admin.token, path, {
+        requestId: firstId, reason: "Concurrent edit A",
+        expectedVersion: 1, data: { ...base, nameFr: "Modification A" },
+      }),
+      put(admin.token, path, {
+        requestId: secondId, reason: "Concurrent edit B",
+        expectedVersion: 1, data: { ...base, nameFr: "Modification B" },
+      }),
+    ]);
+    assert.deepEqual([first.status, second.status].sort(), [200, 409]);
+    const saved = (await db.doc("admin_categories/" + categoryId).get()).data();
+    assert.equal(saved.version, 2);
+    assert.ok(["Modification A", "Modification B"].includes(saved.nameFr));
+    const auditA = await db.doc("admin_audit_logs/" + firstId).get();
+    const auditB = await db.doc("admin_audit_logs/" + secondId).get();
+    assert.equal(Number(auditA.exists) + Number(auditB.exists), 1);
+    createdDocs.push("admin_categories/" + categoryId,
+      "admin_operations/" + createId, "admin_audit_logs/" + createId,
+      "admin_operations/" + firstId, "admin_audit_logs/" + firstId,
+      "admin_operations/" + secondId, "admin_audit_logs/" + secondId);
+  });
+
+  await t.test("audit pagination is stable for identical timestamps and returns every item once", async () => {
+    const admin = await makeUser("audit-tie", ["ADMIN"]);
+    const { Timestamp } = require("firebase-admin/firestore");
+    const prefix = "audit-tie-" + randomUUID();
+    const createdAt = Timestamp.fromMillis(Date.now());
+    const ids = [prefix + "-a", prefix + "-b", prefix + "-c", prefix + "-d"];
+    for (const id of ids) {
+      await db.doc("admin_audit_logs/" + id).set({
+        schemaVersion: 1, requestId: id, action: "CATEGORY_UPSERT",
+        actorUid: admin.uid, targetType: "CATEGORY", targetId: id,
+        reason: "Equal timestamp pagination test", status: "SUCCEEDED", createdAt,
+      });
+      createdDocs.push("admin_audit_logs/" + id);
+    }
+    const collected = [];
+    let cursor = null;
+    for (let page = 0; page < 5; page += 1) {
+      const params = new URLSearchParams({ limit: "2", actorUid: admin.uid });
+      if (cursor) params.set("cursor", cursor);
+      const response = await fetch(baseUrl + "/v1/admin/audit?" + params.toString(), {
+        headers: { authorization: "Bearer " + admin.token },
+      });
+      assert.equal(response.status, 200, await response.text());
+      const body = await response.json();
+      collected.push(...body.items.filter((item) => ids.includes(item.id)).map((item) => item.id));
+      cursor = body.nextCursor;
+      if (!cursor) break;
+    }
+    assert.equal(collected.length, 4);
+    assert.equal(new Set(collected).size, 4);
+    assert.deepEqual(collected, ids.slice().sort().reverse());
+  });
+
   await t.test("non-admin identity is denied by the real role document", async () => {
     const user = await makeUser("customer", ["CUSTOMER"]);
     const establishmentId = "it-" + randomUUID();
