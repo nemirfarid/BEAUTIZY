@@ -144,3 +144,7 @@ Tant que l'API n'est pas déployée et testée, l'interface doit continuer d'ind
 ## Gestion du catalogue national
 
 `PUT /v1/admin/categories/{id}` reçoit `data` avec exactement les champs `nameFr`, `nameAr`, `nameEn`, `isActive`, `sortOrder`. `expectedVersion` est obligatoire (0 à la création, version courante à la modification). Les données sont enregistrées dans `admin_categories/{id}`, avec version, opération idempotente et audit immuable dans une transaction. Les catégories Room et le catalogue client ne sont pas encore synchronisés avec cette collection.
+
+## Consultation paginée des audits
+
+`GET /v1/admin/audit` est réservé à un ADMIN authentifié. Paramètres : `limit` (1–100), `cursor`, filtres exacts `action`, `actorUid`, `targetType`, `targetId`, `status`, bornes ISO `from` et `to`. Tri : `createdAt` décroissant puis identifiant décroissant. Réponse : `items`, `nextCursor`, `scanned`. Les champs de sortie sont explicitement autorisés ; aucune route de modification/suppression d'audit n'est exposée. Chaque requête est limitée à 1 000 documents parcourus.
