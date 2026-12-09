@@ -1125,6 +1125,44 @@ test("B2 release (B1): cells are freed only together with a cancellation, never 
   await assertFails(cancelAgenda(PRO_UID, { id: "r_4", est: EST_B }));
 });
 
+test("B2 ACL: ESTABLISHMENT-only and unlinked PROFESSIONAL cannot cancel or complete", async () => {
+  await seedCatalogue();
+  const ESTABLISHMENT_UID = "est_manager_b2_654";
+  const UNLINKED_PRO_UID = "pro_unlinked_b2_987";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("roles").doc(ESTABLISHMENT_UID).set({
+      roles: ["CUSTOMER", "ESTABLISHMENT"],
+      establishmentIds: [EST_A],
+      active: true,
+    });
+    await db.collection("roles").doc(UNLINKED_PRO_UID).set({
+      roles: ["CUSTOMER", "PROFESSIONAL"],
+      active: true,
+    });
+  });
+
+  await assertSucceeds(bookAgenda(ALICE_UID, {
+    id: "acl_b2_1", pro: "pro_a1", service: "srv_cut", date: DAY, time: "10:00",
+  }));
+  const bookingPath = `establishments/${EST_A}/bookings/acl_b2_1`;
+  const agendaPath = `establishments/${EST_A}/agendas/pro_a1_${DAY}`;
+  const establishmentDb = userDb(ESTABLISHMENT_UID);
+  const unlinkedDb = userDb(UNLINKED_PRO_UID);
+
+  await assertFails(establishmentDb.doc(bookingPath).update({ status: "COMPLETED", updatedAt: serverTime() }));
+  await assertFails(cancelAgenda(ESTABLISHMENT_UID, { id: "acl_b2_1" }));
+  await assertFails(unlinkedDb.doc(bookingPath).update({ status: "COMPLETED", updatedAt: serverTime() }));
+  await assertFails(cancelAgenda(UNLINKED_PRO_UID, { id: "acl_b2_1" }));
+
+  const booking = await readAsAdmin(bookingPath);
+  const agenda = await readAsAdmin(agendaPath);
+  if (booking.status !== "UPCOMING") throw new Error("unauthorized actor changed booking status");
+  if (agenda.cells !== markCells(zeros(), "10:00", 45, "1")) {
+    throw new Error("unauthorized actor changed the professional agenda");
+  }
+});
+
 test("B2 (B4): professional, date, time, duration, key, ritual and price of a booking are frozen", async () => {
   await seedCatalogue();
   await assertSucceeds(bookAgenda(ALICE_UID, { id: "f_1", pro: "pro_a1", service: "srv_color", ritual: "rit_gold", date: DAY, time: "10:00" }));
