@@ -80,7 +80,7 @@
       "if": { "properties": { "operation": { "const": "category.upsert" } }, "required": ["operation"] },
       "then": {
         "properties": {
-          "entity": { "properties": { "type": { "const": "category" } }, "required": ["type"] },
+          "entity": { "type": "object", "properties": { "type": { "const": "category" } }, "required": ["type"] },
           "data": { "$ref": "#/$defs/categoryUpsertData" }
         }
       }
@@ -89,7 +89,7 @@
       "if": { "properties": { "operation": { "const": "category.toggle" } }, "required": ["operation"] },
       "then": {
         "properties": {
-          "entity": { "properties": { "type": { "const": "category" } }, "required": ["type"] },
+          "entity": { "type": "object", "properties": { "type": { "const": "category" } }, "required": ["type"] },
           "data": { "$ref": "#/$defs/categoryToggleData" }
         }
       }
@@ -98,7 +98,7 @@
       "if": { "properties": { "operation": { "const": "establishment.moderation" } }, "required": ["operation"] },
       "then": {
         "properties": {
-          "entity": { "properties": { "type": { "const": "establishment" } }, "required": ["type"] },
+          "entity": { "type": "object", "properties": { "type": { "const": "establishment" } }, "required": ["type"] },
           "data": { "$ref": "#/$defs/establishmentModerationData" }
         }
       }
