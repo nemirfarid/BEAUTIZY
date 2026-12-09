@@ -273,3 +273,10 @@ Ce n'est pas un service de production. Le point d'entrée est explicitement bloq
 La CI doit encore valider le package et les changements sur le commit final. Aucun secret, compte de service, projet Firebase réel, déploiement, dépense ou merge vers `main`.
 
 **Statut LOT10-G : adaptateur backend de suspension écrit et verrouillé en mode émulateur ; non validé en intégration et non prêt pour production.**
+
+
+### Complément LOT10-G — Tests HTTP de refus
+
+Deux tests HTTP supplémentaires couvrent maintenant le refus d'un token invalide/révoqué avant tout accès Firestore et le refus d'un utilisateur authentifié qui ne possède pas le rôle ADMIN actif. Ces tests utilisent des dépendances simulées et ne remplacent pas encore les tests d'intégration avec les émulateurs Auth et Firestore.
+
+Le workflow CI installe le package isolé `admin-backend` puis exécute l'ensemble de ses tests Node. La validation du dernier commit reste à obtenir.
