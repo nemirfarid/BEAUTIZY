@@ -113,3 +113,26 @@ jobs:
       - name: Test admin domain and HTTP adapter
         working-directory: admin-backend
         run: npm test
+
+  admin-emulator:
+    name: Admin integration (Auth + Firestore emulators)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install Firebase emulator tooling
+        run: npm ci --no-audit --no-fund
+      - name: Install isolated admin backend dependencies
+        working-directory: admin-backend
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Run admin integration tests against local emulators only
+        env:
+          RUN_ADMIN_EMULATOR_TESTS: "1"
+          FIREBASE_AUTH_EMULATOR_HOST: "127.0.0.1:9099"
+          FIRESTORE_EMULATOR_HOST: "127.0.0.1:8085"
+          GCLOUD_PROJECT: "demo-beautizy-admin"
+        run: npm run test:admin-emulator
