@@ -97,3 +97,15 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # demo-* project ids never reach a real Firebase project.
       - run: npm run test:rules
+
+  admin-domain:
+    name: Admin domain invariants (local only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test idempotency and operation state machine
+        run: node --test admin-backend/test/admin-operation.test.js
