@@ -280,6 +280,11 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
         return { requestId: request.requestId, status: previous.status };
       }
       const before = targetSnap.exists ? targetSnap.data() : null;
+      if (!before && operation === "REVOKE") {
+        throw Object.assign(new Error("Target has no role document to revoke"), {
+          status: 404, code: "NOT_FOUND",
+        });
+      }
       if (operation === "GRANT" && authTarget.disabled === true) {
         throw Object.assign(new Error("Cannot grant a role to a disabled Firebase Auth account"), {
           status: 409, code: "FAILED_PRECONDITION",
