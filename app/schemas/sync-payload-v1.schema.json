@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://beautizy.invalid/schemas/sync-payload-v1.schema.json",
+  "$id": "urn:beautizy:schemas:sync-payload-v1",
   "title": "BEAUTIZY Sync Payload V1",
   "description": "Proposed strict envelope only. Documentation artifact; not an enabled network contract.",
   "type": "object",
