@@ -363,3 +363,27 @@ test("App Check enforcement cannot be enabled without a verifier", () => {
     requireAppCheck: true,
   }), /App Check verifier is required/);
 });
+
+test("per-UID quota is enforced after token verification but before Firestore role reads", async (t) => {
+  let roleReads = 0;
+  const server = createAdminHttpServer({
+    adminAuth: { verifyIdToken: async () => ({ uid: "uid-limited-admin" }) },
+    firestore: { collection: () => ({ doc: () => ({
+      get: async () => {
+        roleReads += 1;
+        return { exists: true, data: () => ({ active: true, roles: ["ADMIN"] }) };
+      },
+    }) }) },
+    fieldValue: {},
+    rateLimit: { windowMs: 60_000, ipLimit: 10, uidLimit: 1 },
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = "http://127.0.0.1:" + server.address().port + "/v1/admin/audit";
+  const headers = { authorization: "Bearer valid-admin-token" };
+  await fetch(url, { headers });
+  const second = await fetch(url, { headers });
+  assert.equal(second.status, 429);
+  assert.equal((await second.json()).error, "RATE_LIMITED");
+  assert.equal(roleReads, 1);
+});
