@@ -177,3 +177,38 @@ Aucun assouplissement des règles Firestore dans LOT10-C. Avant d'ajouter un rô
 ### Décision LOT10-D
 
 Les actions locales de suspension/vérification sont mieux tracées et protégées par un motif, mais la console nationale ne doit pas être considérée comme opérationnelle en production tant que l'API d'administration, la révocation distante, le journal central append-only et la synchronisation idempotente ne sont pas implémentés et testés. Aucun déploiement ni fusion vers `main`.
+
+
+## LOT10-E — Préparation de l'administration centralisée
+
+### Décision technique et contrainte de coût
+
+Le dépôt configure actuellement Firestore sur un chemin documenté Spark et le commentaire historique de réservation précise « no Cloud Functions ». Le budget projet est de 0 DA. LOT10-E n'ajoute donc pas Cloud Functions, Cloud Run, un service hébergé ni un déploiement payant. Aucun compte de service ni secret n'est présent dans le dépôt.
+
+Cette décision évite de livrer une API fictive ou de créer une dépendance payante non autorisée. Le backend Admin SDK reste à construire après décision explicite sur l'hébergement et son coût.
+
+### Modifications effectives
+
+1. `firestore.rules` : ajout de `admin_audit_logs/{logId}`. Les utilisateurs ADMIN actifs peuvent lire les entrées ; tous les clients, même ADMIN, sont refusés en création, modification et suppression. Le backend Admin SDK sera le seul écrivain privilégié prévu.
+2. `firestore.test.js` : test LOT10-E couvrant la lecture ADMIN, le refus CUSTOMER/PRO/non authentifié, le refus d'écriture/modification/suppression par un ADMIN client et la perte de lecture après désactivation du rôle ADMIN.
+3. `docs/ADMIN_API_CONTRACT.md` : contrat de l'API, vérification du Firebase ID token, contrôle du rôle serveur, opérations, idempotence, journal central, suspension sous forme de saga récupérable, erreurs et étapes de migration Android.
+
+### Contrôles de conception obligatoires
+
+- L'UID acteur provient uniquement du token vérifié ; jamais du corps HTTP.
+- L'ADMIN est contrôlé sur `roles/{uid}` côté serveur avec `active == true`.
+- Les documents de rôles ne sont jamais modifiables depuis Android.
+- Le journal central est append-only pour les clients et lisible uniquement par ADMIN actif.
+- La suspension doit coordonner le verrouillage Firestore et Firebase Auth ; ces deux systèmes ne partagent pas de transaction, donc une opération idempotente avec reprise est obligatoire.
+- L'API doit empêcher la révocation du dernier ADMIN actif et refuser les demandes rejouées avec le même identifiant mais un contenu différent.
+
+### Limites et statut
+
+- Le backend Admin SDK et les endpoints HTTP ne sont pas encore implémentés.
+- La suspension/réactivation réelle Firebase Auth n'est pas encore reliée à l'application.
+- Le catalogue national et les décisions de modération ne sont pas encore publiés par un serveur.
+- Android conserve le comportement local honnêtement signalé.
+- La règle d'audit et son test sont versionnés, mais doivent encore être validés par CI.
+- Aucune règle n'a été déployée, aucun service distant créé, aucune donnée de production modifiée et aucun merge vers `main`.
+
+**Statut LOT10-E : contrat d'architecture préparé + contrôle d'accès du journal central implémenté ; backend distant non implémenté/non déployé.**
