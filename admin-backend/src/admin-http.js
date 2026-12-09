@@ -279,8 +279,13 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
       if (request.expectedVersion !== null && request.expectedVersion !== currentVersion) {
         throw Object.assign(new Error("Role document version changed"), { status: 409, code: "CONFLICT" });
       }
-      const currentRoles = Array.isArray(before && before.roles)
-        ? [...new Set(before.roles.filter((value) => allowedRoles.has(value)))] : [];
+      const rawRoles = before && before.roles !== undefined ? before.roles : [];
+      if (!Array.isArray(rawRoles) || rawRoles.some((value) => !allowedRoles.has(value))) {
+        throw Object.assign(new Error("Target role document contains an unsupported role value"), {
+          status: 409, code: "FAILED_PRECONDITION",
+        });
+      }
+      const currentRoles = [...new Set(rawRoles)];
       const hasRole = currentRoles.includes(role);
       const nextRoles = operation === "GRANT"
         ? (hasRole ? currentRoles : [...currentRoles, role])
