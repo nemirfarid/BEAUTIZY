@@ -369,3 +369,33 @@ Tests simulés uniquement à ce stade. Les tests d'intégration Auth+Firestore E
 **Statut LOT10-J : handler et tests simulés ajoutés ; CI du commit final en attente.**
 
 - Avant mutation, le handler vérifie aussi l'existence du compte cible dans Firebase Auth et refuse toute attribution à un compte Auth désactivé. Ce contrôle n'active jamais le compte.
+
+
+## LOT10-K — Modération administrative des établissements
+
+### Modèle observé et décision
+
+L'écran Android utilise les états `PENDING`, `VERIFIED` et `SUSPENDED`. Les établissements publics Firestore sont décrits par `FirestoreEstablishmentDoc` et ne possèdent pas de champ de modération. Les données de modération de l'écran national sont actuellement locales à Room.
+
+Pour ne pas modifier la structure du profil public ni confondre les données de démo Room avec les vrais documents Firestore, le backend écrit l'état de décision dans une collection distincte : `establishment_moderation/{establishmentId}`.
+
+### Endpoint ajouté
+
+`POST /v1/admin/establishments/:id/moderation`
+
+- Authentifie l'acteur et revalide le rôle ADMIN actif dans la transaction.
+- Vérifie que le document public `establishments/{id}` existe.
+- N'accepte que `PENDING`, `VERIFIED`, `SUSPENDED` et un motif obligatoire.
+- Vérifie `expectedVersion` lorsqu'il est fourni, puis incrémente la version.
+- Écrit l'état de modération séparé, l'opération idempotente et le journal immuable avant/après dans une transaction Firestore.
+- Ne modifie pas le profil public et ne prétend pas vérifier les documents réglementaires : il enregistre la décision de l'administrateur.
+
+### Tests ajoutés
+
+Cinq tests HTTP simulés couvrent la validation et la traçabilité, les états/champs interdits, l'établissement inexistant, la version obsolète et le rôle ADMIN inactif.
+
+### Limites
+
+Le client Android n'est pas connecté à cette route. Les documents de modération ne sont pas encore intégrés aux lectures publiques ni à l'écran national. Aucun test Auth+Firestore Emulator réel n'a été exécuté. Les contrôles de pièces justificatives et les politiques de recours restent à concevoir.
+
+**Statut LOT10-K : endpoint et tests simulés ajoutés ; validation CI du commit final en attente.**
