@@ -1166,3 +1166,61 @@ test("B2 compatibility: historical bookings without professional keep their canc
   await assertSucceeds(estOf(userDb(PRO_UID)).collection("bookings").doc("legacy_2").update({ status: "COMPLETED", updatedAt: serverTime() }));
   await assertFails(userDb(PRO_UID).doc(`establishments/${EST_A}/slots/2026-12-20_11-00`).delete());
 });
+
+
+// ---------------------------------------------------------------------------
+// LOT10-C — Explicit role/tenant boundary regression coverage.
+// The current schema has no ESTABLISHMENT role: establishment ownership is
+// represented only by PROFESSIONAL + establishmentIds. Do not grant an
+// ESTABLISHMENT role implicit access until its owner/tenant model is designed.
+// ---------------------------------------------------------------------------
+test("LOT10-C: ESTABLISHMENT role and unlinked professionals have no tenant write access", async () => {
+  await seedRoles();
+  const ESTABLISHMENT_UID = "est_manager_654";
+  const UNLINKED_PRO_UID = "pro_unlinked_987";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("roles").doc(ESTABLISHMENT_UID).set({
+      roles: ["CUSTOMER", "ESTABLISHMENT"],
+      establishmentIds: ["est_pro_owned"],
+      active: true,
+    });
+    await db.collection("roles").doc(UNLINKED_PRO_UID).set({
+      roles: ["CUSTOMER", "PROFESSIONAL"],
+      active: true,
+    });
+    await db.collection("establishments").doc("est_pro_owned").set(sampleEstablishment());
+    await db.collection("establishments").doc("est_other").set(sampleEstablishment());
+    await db.collection("establishments").doc("est_pro_owned")
+      .collection("professionals").doc("pro_existing").set({
+        nameFr: "Professionnel existant",
+        active: true,
+        serviceIds: ["srv_existing"],
+        weeklyCells: { "1": "1".repeat(288) },
+        exceptions: {},
+      });
+    await db.collection("establishments").doc("est_pro_owned")
+      .collection("services").doc("srv_existing").set({
+        nameFr: "Service existant",
+        durationMinutes: 30,
+        priceDzd: 1500,
+        rituals: {},
+      });
+  });
+
+  const linkedPro = userDb(PRO_UID);
+  const establishmentAccount = userDb(ESTABLISHMENT_UID);
+  const unlinkedPro = userDb(UNLINKED_PRO_UID);
+
+  // The linked PROFESSIONAL can update only its assigned establishment.
+  await assertSucceeds(linkedPro.doc("establishments/est_pro_owned").update({ phone: "+213 41 11 11 11" }));
+  await assertFails(linkedPro.doc("establishments/est_other").update({ phone: "+213 41 22 22 22" }));
+
+  // An ESTABLISHMENT label alone is not an authorization grant in this schema.
+  await assertFails(establishmentAccount.doc("establishments/est_pro_owned").update({ phone: "+213 41 33 33 33" }));
+  await assertFails(establishmentAccount.doc("establishments/est_pro_owned/professionals/pro_existing").update({ active: false }));
+  await assertFails(establishmentAccount.doc("establishments/est_pro_owned/services/srv_existing").update({ priceDzd: 2000 }));
+
+  // PROFESSIONAL without establishmentIds cannot claim a tenant by role name alone.
+  await assertFails(unlinkedPro.doc("establishments/est_pro_owned").update({ phone: "+213 41 44 44 44" }));
+});
