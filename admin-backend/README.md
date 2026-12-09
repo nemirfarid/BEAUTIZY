@@ -7,7 +7,7 @@ This is an executable Node.js HTTP adapter using Firebase Admin SDK. It is inten
 - `GET /health`
 - `POST /v1/admin/users/:uid/suspend`
 
-The suspend route verifies a Firebase ID token (including revocation check), resolves the actor UID only from the verified token, checks `roles/{uid}` for an active ADMIN, rechecks the actor role inside the Firestore transaction, reserves an idempotent operation and audit entry, marks the target role inactive first, and then disables the Firebase Auth account. The last active ADMIN cannot be suspended. If Auth fails after Firestore lockout, the account stays locked and the operation remains PENDING (fail closed).
+The suspend route verifies a Firebase ID token (including revocation check), resolves the actor UID only from the verified token, checks `roles/{uid}` for an active ADMIN, rechecks the actor role inside the Firestore transaction, reserves an idempotent operation, marks the target role inactive first, and then disables the Firebase Auth account. After success it creates one immutable central audit record (the PENDING state remains in the operation record). The last active ADMIN cannot be suspended. If Auth fails after Firestore lockout, the account stays locked and the operation remains PENDING (fail closed).
 
 ## Local emulator setup
 
