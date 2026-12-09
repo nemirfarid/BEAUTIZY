@@ -318,6 +318,26 @@ test("admin HTTP integration against Auth + Firestore emulators", {
     assert.equal((await db.doc("establishment_moderation/" + establishmentId).get()).exists, false);
   });
 
+  await t.test("simultaneous reciprocal admin suspensions cannot remove every active administrator", async () => {
+    const firstAdmin = await makeUser("reciprocal-admin-a", ["ADMIN"]);
+    const secondAdmin = await makeUser("reciprocal-admin-b", ["ADMIN"]);
+    const [first, second] = await Promise.all([
+      post(firstAdmin.token, "/v1/admin/users/" + secondAdmin.uid + "/suspend", {
+        requestId: randomUUID(), reason: "Concurrent reciprocal admin suspension A",
+      }),
+      post(secondAdmin.token, "/v1/admin/users/" + firstAdmin.uid + "/suspend", {
+        requestId: randomUUID(), reason: "Concurrent reciprocal admin suspension B",
+      }),
+    ]);
+    assert.deepEqual([first.status, second.status].sort(), [200, 403]);
+    const firstRole = (await db.doc("roles/" + firstAdmin.uid).get()).data();
+    const secondRole = (await db.doc("roles/" + secondAdmin.uid).get()).data();
+    assert.equal(Number(firstRole.active === true) + Number(secondRole.active === true), 1);
+    const firstAuth = await auth.getUser(firstAdmin.uid);
+    const secondAuth = await auth.getUser(secondAdmin.uid);
+    assert.equal(Number(firstAuth.disabled === false) + Number(secondAuth.disabled === false), 1);
+  });
+
   await t.test("suspend then reactivate changes Auth and Firestore in the guarded order", async () => {
     const admin = await makeUser("admin-flow", ["ADMIN"]);
     const target = await makeUser("professional", ["PROFESSIONAL"]);
