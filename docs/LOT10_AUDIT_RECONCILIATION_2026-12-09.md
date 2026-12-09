@@ -154,13 +154,14 @@ Aucun assouplissement des règles Firestore dans LOT10-C. Avant d'ajouter un rô
 | Vérification / révocation du badge utilisateur | ADMIN ; motif désormais obligatoire | Room + journal Room + outbox | Ne prouve pas une vérification d'identité réelle |
 | Ajout / activation de catégorie | ADMIN | Room + journal Room + outbox | Motif de décision pas encore obligatoire ; pas de publication distante |
 | Lecture des journaux admin | ADMIN via contrôle local | Room | Journal modifiable/supprimable par un appareil compromis ; pas de preuve WORM |
-| Restauration de sauvegarde locale | Validation du JSON ; remplacement destructif exige confirmation explicite ; transaction Room si DB fournie | Room local | Fonction de restauration de données locales, pas une action d'administration serveur |
+| Restauration de sauvegarde locale | Validation du JSON ; remplacement destructif exige confirmation explicite ; l'appel ViewModel transmet maintenant la base Room pour transaction atomique | Room local | Fonction de restauration de données locales, pas une action d'administration serveur |
 
 ### Corrections réalisées dans LOT10-D
 
 - Les fonctions `adminToggleUserStatus` et `adminToggleUserVerified` exigent maintenant un motif transmis au contrôle `checkAdminModerationAction`.
 - L'écran Admin demande ce motif avant de confirmer la suspension/réactivation ou le changement de badge ; moins de quatre caractères ne permet pas de confirmer.
 - Le motif est enregistré dans la ligne d'audit locale et inclus dans le résumé de l'opération outbox.
+- L'appel applicatif de restauration transmet maintenant l'instance `BeautizyDatabase` à `BackupRestoreManager`, activant le `withTransaction` déjà prévu par le gestionnaire : une interruption/exception pendant une restauration ne laisse pas une restauration partielle.
 - Les tests Robolectric couvrent : ADMIN autorisé avec motif valide, refus d'un motif vide ou trop court, refus d'un CUSTOMER, et refus d'un rôle ADMIN actif qui n'est pas dans la liste des rôles autorisés.
 - Aucun appel de production Firebase Auth, aucun changement de rôle distant et aucune règle Firestore de production n'ont été ajoutés.
 
@@ -171,6 +172,7 @@ Aucun assouplissement des règles Firestore dans LOT10-C. Avant d'ajouter un rô
 3. Le changement de statut local d'un utilisateur ne révoque pas ses tokens Firebase Auth et ne désactive pas `roles/{uid}`. Il faut un backend de confiance pour appliquer ces effets de manière atomique et traçable.
 4. L'ajout et l'activation des catégories restent des opérations locales sans motif obligatoire. Leur publication distante et leur contrôle de doublon doivent être conçus avant activation multi-appareils.
 5. Le rôle ADMIN côté Firestore reste accordé hors client ; les écritures des documents `roles/{uid}` sont refusées depuis l'application. Ne pas créer d'écran client permettant de s'auto-attribuer ADMIN.
+6. Les catégories nationales restent locales et leurs changements n'exigent pas encore de motif administratif. Cette exigence doit être ajoutée avant la publication multi-appareils.
 
 ### Décision LOT10-D
 
