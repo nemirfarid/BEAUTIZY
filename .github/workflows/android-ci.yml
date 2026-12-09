@@ -95,6 +95,8 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Validate sync payload JSON Schema (Draft 2020-12)
+        run: npm run test:sync-schema
       # demo-* project ids never reach a real Firebase project.
       - run: npm run test:rules
 
