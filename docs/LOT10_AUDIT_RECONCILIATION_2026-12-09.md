@@ -480,7 +480,7 @@ Le client Android continue d'utiliser Room et la Sync Outbox. La nouvelle collec
 
 ### Tests ajoutés
 
-Trois tests unitaires : dépassement de quota et Retry-After, refus d'un App Check absent, refus d'un App Check invalide et refus de démarrer sans vérificateur.
+Quatre tests unitaires : dépassement de quota IP et Retry-After, quota UID avant lecture Firestore, refus d'un App Check absent ou invalide et refus de démarrer sans vérificateur.
 
 ### Limites
 
