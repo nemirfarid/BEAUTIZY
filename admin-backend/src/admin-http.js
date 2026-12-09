@@ -238,25 +238,116 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
     return { requestId: request.requestId, status: "SUCCEEDED" };
   }
 
+  async function updateUserRole(actor, body, targetUid) {
+    const data = body && body.data;
+    const role = data && data.role;
+    const operation = data && data.operation;
+    const allowedRoles = new Set(["PROFESSIONAL", "MERCHANT", "ADMIN"]);
+    if (!allowedRoles.has(role) || !["GRANT", "REVOKE"].includes(operation)) {
+      throw Object.assign(new Error("data.role or data.operation is invalid"), { status: 400, code: "INVALID_ARGUMENT" });
+    }
+    if (targetUid === actor.uid) {
+      throw Object.assign(new Error("Self role changes are not permitted"), { status: 409, code: "FAILED_PRECONDITION" });
+    }
+    const action = operation === "GRANT" ? "ROLE_GRANT" : "ROLE_REVOKE";
+    const request = normalizeAdminRequest({ ...body, action, targetType: "USER", targetId: targetUid, data: { operation, role } });
+    const rolesRef = firestore.collection("roles");
+    const actorRef = rolesRef.doc(actor.uid);
+    const targetRef = rolesRef.doc(targetUid);
+    const operationRef = firestore.collection("admin_operations").doc(request.requestId);
+    const auditRef = firestore.collection("admin_audit_logs").doc(request.requestId);
+    return firestore.runTransaction(async (tx) => {
+      const [actorSnap, targetSnap, operationSnap] = await Promise.all([
+        tx.get(actorRef), tx.get(targetRef), tx.get(operationRef),
+      ]);
+      const actorRole = actorSnap.exists ? actorSnap.data() : null;
+      if (!actorRole || actorRole.active !== true || !Array.isArray(actorRole.roles) || !actorRole.roles.includes("ADMIN")) {
+        throw Object.assign(new Error("Admin role is no longer active"), { status: 403, code: "PERMISSION_DENIED" });
+      }
+      if (operationSnap.exists) {
+        const previous = operationSnap.data();
+        if (previous.fingerprint !== request.fingerprint) {
+          throw Object.assign(new Error("Idempotency key reused with different payload"), { status: 409, code: "CONFLICT" });
+        }
+        return { requestId: request.requestId, status: previous.status };
+      }
+      const before = targetSnap.exists ? targetSnap.data() : null;
+      if (before && before.pendingAdminOperationId) {
+        throw Object.assign(new Error("Target has another pending administrative operation"), { status: 409, code: "CONFLICT" });
+      }
+      const currentVersion = before && Number.isSafeInteger(before.adminVersion) ? before.adminVersion : 0;
+      if (request.expectedVersion !== null && request.expectedVersion !== currentVersion) {
+        throw Object.assign(new Error("Role document version changed"), { status: 409, code: "CONFLICT" });
+      }
+      const currentRoles = Array.isArray(before && before.roles)
+        ? [...new Set(before.roles.filter((value) => allowedRoles.has(value)))] : [];
+      const hasRole = currentRoles.includes(role);
+      const nextRoles = operation === "GRANT"
+        ? (hasRole ? currentRoles : [...currentRoles, role])
+        : currentRoles.filter((value) => value !== role);
+      if (operation === "REVOKE" && role === "ADMIN" && hasRole && before && before.active === true) {
+        const adminsQuery = rolesRef.where("active", "==", true).where("roles", "array-contains", "ADMIN");
+        const admins = await tx.get(adminsQuery);
+        if (admins.size <= 1) {
+          throw Object.assign(new Error("Cannot revoke the last active administrator"), { status: 409, code: "FAILED_PRECONDITION" });
+        }
+      }
+      const now = fieldValue.serverTimestamp();
+      const nextVersion = currentVersion + 1;
+      const next = {
+        roles: nextRoles, active: before ? before.active === true : true,
+        establishmentIds: Array.isArray(before && before.establishmentIds) ? before.establishmentIds : [],
+        merchantShopIds: Array.isArray(before && before.merchantShopIds) ? before.merchantShopIds : [],
+        adminVersion: nextVersion, rolesUpdatedAt: now,
+      };
+      const audit = {
+        schemaVersion: 1, requestId: request.requestId, action,
+        actorUid: actor.uid, completedByUid: actor.uid,
+        targetType: "USER", targetId: targetUid, reason: request.reason,
+        before: { roles: currentRoles, active: before ? before.active === true : false },
+        after: { roles: nextRoles, active: next.active },
+        status: "SUCCEEDED", createdAt: now, completedAt: now,
+      };
+      const operationDoc = {
+        requestId: request.requestId, fingerprint: request.fingerprint,
+        action, targetType: "USER", targetId: targetUid, targetUid,
+        actorUid: actor.uid, reason: request.reason,
+        expectedVersion: request.expectedVersion, resultVersion: nextVersion,
+        status: "SUCCEEDED", createdAt: now, completedAt: now,
+      };
+      if (targetSnap.exists) tx.update(targetRef, next);
+      else tx.create(targetRef, next);
+      tx.create(operationRef, operationDoc);
+      tx.create(auditRef, audit);
+      return { requestId: request.requestId, status: "SUCCEEDED", version: nextVersion };
+    });
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
       if (req.method === "GET" && req.url === "/health") {
         return json(res, 200, { status: "ok", mode: "admin-backend" });
       }
+      const roleMatch = /^\/v1\/admin\/users\/([^/]+)\/roles$/.exec(req.url || "");
       const match = /^\/v1\/admin\/users\/([^/]+)\/(suspend|reactivate)$/.exec(req.url || "");
-      if (req.method !== "POST" || !match) {
+      if (!roleMatch && (req.method !== "POST" || !match)) {
         return json(res, 404, { error: "NOT_FOUND" });
       }
-      const targetUid = decodeURIComponent(match[1]);
-      const action = match[2];
+      if (roleMatch && req.method !== "PUT") {
+        return json(res, 405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      const targetUid = decodeURIComponent((roleMatch || match)[1]);
+      const action = match ? match[2] : null;
       if (!targetUid || targetUid.length > 128 || /[\\/]/.test(targetUid)) {
         return json(res, 400, { error: "INVALID_ARGUMENT" });
       }
       const actor = await requireAdmin(req);
       const body = await readJson(req);
-      const result = action === "suspend"
-        ? await suspendUser(actor, body, targetUid)
-        : await reactivateUser(actor, body, targetUid);
+      const result = roleMatch
+        ? await updateUserRole(actor, body, targetUid)
+        : action === "suspend"
+          ? await suspendUser(actor, body, targetUid)
+          : await reactivateUser(actor, body, targetUid);
       return json(res, 200, result);
     } catch (error) {
       const status = error.status || 400;
