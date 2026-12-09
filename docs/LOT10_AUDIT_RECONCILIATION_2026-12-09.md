@@ -505,3 +505,5 @@ Le décodage du curseur vérifie désormais l'alphabet base64url et le réencoda
 ### Statut
 
 Les scénarios sont ajoutés aux tests unitaires et Firebase Emulator. **Non validés tant que la CI du commit courant n'est pas terminée avec succès.** Aucun déploiement, aucune fusion dans main.
+
+5. **Protection du dernier ADMIN :** deux administrateurs actifs tentent simultanément de se suspendre l'un l'autre. Le résultat attendu est exactement un succès HTTP 200 et un refus HTTP 403 ; une identité Auth et son rôle Firestore doivent rester actifs.
