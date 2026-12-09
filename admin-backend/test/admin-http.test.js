@@ -72,3 +72,98 @@ test("suspension route rejects a verified identity without an active ADMIN role"
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { error: "PERMISSION_DENIED", message: "Active ADMIN role required" });
 });
+
+function moderationFixture({ adminActive = true, establishmentExists = true } = {}) {
+  const docs = new Map([
+    ["roles/admin-1", { active: adminActive, roles: ["ADMIN"] }],
+  ]);
+  if (establishmentExists) docs.set("establishments/est-123", { nameFr: "Institut Test", wilayaCode: 31 });
+  const refs = new Map();
+  const refFor = (collection, id) => {
+    const key = collection + "/" + id;
+    if (!refs.has(key)) refs.set(key, { key });
+    return refs.get(key);
+  };
+  const firestore = {
+    collection(name) {
+      return {
+        doc: (id) => refFor(name, id),
+      };
+    },
+    async runTransaction(callback) {
+      return callback({
+        get: async (ref) => ({ exists: docs.has(ref.key), data: () => docs.get(ref.key) }),
+        update: (ref, value) => docs.set(ref.key, { ...docs.get(ref.key), ...value }),
+        create: (ref, value) => {
+          if (docs.has(ref.key)) throw new Error("already exists");
+          docs.set(ref.key, value);
+        },
+      });
+    },
+  };
+  const adminAuth = {
+    verifyIdToken: async () => ({ uid: "admin-1" }),
+  };
+  return { docs, firestore, adminAuth, fieldValue: { serverTimestamp: () => "SERVER_TIME" } };
+}
+
+async function moderationRequest(t, deps, data, requestId = "a7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1", expectedVersion = 0) {
+  const server = createAdminHttpServer(deps);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return fetch("http://127.0.0.1:" + server.address().port + "/v1/admin/establishments/est-123/moderation", {
+    method: "POST",
+    headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+    body: JSON.stringify({ requestId, reason: "Décision de contrôle réglementaire", expectedVersion, data }),
+  });
+}
+
+test("establishment moderation writes separate state, operation and immutable before-after audit", async (t) => {
+  const deps = moderationFixture();
+  const response = await moderationRequest(t, deps, { status: "VERIFIED" });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    requestId: "a7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1",
+    status: "SUCCEEDED",
+    version: 1,
+  });
+  assert.deepEqual(deps.docs.get("establishment_moderation/est-123"), {
+    establishmentId: "est-123", status: "VERIFIED", version: 1,
+    reason: "Décision de contrôle réglementaire", actorUid: "admin-1", updatedAt: "SERVER_TIME",
+  });
+  assert.equal(deps.docs.get("establishments/est-123").nameFr, "Institut Test");
+  assert.equal(deps.docs.get("admin_operations/a7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1").status, "SUCCEEDED");
+  const audit = deps.docs.get("admin_audit_logs/a7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1");
+  assert.deepEqual(audit.before, { status: "PENDING", version: 0 });
+  assert.deepEqual(audit.after, { status: "VERIFIED", version: 1 });
+});
+
+test("establishment moderation rejects unknown states and unknown payload fields", async (t) => {
+  const deps = moderationFixture();
+  const response = await moderationRequest(t, deps, { status: "APPROVED", ownerUid: "attacker" });
+  assert.equal(response.status, 400);
+  assert.equal(deps.docs.has("establishment_moderation/est-123"), false);
+});
+
+test("establishment moderation rejects missing public establishments", async (t) => {
+  const deps = moderationFixture({ establishmentExists: false });
+  const response = await moderationRequest(t, deps, { status: "SUSPENDED" });
+  assert.equal(response.status, 404);
+  assert.equal(deps.docs.has("establishment_moderation/est-123"), false);
+});
+
+test("establishment moderation rejects stale versions", async (t) => {
+  const deps = moderationFixture();
+  deps.docs.set("establishment_moderation/est-123", { status: "PENDING", version: 3 });
+  const response = await moderationRequest(t, deps, { status: "SUSPENDED" },
+    "b7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1", 2);
+  assert.equal(response.status, 409);
+  assert.equal(deps.docs.get("establishment_moderation/est-123").status, "PENDING");
+});
+
+test("establishment moderation rechecks active ADMIN role in transaction", async (t) => {
+  const deps = moderationFixture({ adminActive: false });
+  const response = await moderationRequest(t, deps, { status: "SUSPENDED" });
+  assert.equal(response.status, 403);
+  assert.equal(deps.docs.has("establishment_moderation/est-123"), false);
+});
