@@ -1224,3 +1224,53 @@ test("LOT10-C: ESTABLISHMENT role and unlinked professionals have no tenant writ
   // PROFESSIONAL without establishmentIds cannot claim a tenant by role name alone.
   await assertFails(unlinkedPro.doc("establishments/est_pro_owned").update({ phone: "+213 41 44 44 44" }));
 });
+
+
+// ---------------------------------------------------------------------------
+// LOT10-E — Central administrative audit collection is server-write-only.
+// ---------------------------------------------------------------------------
+test("LOT10-E: only active admins can read audit records; no client can forge or mutate them", async () => {
+  await seedRoles();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("admin_audit_logs").doc("seed_audit_1").set({
+      schemaVersion: 1,
+      action: "USER_STATUS_CHANGED",
+      actorUid: ADMIN_UID,
+      targetUid: ALICE_UID,
+      reason: "Test fixture only",
+      status: "SUCCEEDED",
+      createdAt: new Date(),
+    });
+  });
+
+  const adminDb = userDb(ADMIN_UID);
+  const customerDb = userDb(ALICE_UID);
+  const proDb = userDb(PRO_UID);
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const auditRef = adminDb.doc("admin_audit_logs/seed_audit_1");
+
+  await assertSucceeds(auditRef.get());
+  await assertSucceeds(adminDb.collection("admin_audit_logs").get());
+  await assertFails(customerDb.doc("admin_audit_logs/seed_audit_1").get());
+  await assertFails(customerDb.collection("admin_audit_logs").get());
+  await assertFails(proDb.doc("admin_audit_logs/seed_audit_1").get());
+  await assertFails(unauthDb.doc("admin_audit_logs/seed_audit_1").get());
+
+  // Even an authenticated, active ADMIN must not write directly from the client.
+  await assertFails(adminDb.collection("admin_audit_logs").add({
+    action: "FORGED",
+    actorUid: ADMIN_UID,
+    targetUid: ALICE_UID,
+    reason: "Client forgery",
+    status: "SUCCEEDED",
+    createdAt: new Date(),
+  }));
+  await assertFails(auditRef.update({ reason: "Tampered" }));
+  await assertFails(auditRef.delete());
+
+  // Revoking the admin role removes read access immediately at the rules layer.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("roles").doc(ADMIN_UID).update({ active: false });
+  });
+  await assertFails(auditRef.get());
+});
