@@ -2395,7 +2395,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     dao = dao,
                     rawJson = rawJson,
                     strategy = strategy,
-                    userConfirmedDestructiveReplace = userConfirmedDestructiveReplace
+                    userConfirmedDestructiveReplace = userConfirmedDestructiveReplace,
+                    database = database
                 )
             }
             when (result) {
