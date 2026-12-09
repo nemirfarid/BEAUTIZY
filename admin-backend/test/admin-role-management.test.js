@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { createAdminHttpServer } = require("../src/admin-http");
 
 function fixture({ adminCount = 2 } = {}) {
+  let adminQuerySizeOverride = null;
   const docs = new Map();
   docs.set("roles/admin-1", { active: true, roles: ["ADMIN"], establishmentIds: [], merchantShopIds: [], adminVersion: 0 });
   if (adminCount > 1) docs.set("roles/admin-2", { active: true, roles: ["ADMIN"], establishmentIds: [], merchantShopIds: [], adminVersion: 0 });
@@ -40,7 +41,7 @@ function fixture({ adminCount = 2 } = {}) {
         get: async (ref) => {
           if (ref.__query) {
             const matches = [...docs.values()].filter(ref.matches);
-            return { size: matches.length, docs: matches };
+            return { size: adminQuerySizeOverride === null ? matches.length : adminQuerySizeOverride, docs: matches };
           }
           return { exists: docs.has(ref.key), data: () => docs.get(ref.key) };
         },
@@ -54,7 +55,7 @@ function fixture({ adminCount = 2 } = {}) {
   };
   const adminAuth = { verifyIdToken: async () => ({ uid: "admin-1" }) };
   const fieldValue = { serverTimestamp: () => "SERVER_TIME" };
-  return { docs, firestore, adminAuth, fieldValue };
+  return { docs, firestore, adminAuth, fieldValue, setAdminQuerySize: (value) => { adminQuerySizeOverride = value; } };
 }
 
 async function roleRequest(t, deps, targetUid, data, requestId = "d7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1") {
@@ -82,12 +83,14 @@ test("grants MERCHANT atomically, preserves existing role associations and write
   assert.deepEqual(audit.after.roles.sort(), ["MERCHANT", "PROFESSIONAL"]);
 });
 
-test("refuses to revoke the last active ADMIN", async (t) => {
-  const deps = fixture({ adminCount: 1 });
-  const response = await roleRequest(t, deps, "admin-1", { operation: "REVOKE", role: "ADMIN" });
+test("refuses a last-admin revocation when the transactional count reaches one", async (t) => {
+  const deps = fixture();
+  deps.docs.set("roles/admin-2", { active: true, roles: ["ADMIN"], establishmentIds: [], merchantShopIds: [], adminVersion: 0 });
+  deps.setAdminQuerySize(1);
+  const response = await roleRequest(t, deps, "admin-2", { operation: "REVOKE", role: "ADMIN" }, "e8e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1");
   assert.equal(response.status, 409);
-  assert.equal(deps.docs.get("roles/admin-1").roles.includes("ADMIN"), true);
-  assert.equal(deps.docs.has("admin_audit_logs/d7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1"), false);
+  assert.equal(deps.docs.get("roles/admin-2").roles.includes("ADMIN"), true);
+  assert.equal(deps.docs.has("admin_audit_logs/e8e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1"), false);
 });
 
 test("refuses self role changes", async (t) => {
@@ -110,4 +113,14 @@ test("role grants do not reactivate a suspended account", async (t) => {
   const response = await roleRequest(t, deps, "user-1", { operation: "GRANT", role: "MERCHANT" });
   assert.equal(response.status, 200);
   assert.equal(deps.docs.get("roles/user-1").active, false);
+});
+
+test("revokes only the requested role and preserves other role associations", async (t) => {
+  const deps = fixture();
+  const response = await roleRequest(t, deps, "user-1", { operation: "REVOKE", role: "PROFESSIONAL" });
+  assert.equal(response.status, 200);
+  const target = deps.docs.get("roles/user-1");
+  assert.deepEqual(target.roles, []);
+  assert.deepEqual(target.establishmentIds, ["salon-1"]);
+  assert.equal(target.active, true);
 });
