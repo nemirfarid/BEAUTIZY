@@ -157,3 +157,12 @@ Tant que l'API n'est pas déployée et testée, l'interface doit continuer d'ind
 - App Check facultatif dans l'adaptateur, activé par `REQUIRE_APP_CHECK=true`. Si activé, l'en-tête `X-Firebase-AppCheck` est obligatoire et validé par Firebase Admin avant l'authentification Firebase. Les échecs sont bloquants.
 - L'entrée emulator-only le laisse désactivé par défaut ; le SDK Emulator Auth/Firestore ne fournit pas d'émulateur App Check. Les tests unitaires vérifient le refus des jetons manquants/invalides via un vérificateur simulé, pas un vrai jeton App Check.
 
+
+## LOT10-P — Concurrence et pagination
+
+- Deux demandes concurrentes identiques avec le même identifiant de requête doivent produire une seule version de catégorie, une opération et une entrée d'audit, tout en répondant de façon idempotente.
+- Deux modifications concurrentes avec la même version attendue doivent avoir un seul gagnant ; l'autre doit recevoir un conflit HTTP 409.
+- La pagination d'audit est testée avec des horodatages identiques : le tri secondaire par identifiant de document doit permettre de parcourir chaque entrée une seule fois.
+- Les curseurs base64url malformés ou non canoniques sont refusés avant toute requête sur la collection d'audit.
+- Ces scénarios sont des tests d'intégration Firebase Auth + Firestore Emulator ; ils ne constituent pas encore une validation de charge ou de production.
+
