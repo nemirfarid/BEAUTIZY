@@ -392,7 +392,7 @@ Pour ne pas modifier la structure du profil public ni confondre les données de 
 
 ### Tests ajoutés
 
-Cinq tests HTTP simulés couvrent la validation et la traçabilité, les états/champs interdits, l'établissement inexistant, la version obsolète et le rôle ADMIN inactif.
+Huit tests HTTP simulés couvrent la validation et la traçabilité, les états/champs interdits, l'établissement inexistant, la version obsolète, le rôle ADMIN inactif, les enregistrements mal formés et l'idempotence (y compris le refus de réutiliser une clé avec un autre contenu).
 
 ### Limites
 
