@@ -308,3 +308,31 @@ Le script `npm test` existant inclut automatiquement ces tests. Le job CI doit l
 Le worker est une fonction appelable par un futur ordonnanceur de confiance, pas un ordonnanceur lui-même. Il n'est pas encore déclenché automatiquement, et aucune intégration réelle aux émulateurs n'a été exécutée. Il ne traite que les suspensions. Aucune route Android ou production n'est connectée.
 
 **Statut LOT10-H : primitive de reprise et tests ajoutés ; validation CI du commit final en attente.**
+
+
+## LOT10-I — Réactivation sécurisée d'un compte
+
+### Endpoint
+
+`POST /v1/admin/users/:uid/reactivate`
+
+### Ordre de sécurité
+
+1. Vérifie le token Firebase et le rôle ADMIN actif.
+2. Réserve une opération idempotente et un verrou `pendingAdminOperationId` dans le document de rôle.
+3. Active Firebase Auth (`disabled: false`) pendant que le rôle Firestore reste inactif.
+4. Revalide l'administrateur, le verrou et l'empreinte de l'opération dans une transaction.
+5. Réactive le rôle Firestore et crée une entrée d'audit immuable.
+
+En cas d'échec Auth, le rôle reste inactif, l'opération reste PENDING et le verrou empêche une deuxième opération concurrente. Une reprise doit réutiliser le même requestId et le même contenu. Si Auth a été activé mais que la transaction finale échoue, le rôle reste inactif et la reprise peut terminer la transaction.
+
+### Tests
+
+- Réactivation réussie : activation Auth, activation du rôle et journal d'audit.
+- Échec Auth : rôle toujours inactif, opération PENDING, aucun audit de succès.
+
+### Limites
+
+Aucune attribution/révocation de rôle ADMIN ou de rôle métier n'est encore exposée par l'API. Aucun test Auth+Firestore Emulator réel, déploiement ou branchement Android n'a été effectué.
+
+**Statut LOT10-I : endpoint de réactivation et tests simulés ajoutés ; CI du commit final en attente.**
