@@ -306,3 +306,60 @@ test("audit endpoint requires an active ADMIN identity before reading logs", asy
   assert.equal(response.status, 401);
   assert.equal(firestoreTouched, false);
 });
+
+test("admin rate limit returns 429 and Retry-After after the configured IP quota", async (t) => {
+  const server = createAdminHttpServer({
+    adminAuth: { verifyIdToken: async () => ({ uid: "rate-admin" }) },
+    firestore: { collection: () => ({ doc: () => ({
+      get: async () => ({ exists: true, data: () => ({ active: true, roles: ["ADMIN"] }) }),
+    }) }) },
+    fieldValue: {},
+    rateLimit: { windowMs: 60_000, ipLimit: 1, uidLimit: 10 },
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = "http://127.0.0.1:" + server.address().port + "/v1/admin/audit";
+  const headers = { authorization: "Bearer valid-admin-token" };
+  const first = await fetch(url, { headers });
+  assert.equal(first.status, 400); // Authenticated; the minimal fixture has no audit query implementation.
+  const second = await fetch(url, { headers });
+  assert.equal(second.status, 429);
+  assert.equal((await second.json()).error, "RATE_LIMITED");
+  assert.ok(Number(second.headers.get("retry-after")) >= 1);
+});
+
+test("App Check enforcement fails closed before Firebase Auth or Firestore access", async (t) => {
+  let authTouched = false;
+  let firestoreTouched = false;
+  let appCheckCalls = 0;
+  const server = createAdminHttpServer({
+    adminAuth: { verifyIdToken: async () => { authTouched = true; return { uid: "admin" }; } },
+    firestore: { collection() { firestoreTouched = true; throw new Error("must not query"); } },
+    fieldValue: {},
+    appCheck: { verifyToken: async () => { appCheckCalls += 1; throw new Error("invalid app token"); } },
+    requireAppCheck: true,
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = "http://127.0.0.1:" + server.address().port + "/v1/admin/audit";
+  const missing = await fetch(url, { headers: { authorization: "Bearer admin-token" } });
+  assert.equal(missing.status, 401);
+  assert.equal((await missing.json()).error, "APP_CHECK_REQUIRED");
+  const invalid = await fetch(url, {
+    headers: { authorization: "Bearer admin-token", "x-firebase-appcheck": "invalid-app-token" },
+  });
+  assert.equal(invalid.status, 401);
+  assert.equal((await invalid.json()).error, "APP_CHECK_INVALID");
+  assert.equal(appCheckCalls, 1);
+  assert.equal(authTouched, false);
+  assert.equal(firestoreTouched, false);
+});
+
+test("App Check enforcement cannot be enabled without a verifier", () => {
+  assert.throws(() => createAdminHttpServer({
+    adminAuth: { verifyIdToken: async () => ({ uid: "admin" }) },
+    firestore: {},
+    fieldValue: {},
+    requireAppCheck: true,
+  }), /App Check verifier is required/);
+});
