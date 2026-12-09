@@ -3,11 +3,15 @@
 // Deliberately emulator-only. This executable refuses to start without both
 // emulator endpoints and a demo-* project id. It cannot target production.
 const projectId = process.env.GCLOUD_PROJECT || "demo-beautizy-admin";
+const { assertLocalEmulatorHost } = require("./emulator-guard");
+
 if (!projectId.startsWith("demo-") ||
     !process.env.FIREBASE_AUTH_EMULATOR_HOST ||
     !process.env.FIRESTORE_EMULATOR_HOST) {
   throw new Error("EMULATOR_ONLY: set GCLOUD_PROJECT=demo-* and both Auth/Firestore emulator hosts");
 }
+assertLocalEmulatorHost("FIREBASE_AUTH_EMULATOR_HOST", process.env.FIREBASE_AUTH_EMULATOR_HOST);
+assertLocalEmulatorHost("FIRESTORE_EMULATOR_HOST", process.env.FIRESTORE_EMULATOR_HOST);
 
 const { initializeApp, getApps } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
