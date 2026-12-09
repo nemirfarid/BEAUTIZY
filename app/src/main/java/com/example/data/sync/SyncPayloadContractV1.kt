@@ -29,13 +29,9 @@ data class CategoryUpsertDataV1(
     val sortOrder: Int
 ) : SyncPayloadDataV1
 
-data class CategoryToggleDataV1(
-    val isActive: Boolean
-) : SyncPayloadDataV1
+data class CategoryToggleDataV1(val isActive: Boolean) : SyncPayloadDataV1
 
-data class EstablishmentModerationDataV1(
-    val status: String
-) : SyncPayloadDataV1
+data class EstablishmentModerationDataV1(val status: String) : SyncPayloadDataV1
 
 enum class SyncPayloadValidationErrorV1 {
     UNSUPPORTED_VERSION,
@@ -54,16 +50,16 @@ sealed interface SyncPayloadValidationResultV1 {
 
 /**
  * Validates only typed candidate objects. It does not establish permission to transmit them.
+ * The moderation values mirror the existing Room model's documented status vocabulary.
  */
 object SyncPayloadValidatorV1 {
     private val entityIdPattern = Regex("^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
     private val timestampPattern =
         Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$")
+    private val establishmentStatuses = setOf("PENDING", "VERIFIED", "SUSPENDED")
 
     fun validate(envelope: SyncPayloadEnvelopeV1): SyncPayloadValidationResultV1 {
-        if (envelope.schemaVersion != 1) {
-            return invalid(SyncPayloadValidationErrorV1.UNSUPPORTED_VERSION)
-        }
+        if (envelope.schemaVersion != 1) return invalid(SyncPayloadValidationErrorV1.UNSUPPORTED_VERSION)
 
         val parsedId = try {
             UUID.fromString(envelope.operationId)
@@ -81,29 +77,33 @@ object SyncPayloadValidatorV1 {
             return invalid(SyncPayloadValidationErrorV1.INVALID_OCCURRED_AT)
         }
 
-        val valid = when (envelope.operation) {
-            "category.upsert" ->
-                envelope.entityType == "category" &&
-                    envelope.data is CategoryUpsertDataV1 &&
-                    isValidCategoryUpsert(envelope.data)
+        return when (envelope.operation) {
+            "category.upsert" -> {
+                if (envelope.entityType != "category" || envelope.data !is CategoryUpsertDataV1) {
+                    invalid(SyncPayloadValidationErrorV1.OPERATION_ENTITY_MISMATCH)
+                } else if (!isValidCategoryUpsert(envelope.data)) {
+                    invalid(SyncPayloadValidationErrorV1.INVALID_DATA)
+                } else {
+                    SyncPayloadValidationResultV1.Valid
+                }
+            }
+            "category.toggle" -> if (
+                envelope.entityType == "category" && envelope.data is CategoryToggleDataV1
+            ) SyncPayloadValidationResultV1.Valid
+            else invalid(SyncPayloadValidationErrorV1.OPERATION_ENTITY_MISMATCH)
 
-            "category.toggle" ->
-                envelope.entityType == "category" &&
-                    envelope.data is CategoryToggleDataV1
-
-            "establishment.moderation" ->
-                envelope.entityType == "establishment" &&
-                    envelope.data is EstablishmentModerationDataV1 &&
-                    envelope.data.status.isNotBlank() &&
-                    envelope.data.status.length <= 32
-
-            else -> return invalid(SyncPayloadValidationErrorV1.UNSUPPORTED_OPERATION)
-        }
-
-        return if (valid) {
-            SyncPayloadValidationResultV1.Valid
-        } else {
-            invalid(SyncPayloadValidationErrorV1.OPERATION_ENTITY_MISMATCH)
+            "establishment.moderation" -> {
+                if (envelope.entityType != "establishment" ||
+                    envelope.data !is EstablishmentModerationDataV1
+                ) {
+                    invalid(SyncPayloadValidationErrorV1.OPERATION_ENTITY_MISMATCH)
+                } else if (envelope.data.status !in establishmentStatuses) {
+                    invalid(SyncPayloadValidationErrorV1.INVALID_DATA)
+                } else {
+                    SyncPayloadValidationResultV1.Valid
+                }
+            }
+            else -> invalid(SyncPayloadValidationErrorV1.UNSUPPORTED_OPERATION)
         }
     }
 
