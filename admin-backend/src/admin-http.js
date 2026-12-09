@@ -111,17 +111,6 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
         status: "PENDING",
         createdAt: now,
       });
-      tx.create(auditRef, {
-        schemaVersion: 1,
-        requestId: request.requestId,
-        action: request.action,
-        actorUid: actor.uid,
-        targetType: "USER",
-        targetId: targetUid,
-        reason: request.reason,
-        status: "PENDING",
-        createdAt: now,
-      });
       // Revoke Firestore access first. If Auth update later fails, the account
       // remains locked in Firestore and the PENDING operation can be retried.
       tx.update(targetRef, { active: false, suspendedAt: now });
@@ -150,7 +139,19 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
         }
         if (opSnap.data().status !== "SUCCEEDED") {
           tx.update(operationRef, { status: "SUCCEEDED", completedAt: now });
-          tx.update(auditRef, { status: "SUCCEEDED", completedAt: now });
+          // Audit records are immutable: create the final record once; never update it.
+          tx.create(auditRef, {
+            schemaVersion: 1,
+            requestId: request.requestId,
+            action: request.action,
+            actorUid: actor.uid,
+            targetType: "USER",
+            targetId: targetUid,
+            reason: request.reason,
+            status: "SUCCEEDED",
+            createdAt: now,
+            completedAt: now,
+          });
         }
       });
       return { requestId: request.requestId, status: "SUCCEEDED" };
