@@ -6,8 +6,9 @@ This is an executable Node.js HTTP adapter using Firebase Admin SDK. It is inten
 
 - `GET /health`
 - `POST /v1/admin/users/:uid/suspend`
+- `POST /v1/admin/users/:uid/reactivate`
 
-The suspend route verifies a Firebase ID token (including revocation check), resolves the actor UID only from the verified token, checks `roles/{uid}` for an active ADMIN, rechecks the actor role inside the Firestore transaction, reserves an idempotent operation, marks the target role inactive first, and then disables the Firebase Auth account. After success it creates one immutable central audit record (the PENDING state remains in the operation record). The last active ADMIN cannot be suspended. If Auth fails after Firestore lockout, the account stays locked and the operation remains PENDING (fail closed).
+The routes verify a Firebase ID token (including revocation check), resolve the actor UID only from the verified token, check `roles/{uid}` for an active ADMIN, and recheck the actor role inside Firestore transactions. Suspension marks the target role inactive before disabling Firebase Auth. Reactivation enables Firebase Auth first while the Firestore role remains inactive, then activates the role in a final transaction. Reactivation reserves a per-user pending-operation marker to prevent concurrent requests from racing. Both flows use idempotent operation records and immutable audit entries. The last active ADMIN cannot be suspended. Failures leave Firestore access closed and the operation PENDING for same-request retry.
 
 ## Local emulator setup
 
@@ -20,4 +21,4 @@ Use only synthetic emulator users and roles. Do not provide production service-a
 
 ## Current limitations
 
-Only user suspension is implemented. A durable retry primitive is available in `src/pending-suspension-worker.js`: it queries bounded batches of PENDING USER_SUSPEND operations, repeats the idempotent Firebase Auth disable, and atomically finalizes the operation plus one immutable audit record. It is not scheduled or exposed as an HTTP route yet. Reactivation, role grants/revocations, establishment moderation, category publishing, audit pagination, rate limiting, App Check enforcement, and production deployment remain unimplemented. This is not production-ready.
+User suspension and reactivation are implemented. A durable retry primitive is available in `src/pending-suspension-worker.js`: it queries bounded batches of PENDING USER_SUSPEND operations, repeats the idempotent Firebase Auth disable, and atomically finalizes the operation plus one immutable audit record. It is not scheduled or exposed as an HTTP route yet. Reactivation, role grants/revocations, establishment moderation, category publishing, audit pagination, rate limiting, App Check enforcement, and production deployment remain unimplemented. This is not production-ready.
