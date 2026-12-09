@@ -95,9 +95,10 @@ Travail ajouté sur cette branche après l'audit initial :
 
 - `BeautizyDao.insertAppointmentIfAbsent` : nouvelle opération Room transactionnelle. Le ticket est recherché puis inséré dans la même transaction ; les callbacks répétés/concurrents ne créent plus de deuxième ligne locale.
 - `BeautizyViewModel.recordConfirmedB2Booking` : les points de fidélité, la notification locale et l'opération de synchronisation ne sont produits que lorsque la projection Room est réellement créée. La tentative de projection Firestore reste réexécutable lors d'un rappel du même ticket.
-- `FirestoreAppointmentsRepository.createAppointment` : l'identifiant du document de projection est désormais le ticket de réservation, au lieu d'un ID aléatoire. Une transaction lit le document avant création ; une répétition du même ticket appartenant au même utilisateur devient un succès sans nouvelle écriture. Un ticket déjà associé à un autre utilisateur est refusé.
+- `FirestoreAppointmentsRepository.createAppointment` : l'identifiant du document de projection est désormais le ticket de réservation, au lieu d'un ID aléatoire. Une transaction lit le document avant création ; une répétition du même ticket et des mêmes champs d'identité devient un succès sans nouvelle écriture. Un ticket réutilisé pour une autre réservation ou un autre utilisateur est refusé.
+- `BeautizyViewModel.cancelAppointment` : après validation de l'annulation par la transaction B2 (booking + agenda), le statut local Room est changé puis le document de compatibilité Firestore est mis à jour en CANCELLED. En cas d'échec de cette dernière projection, l'application signale que l'historique cloud reste à synchroniser.
 - `Lot2dLifecycleTest` : test Room de répétition simple, de 16 callbacks concurrents et de préservation de doublons historiques.
-- `firestore.test.js` : test émulateur du modèle de projection à ID stable, de la répétition idempotente et de l'isolation entre utilisateurs.
+- `firestore.test.js` : test émulateur du modèle de projection à ID stable, de la répétition idempotente, de l'annulation miroir et de l'isolation entre utilisateurs.
 - `.github/workflows/android-ci.yml` : les branches `audit/**` déclenchent désormais le même workflow que `claude/**`, pour permettre la validation isolée de ce chantier.
 
 ### Limite restante
