@@ -1,85 +1,101 @@
-# BEAUTIZY DZ — Architecture Technique de Synchronisation Auto-Hébergeable (0 DA)
+# BEAUTIZY — État réel et trajectoire de synchronisation
 
-Ce document décrit l'architecture technique complète, gratuite et auto-hébergeable (0 DA, sans carte bancaire ni service cloud commercial obligatoire) permettant de connecter l'application Android **BEAUTIZY DZ** à un serveur centralisé optionnel, tout en maintenant un fonctionnement **100 % autonome hors ligne** par défaut.
+> **État au 9 décembre 2026 : fonctionnement local uniquement.** Ce document distingue ce qui existe dans le dépôt de ce qui reste une architecture future. Aucun serveur de synchronisation n'est actuellement connecté ou déployé.
 
----
+## 1. Source de vérité et stockage local
 
-## 1. Principes Fondamentaux
+- Room reste la source de vérité de l'application Android.
+- La base existante conserve son nom de fichier `beautizy_dz_room.db` pour préserver la compatibilité avec les installations déjà utilisées.
+- Le schéma Room courant est en **version 4** et déclare **18 entités**.
+- La migration 2 → 3 ajoute la table `sync_outbox`. La migration 3 → 4 ajoute des index de performance. Ces migrations ne suppriment ni ne réécrivent les enregistrements existants.
+- DataStore conserve les préférences de l'application.
 
-1. **Autonomie Hors Ligne Absolue (Offline-First)** :
-   - L'application Android utilise **Room (version 3, 18 tables)** et **DataStore** comme source de vérité locale.
-   - Aucune fonctionnalité Client, Professionnel, Commerçant ou Administration ne dépend d'une connexion réseau.
-2. **File Persistante Locale (`sync_outbox`)** :
-   - Chaque création ou modification métier enregistre une entrée dans la table Room `sync_outbox` (`SyncOutboxEntity`).
-   - Chaque entrée possède :
-     - `entityUuid` : identifiant universel unique (`UUID v4`) stable entre appareils.
-     - `entityTable` : nom de la table Room concernée (`appointments`, `orders`, `merchant_products`, `establishment_moderation`, etc.).
-     - `localRecordKey` : clé primaire ou clé métier locale (`ticketCode`, `orderCode`, `sku`, `establishmentId`).
-     - `operationType` : `UPSERT` ou `DELETE`.
-     - `payloadJson` : état JSON complet de l'enregistrement avec métadonnées de version.
-     - `syncStatus` : `LOCAL_ONLY`, `PENDING_SYNC`, `SYNCED`, `CONFLICT_LOCAL_WINS`.
-     - `updatedAtMillis` : horodatage monotone local de la modification.
-3. **Passerelle Découplée (`RemoteSyncGateway`)** :
-   - Le moteur `SyncArchitectureManager` communique exclusivement via l'interface Kotlin `RemoteSyncGateway`.
-   - Par défaut, `LocalOnlySyncGateway` est actif (`isRemoteConfigured() == false`), garantissant zéro appel réseau sortant non sollicité.
+Ne pas renommer la base, supprimer des tables, réinitialiser Room ou remplacer les migrations existantes dans le cadre d'un travail de synchronisation.
 
----
+## 2. Contrat réel de la file locale
 
-## 2. Pile Serveur Gratuite et Auto-Hébergeable (0 DA)
+La table `sync_outbox` est représentée par `SyncOutboxEntity` dans `BeautizyDatabase.kt` :
 
-L'ensemble de la pile serveur repose sur des composants **100 % Open Source** déployables sur n'importe quel serveur local (PC de bureau, mini-serveur en Algérie, Raspberry Pi ou VPS auto-hébergé) via Docker Compose :
+| Champ | Type / rôle |
+|---|---|
+| `uuid` | Identifiant de l'opération |
+| `entityType` | Type d'entité concernée |
+| `entityStableId` | Identifiant métier local |
+| `operation` | Nature de la mutation |
+| `payloadJson` | Texte associé à l'opération |
+| `syncStatus` | État de suivi |
+| `actorRole` | Rôle déclaré par le code appelant |
+| `createdAt`, `updatedAt` | Horodatages locaux en millisecondes |
+| `conflictNote` | Note de suivi |
 
-| Composant | Technologie Open Source | Licence | Coût | Rôle |
-| :--- | :--- | :--- | :--- | :--- |
-| **API Backend** | **Kotlin Ktor Server** (ou **Python FastAPI**) | Apache 2.0 / MIT | 0 DA | Exposition des endpoints REST `/api/v1/sync/*` et `/api/v1/auth/*` |
-| **Base de Données** | **PostgreSQL 16** | PostgreSQL License | 0 DA | Stockage relationnel ACID des 18 tables miroirs avec Row-Level Security (RLS) |
-| **Authentification** | **JWT Ed25519 / HMAC-SHA256** + Argon2id | Open Source | 0 DA | Sessions signées par rôle (`CUSTOMER`, `PROFESSIONAL`, `MERCHANT`, `ADMIN`) |
-| **Reverse Proxy / TLS** | **Caddy Server** (ou **Nginx** + Let's Encrypt) | Apache 2.0 | 0 DA | Chiffrement TLS 1.3 automatique |
+Les états définis dans le code sont exactement :
 
----
+- `LOCAL_ONLY` : mutation conservée localement, sans serveur configuré.
+- `PENDING_SYNC` : mutation destinée à une synchronisation future, si un appelant configure explicitement ce mode.
+- `SYNCED` : état disponible dans le modèle, mais aucune livraison distante Android n'est actuellement implémentée.
+- `CONFLICT` : état disponible dans le modèle, sans moteur de résolution distant opérationnel.
 
-## 3. Protocole de Synchronisation Bidirectionnelle
+Le gestionnaire `SyncArchitectureManager.enqueueLocalOperation` utilise `LOCAL_ONLY` par défaut. Le helper `initialSyncStatus(isRemoteConfigured)` ne choisit `PENDING_SYNC` que si la configuration distante est explicitement vraie. Les appels administratifs actuellement audités utilisent l'overload local et n'activent pas ce mode distant.
 
-### 3.1. Envoi des Modifications Locales (`PUSH` — `SyncOutboxEntity`)
+**Attention au contenu :** malgré son nom, le champ `payloadJson` reçoit aussi des résumés textuels dans certains appels administratifs (par exemple `"Nom -> statut (motif)"`). Ces contenus ne doivent pas être interprétés comme des documents JSON structurés ni rejoués automatiquement sur un serveur.
 
-1. L'application lit les entrées `sync_outbox` ayant `syncStatus IN ('LOCAL_ONLY', 'PENDING_SYNC')` par ordre croissant de `updatedAtMillis`.
-2. Elle envoie un lot JSON signé au point de terminaison `POST /api/v1/sync/push` :
+## 3. Passerelle et capacités réellement présentes
 
-```json
-{
-  "deviceId": "dz-oran-device-01",
-  "actorRole": "MERCHANT",
-  "ownedScopeId": "shop_oran_1",
-  "mutations": [
-    {
-      "entityUuid": "sync_merchant_products_SKU-ORAN-01",
-      "entityTable": "merchant_products",
-      "localRecordKey": "SKU-ORAN-01",
-      "operationType": "UPSERT",
-      "updatedAtMillis": 1735689600000,
-      "payloadJson": "{\"sku\":\"SKU-ORAN-01\",\"stockQuantity\":18,\"salePriceDzd\":3200}"
-    }
-  ]
-}
-```
+Le code définit l'interface `RemoteSyncGateway` et l'objet `OfflineLocalSyncGateway`.
 
-3. Le serveur vérifie le jeton JWT et l'appartenance (`ownedScopeId`), applique la transaction PostgreSQL et retourne pour chaque `entityUuid` :
-   - `ACK_SYNCED` avec le timestamp serveur, ou
-   - `CONFLICT_DETECTED` avec la version serveur (`remoteUpdatedAtMillis`, `remotePayloadJson`).
+La passerelle hors ligne :
+- indique explicitement `isRemoteServerConnected = false` ;
+- ne réalise aucun appel réseau ;
+- retourne zéro opération envoyée ;
+- indique que les opérations restent conservées localement.
 
-### 3.2. Stratégie de Résolution des Conflits Sans Perte (`SyncArchitectureManager.resolveConflictPreservingLocal`)
+Le DAO expose :
+- `getAllSyncOutboxItems()` ;
+- `upsertSyncOutboxItem(...)` ;
+- `updateSyncOutboxStatus(...)` ;
+- `purgeSyncedOutboxItems()`.
 
-Lorsqu'un conflit est détecté entre la modification locale hors ligne et une version distante :
-- **Conservation Prioritaire du Travail Local** : la modification locale de l'utilisateur n'est **jamais écrasée silencieusement**.
-- Si `localItem.updatedAtMillis >= remoteUpdatedAtMillis`, la version locale gagne (`CONFLICT_LOCAL_WINS`) et est republiée.
-- Si la version distante est plus récente, l'enregistrement local est conservé avec l'état `CONFLICT_LOCAL_WINS` et une copie de sauvegarde du payload distant est journalisée afin que le gérant ou l'administrateur puisse valider la fusion.
+Le code contient également `resolveConflictPreserveLocal(...)`, une fonction de décision qui préserve une modification locale en conflit. Elle ne constitue pas, à elle seule, un moteur de synchronisation ou de fusion : aucun cycle de téléchargement distant, d'envoi, de reprise, ni de résolution de conflit n'est actuellement raccordé.
 
----
+### Fonctions non implémentées
 
-## 4. Renforcement de la Sécurité Côté Serveur (Complément de `RoleSecurityManager`)
+L'audit du dépôt n'a pas identifié de `SyncWorker`, de tâche WorkManager, de client REST de synchronisation ou de dispatcher qui livre les éléments de la file à un serveur. La propriété `selfHostedArchitectureSpec` dans le code est une liste de routes envisagées, pas une API active.
 
-Une fois le serveur centralisé activé :
-1. **Isolation Client (`CUSTOMER`)** : PostgreSQL filtre toutes les requêtes `appointments` et `orders` sur `customer_phone = current_setting('app.current_user_phone')`.
-2. **Isolation Professionnel (`PROFESSIONAL`)** : toute écriture sur `custom_services`, `pro_clients`, `pro_inventory` est rejetée si `salon_id != current_setting('app.owned_establishment_id')`.
-3. **Isolation Commerçant (`MERCHANT`)** : toute modification de stock (`merchant_products`) ou lecture de bilan (`merchant_transactions`) est restreinte au `shop_id` du commerçant authentifié.
-4. **Journal d'Audit Administratif Immuable (`ADMIN`)** : la table `admin_audit_logs` côté PostgreSQL interdit tout `UPDATE` ou `DELETE` (`REVOKE UPDATE, DELETE ON admin_audit_logs FROM PUBLIC`) et exige une contrainte `CHECK (char_length(trim(notes)) >= 4)`.
+En conséquence, à ce stade :
+- aucune route `/api/v1/sync/*` n'est disponible ;
+- aucun serveur Ktor, FastAPI ou PostgreSQL n'est installé ou configuré par ce code ;
+- aucun protocole JWT de synchronisation, RLS PostgreSQL, PUSH/DELTA ou webhook de paiement n'est implémenté ;
+- aucune opération ne doit être annoncée comme synchronisée.
+
+## 4. Ne pas confondre avec le backend d'administration LOT10
+
+Le dossier `admin-backend` contient un adaptateur HTTP Node.js séparé, utilisant Firebase Admin SDK. Il expose des routes d'administration documentées dans `admin-backend/README.md`, notamment la suspension/réactivation de comptes, la gestion des rôles, la modération d'établissements, les catégories et la lecture d'audit.
+
+Ce backend :
+- est destiné aux émulateurs locaux dans l'état actuel du projet ;
+- n'est pas un serveur générique de synchronisation de l'outbox ;
+- n'est pas encore raccordé aux actions Admin du ViewModel Android ;
+- n'est ni hébergé ni configuré pour la production.
+
+Le client Android `AdminApiClient` est une fondation de transport, volontairement non injectée dans les ViewModels tant qu'une URL HTTPS réelle, un projet Firebase de test, une politique App Check et les tests d'intégration ne sont pas approuvés.
+
+## 5. Étapes nécessaires avant toute synchronisation réelle
+
+1. Définir un contrat versionné de synchronisation distinct des routes Admin LOT10.
+2. Remplacer les résumés textuels par des payloads structurés, validés et versionnés ; définir précisément les données autorisées à quitter l'appareil.
+3. Définir l'authentification, l'autorisation par propriétaire/établissement, la protection anti-rejeu et l'idempotence côté serveur.
+4. Implémenter et tester un client réseau Android et un worker de livraison avec reprise, backoff, annulation et gestion des conflits.
+5. Tester les migrations et la reprise sur une copie de données Room existantes ; ne jamais purger une opération non confirmée.
+6. Valider le backend dans un environnement de test isolé avant toute configuration de production.
+
+Aucune de ces étapes ne doit modifier `main`, supprimer les données Room existantes, activer des appels réseau implicites ou introduire un service payant sans validation explicite.
+
+## 6. Références de code vérifiées
+
+- `app/src/main/java/com/example/data/SyncArchitectureManager.kt`
+- `app/src/main/java/com/example/data/BeautizyDatabase.kt`
+- `app/src/main/java/com/example/ui/viewmodel/BeautizyViewModel.kt`
+- `app/src/main/java/com/example/data/admin/AdminApiClient.kt`
+- `admin-backend/README.md`
+
+**Conclusion :** BEAUTIZY possède une base locale et une file persistante de suivi des mutations. Il ne possède pas encore de synchronisation distante opérationnelle. La priorité est de préserver cette vérité dans le code et l'interface, puis de concevoir le contrat et le worker avant de connecter un serveur.
