@@ -28,7 +28,7 @@ function assertLocalEmulatorHost(variableName, value) {
     portText = value.slice(separator + 1);
   }
 
-  if (!/^\\d+$/.test(portText)) {
+  if (!/^\d+$/.test(portText)) {
     throw new Error("EMULATOR_ONLY: invalid port in " + variableName);
   }
   const port = Number(portText);
