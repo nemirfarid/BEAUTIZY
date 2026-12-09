@@ -195,3 +195,80 @@ test("establishment moderation rejects a reused request ID with a different payl
   assert.equal(second.status, 409);
   assert.equal(deps.docs.get("establishment_moderation/est-123").status, "VERIFIED");
 });
+
+async function categoryRequest(t, deps, data, expectedVersion, requestId = "c7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1") {
+  const server = createAdminHttpServer(deps);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return fetch("http://127.0.0.1:" + server.address().port + "/v1/admin/categories/cat_test", {
+    method: "PUT",
+    headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
+    body: JSON.stringify({
+      requestId, reason: "Décision de catalogue national",
+      expectedVersion, data,
+    }),
+  });
+}
+
+const validCategory = (overrides = {}) => ({
+  nameFr: "Coiffure signature",
+  nameAr: "تصفيف الشعر",
+  nameEn: "Signature Hair",
+  isActive: true,
+  sortOrder: 4,
+  ...overrides,
+});
+
+test("category upsert creates a versioned Firestore record and immutable audit", async (t) => {
+  const deps = moderationFixture();
+  const response = await categoryRequest(t, deps, validCategory(), 0);
+  assert.equal(response.status, 200, await response.text());
+  assert.deepEqual(deps.docs.get("admin_categories/cat_test"), {
+    ...validCategory(), version: 1, updatedAt: "SERVER_TIME",
+    updatedByUid: "admin-1", createdAt: "SERVER_TIME",
+  });
+  const audit = deps.docs.get("admin_audit_logs/c7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1");
+  assert.equal(audit.before, null);
+  assert.deepEqual(audit.after, { ...validCategory(), version: 1 });
+});
+
+test("category upsert updates an existing category only at the expected version", async (t) => {
+  const deps = moderationFixture();
+  deps.docs.set("admin_categories/cat_test", {
+    ...validCategory(), version: 1, createdAt: "CREATED", updatedAt: "OLD",
+  });
+  const response = await categoryRequest(t, deps, validCategory({ isActive: false, sortOrder: 5 }), 1,
+    "d7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1");
+  assert.equal(response.status, 200, await response.text());
+  const saved = deps.docs.get("admin_categories/cat_test");
+  assert.equal(saved.version, 2);
+  assert.equal(saved.isActive, false);
+  assert.equal(saved.createdAt, "CREATED");
+  assert.deepEqual(deps.docs.get("admin_audit_logs/d7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1").before, {
+    nameFr: "Coiffure signature", nameAr: "تصفيف الشعر", nameEn: "Signature Hair",
+    isActive: true, sortOrder: 4, version: 1,
+  });
+});
+
+test("category upsert rejects stale versions and malformed existing documents", async (t) => {
+  const deps = moderationFixture();
+  deps.docs.set("admin_categories/cat_test", { ...validCategory(), version: 3 });
+  const stale = await categoryRequest(t, deps, validCategory(), 2,
+    "e7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1");
+  assert.equal(stale.status, 409);
+  deps.docs.set("admin_categories/cat_test", { nameFr: "Broken", version: "1" });
+  const malformed = await categoryRequest(t, deps, validCategory(), 1,
+    "f7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1");
+  assert.equal(malformed.status, 409);
+  assert.deepEqual(deps.docs.get("admin_categories/cat_test"), { nameFr: "Broken", version: "1" });
+});
+
+test("category upsert rejects invalid names, payload fields and missing expectedVersion", async (t) => {
+  const deps = moderationFixture();
+  const invalid = await categoryRequest(t, deps, validCategory({ nameFr: " " , hidden: true }), 0);
+  assert.equal(invalid.status, 400);
+  const missingVersion = await categoryRequest(t, deps, validCategory(), undefined,
+    "a8e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1");
+  assert.equal(missingVersion.status, 400);
+  assert.equal(deps.docs.has("admin_categories/cat_test"), false);
+});
