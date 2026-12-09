@@ -820,8 +820,8 @@ fun BeautizyAppRoot(
                         onUpdateEstablishmentStatus = { id, name, wCode, status, note ->
                             viewModel.updateEstablishmentModeration(id, name, wCode, status, note)
                         },
-                        onToggleUserStatus = { viewModel.adminToggleUserStatus(it) },
-                        onToggleUserVerified = { viewModel.adminToggleUserVerified(it) },
+                        onToggleUserStatus = { user, reason -> viewModel.adminToggleUserStatus(user, reason) },
+                        onToggleUserVerified = { user, reason -> viewModel.adminToggleUserVerified(user, reason) },
                         onAddCategory = { fr, ar, en -> viewModel.adminAddCategory(fr, ar, en) },
                         onToggleCategory = { viewModel.adminToggleCategory(it) }
                     )
