@@ -1321,7 +1321,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     append("Rituel: ${r.nameFr}")
                 }
             }.take(300)
-            dao.insertAppointment(
+            val insertedLocally = dao.insertAppointmentIfAbsent(
                 AppointmentEntity(
                     ticketCode = booking.ticketCode,
                     establishmentId = booking.establishmentId,
@@ -1340,27 +1340,29 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     notes = notes
                 )
             )
-            prefsRepo.addLoyaltyPoints((price / 100).coerceAtLeast(10))
-            dao.insertNotification(
-                NotificationEntity(
-                    titleFr = "Nouveau RDV Confirmé #${booking.ticketCode}",
-                    titleAr = "تم تأكيد موعد جديد #${booking.ticketCode}",
-                    messageFr = "${booking.service.nameFr} avec ${booking.professional.nameFr} le ${booking.date.iso} à ${booking.startTime} ($price DA).",
-                    messageAr = "${booking.service.nameAr} مع ${booking.professional.nameAr} يوم ${booking.date.iso} على الساعة ${booking.startTime} ($price د.ج).",
-                    timeLabelFr = "À l'instant",
-                    timeLabelAr = "الآن",
-                    isRead = false,
-                    type = "BOOKING"
+            if (insertedLocally) {
+                prefsRepo.addLoyaltyPoints((price / 100).coerceAtLeast(10))
+                dao.insertNotification(
+                    NotificationEntity(
+                        titleFr = "Nouveau RDV Confirmé #${booking.ticketCode}",
+                        titleAr = "تم تأكيد موعد جديد #${booking.ticketCode}",
+                        messageFr = "${booking.service.nameFr} avec ${booking.professional.nameFr} le ${booking.date.iso} à ${booking.startTime} ($price DA).",
+                        messageAr = "${booking.service.nameAr} مع ${booking.professional.nameAr} يوم ${booking.date.iso} على الساعة ${booking.startTime} ($price د.ج).",
+                        timeLabelFr = "À l'instant",
+                        timeLabelAr = "الآن",
+                        isRead = false,
+                        type = "BOOKING"
+                    )
                 )
-            )
-            SyncArchitectureManager.enqueueLocalOperation(
-                dao = dao,
-                entityTable = "appointments",
-                recordUuid = booking.ticketCode,
-                operationType = "CREATE_APPOINTMENT",
-                actorRole = "CUSTOMER",
-                payloadSummary = "${booking.ticketCode} (${booking.service.nameFr} - $price DA)"
-            )
+                SyncArchitectureManager.enqueueLocalOperation(
+                    dao = dao,
+                    entityTable = "appointments",
+                    recordUuid = booking.ticketCode,
+                    operationType = "CREATE_APPOINTMENT",
+                    actorRole = "CUSTOMER",
+                    payloadSummary = "${booking.ticketCode} (${booking.service.nameFr} - $price DA)"
+                )
+            }
             if (firebaseAuth?.currentUser != null) {
                 val est = resolveEstablishment(booking.establishmentId)
                 firestoreApptRepo?.createAppointment(
