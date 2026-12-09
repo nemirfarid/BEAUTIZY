@@ -35,11 +35,42 @@ Les états définis dans le code sont exactement :
 - `SYNCED` : état disponible dans le modèle, mais aucune livraison distante Android n'est actuellement implémentée.
 - `CONFLICT` : état disponible dans le modèle, sans moteur de résolution distant opérationnel.
 
-Le gestionnaire `SyncArchitectureManager.enqueueLocalOperation` utilise `LOCAL_ONLY` par défaut. Le helper `initialSyncStatus(isRemoteConfigured)` ne choisit `PENDING_SYNC` que si la configuration distante est explicitement vraie. Les appels administratifs actuellement audités utilisent l'overload local et n'activent pas ce mode distant.
+Le gestionnaire `SyncArchitectureManager.enqueueLocalOperation` utilise `LOCAL_ONLY` par défaut. Le helper `initialSyncStatus(isRemoteConfigured)` ne choisit `PENDING_SYNC` que si la configuration distante est explicitement vraie. Les appels actuellement audités utilisent l'overload local et n'activent pas ce mode distant.
 
-**Attention au contenu :** malgré son nom, le champ `payloadJson` reçoit aussi des résumés textuels dans certains appels administratifs (par exemple `"Nom -> statut (motif)"`). Ces contenus ne doivent pas être interprétés comme des documents JSON structurés ni rejoués automatiquement sur un serveur.
+**Attention au contenu :** malgré son nom, le champ `payloadJson` reçoit aussi des résumés textuels (par exemple `"Nom -> statut (motif)"`). Ces contenus ne doivent pas être interprétés comme des documents JSON structurés ni rejoués automatiquement sur un serveur.
 
-## 3. Passerelle et capacités réellement présentes
+## 3. Inventaire des mutations réellement mises en file
+
+Audit statique des appels à `enqueueLocalOperation` dans `BeautizyViewModel.kt` :
+
+| Entité | Opération observée | Rôle déclaré |
+|---|---|---|
+| `appointments` | `CREATE_APPOINTMENT` | CUSTOMER |
+| `orders` | `CREATE_MARKETPLACE_ORDER` | CUSTOMER |
+| `custom_pro_services` | `UPSERT_PRO_SERVICE` | PROFESSIONAL |
+| `pro_profile` | `UPDATE_PRO_PROFILE` | PROFESSIONAL |
+| `orders` | `CREATE_POS_SALE` | MERCHANT |
+| `merchant_products` | `UPSERT_MERCHANT_PRODUCT` | MERCHANT |
+| `moderation_establishments` | `MODERATION_<status>` | ADMIN |
+| `admin_users` | `USER_STATUS_<status>` | ADMIN |
+| `admin_users` | `USER_VERIFY_<boolean>` | ADMIN |
+| `admin_categories` | `UPSERT_CATEGORY` | ADMIN |
+| `admin_categories` | `TOGGLE_CATEGORY` | ADMIN |
+
+Les valeurs placées actuellement dans `payloadJson` par ces appels sont des résumés construits en texte libre, pas des payloads JSON métier. Ils peuvent contenir selon l'opération des noms, motifs de décision, libellés de services, références de commande, prix, SKU ou autres informations descriptives. Le rôle enregistré (`actorRole`) est une valeur fournie par le code client et ne constitue jamais une preuve d'autorisation côté serveur.
+
+### Conséquence sécurité et migration
+
+- **Interdiction de livraison automatique** de la valeur actuelle de `payloadJson`.
+- Ne pas parser ces chaînes avec une heuristique, ni les convertir implicitement en JSON.
+- Ne pas envoyer un enregistrement complet `SyncOutboxEntity` au serveur.
+- Le futur contrat doit utiliser une liste blanche par type d'entité et opération, avec schéma versionné, validation stricte, identité authentifiée côté serveur et autorisation par propriétaire/établissement.
+- Les données personnelles, coordonnées, notes libres et informations de paiement doivent être exclues par défaut ; chaque champ éventuellement nécessaire doit faire l'objet d'une justification et d'une validation spécifique.
+- Les anciennes entrées de l'outbox doivent rester intactes. Une migration de format éventuelle doit être additive et ne doit jamais réinterpréter silencieusement l'historique.
+
+Cet inventaire est une photographie des appels présents dans le ViewModel audité ; il ne prouve ni que chaque mutation est exécutée en production, ni qu'un serveur les accepte.
+
+## 4. Passerelle et capacités réellement présentes
 
 Le code définit l'interface `RemoteSyncGateway` et l'objet `OfflineLocalSyncGateway`.
 
@@ -67,7 +98,7 @@ En conséquence, à ce stade :
 - aucun protocole JWT de synchronisation, RLS PostgreSQL, PUSH/DELTA ou webhook de paiement n'est implémenté ;
 - aucune opération ne doit être annoncée comme synchronisée.
 
-## 4. Ne pas confondre avec le backend d'administration LOT10
+## 5. Ne pas confondre avec le backend d'administration LOT10
 
 Le dossier `admin-backend` contient un adaptateur HTTP Node.js séparé, utilisant Firebase Admin SDK. Il expose des routes d'administration documentées dans `admin-backend/README.md`, notamment la suspension/réactivation de comptes, la gestion des rôles, la modération d'établissements, les catégories et la lecture d'audit.
 
@@ -79,7 +110,7 @@ Ce backend :
 
 Le client Android `AdminApiClient` est une fondation de transport, volontairement non injectée dans les ViewModels tant qu'une URL HTTPS réelle, un projet Firebase de test, une politique App Check et les tests d'intégration ne sont pas approuvés.
 
-## 5. Étapes nécessaires avant toute synchronisation réelle
+## 6. Étapes nécessaires avant toute synchronisation réelle
 
 1. Définir un contrat versionné de synchronisation distinct des routes Admin LOT10.
 2. Remplacer les résumés textuels par des payloads structurés, validés et versionnés ; définir précisément les données autorisées à quitter l'appareil.
@@ -90,7 +121,7 @@ Le client Android `AdminApiClient` est une fondation de transport, volontairemen
 
 Aucune de ces étapes ne doit modifier `main`, supprimer les données Room existantes, activer des appels réseau implicites ou introduire un service payant sans validation explicite.
 
-## 6. Références de code vérifiées
+## 7. Références de code vérifiées
 
 - `app/src/main/java/com/example/data/SyncArchitectureManager.kt`
 - `app/src/main/java/com/example/data/BeautizyDatabase.kt`
