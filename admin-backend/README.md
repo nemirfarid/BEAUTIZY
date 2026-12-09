@@ -20,4 +20,4 @@ Use only synthetic emulator users and roles. Do not provide production service-a
 
 ## Current limitations
 
-Only user suspension is implemented. Reactivation, role grants/revocations, establishment moderation, category publishing, audit pagination, durable background retries, rate limiting, App Check enforcement, and production deployment are not implemented. The PENDING operation can be retried by repeating the same requestId and identical body, but no scheduled worker exists yet. This is not production-ready.
+Only user suspension is implemented. A durable retry primitive is available in `src/pending-suspension-worker.js`: it queries bounded batches of PENDING USER_SUSPEND operations, repeats the idempotent Firebase Auth disable, and atomically finalizes the operation plus one immutable audit record. It is not scheduled or exposed as an HTTP route yet. Reactivation, role grants/revocations, establishment moderation, category publishing, audit pagination, rate limiting, App Check enforcement, and production deployment remain unimplemented. This is not production-ready.
