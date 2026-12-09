@@ -81,7 +81,10 @@ function moderationFixture({ adminActive = true, establishmentExists = true } = 
   const refs = new Map();
   const refFor = (collection, id) => {
     const key = collection + "/" + id;
-    if (!refs.has(key)) refs.set(key, { key });
+    if (!refs.has(key)) refs.set(key, {
+      key,
+      get: async () => ({ exists: docs.has(key), data: () => docs.get(key) }),
+    });
     return refs.get(key);
   };
   const firestore = {
