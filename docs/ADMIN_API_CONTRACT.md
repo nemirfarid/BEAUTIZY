@@ -246,3 +246,12 @@ Un premier transport Kotlin typé a été ajouté dans `app/src/main/java/com/ex
 6. Compiler et tester sur CI avant tout raccordement UI.
 
 LOT10-R ajoute uniquement une fondation de transport ; il ne constitue ni une intégration fonctionnelle, ni une validation de production.
+
+
+### LOT10-S — alignement du contrat de transport Android (en cours)
+
+- Le backend HTTP renvoie les erreurs sous la forme `{ error, message }`, et non `{ code, message }`. Le client Android lit désormais `error` en priorité, avec compatibilité de repli sur `code`.
+- Les réponses de modération/catégorie peuvent renvoyer `version`; le modèle Android expose maintenant cette valeur facultative.
+- Les segments de chemin encodent les espaces en `%20` (et non en `+`, réservé aux formulaires/query strings).
+- Le CI du commit LOT10-R a confirmé `assembleDebug`, compilation Release, et tests unitaires Android réussis. Les tests Node du backend ont échoué : 6 tests de modération d'établissement et 1 test de pagination d'audit présentent des erreurs; correction nécessaire avant validation globale. Les règles Firestore locales ont réussi. Le lint était encore en cours au dernier relevé.
+- Ces corrections de contrat ne branchent toujours pas le client aux ViewModels et n'activent aucun endpoint de production.
