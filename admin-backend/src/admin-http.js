@@ -656,7 +656,7 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
       if (req.method === "GET" && req.url === "/health") {
         return json(res, 200, { status: "ok", mode: "admin-backend" });
       }
-      const auditListRoute = req.method === "GET" && /^\\/v1\\/admin\\/audit(?:\\?|$)/.test(req.url || "");
+      const auditListRoute = req.method === "GET" && /^\/v1\/admin\/audit(?:\?|$)/.test(req.url || "");
       if (auditListRoute) {
         await requireAdmin(req);
         return json(res, 200, await listAuditLogs(req));
