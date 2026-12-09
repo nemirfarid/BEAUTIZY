@@ -11,14 +11,23 @@ if (!projectId.startsWith("demo-") ||
 
 const { initializeApp, getApps } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
+const { getAppCheck } = require("firebase-admin/app-check");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { createAdminHttpServer } = require("./admin-http");
 
 if (!getApps().length) initializeApp({ projectId });
+const requireAppCheck = process.env.REQUIRE_APP_CHECK === "true";
 const server = createAdminHttpServer({
   adminAuth: getAuth(),
   firestore: getFirestore(),
   fieldValue: FieldValue,
+  appCheck: requireAppCheck ? getAppCheck() : undefined,
+  requireAppCheck,
+  rateLimit: {
+    windowMs: Number(process.env.ADMIN_RATE_WINDOW_MS || 60_000),
+    ipLimit: Number(process.env.ADMIN_RATE_IP_LIMIT || 120),
+    uidLimit: Number(process.env.ADMIN_RATE_UID_LIMIT || 60),
+  },
 });
 const port = Number(process.env.PORT || 8787);
 server.listen(port, "127.0.0.1", () => {
