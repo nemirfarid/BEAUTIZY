@@ -108,3 +108,36 @@ Room et Firestore ne partagent pas une transaction distribuée. Cette correction
 ### Validation
 
 Les modifications ont été poussées sur la branche isolée. La validation CI doit confirmer la compilation Kotlin, les tests Robolectric et les tests des règles Firestore sur émulateur. Aucun résultat de CI n'est déclaré vert tant qu'une exécution de ce commit n'a pas été récupérée.
+
+
+## LOT10-C — Audit des permissions Professional / Establishment
+
+### Matrice observée dans les règles actuelles
+
+| Acteur / capacité | Établissement | Catalogue professionnels/services | Réservations / agenda |
+|---|---|---|---|
+| CUSTOMER (rôle absent ou explicite) | Lecture publique ; aucune écriture | Lecture publique | Créer sa réservation ; lire ses réservations ; annuler selon les règles B2 |
+| PROFESSIONAL avec établissement dans `establishmentIds` | Modifier uniquement les établissements associés ; champs de réputation protégés | Aucune écriture directe ; catalogue réservé à ADMIN | Lire et gérer les réservations de son établissement ; agenda modifié uniquement dans l'opération atomique BOOK/RELEASE |
+| PROFESSIONAL sans `establishmentIds` | Aucune écriture tenant | Aucune écriture | Aucun droit de gestion tenant |
+| ESTABLISHMENT | Rôle non reconnu par les helpers d'autorisation actuels ; aucune écriture tenant | Aucune écriture | Aucun droit de gestion tenant |
+| ADMIN actif | Écriture globale contrôlée par validation des champs | Créer / modifier ; suppression interdite | Gestion administrative selon les règles B2 |
+
+### Conclusions et risques
+
+- `ownsEstablishment()` exige actuellement le rôle `PROFESSIONAL` actif et l'identifiant d'établissement dans `roles/{uid}.establishmentIds`. Le compte professionnel sert donc aussi de détenteur opérationnel des droits de l'établissement.
+- Il n'existe pas de modèle autonome `ESTABLISHMENT` avec propriétaire, membres, délégation ou gestion des employés. Lui donner des droits aujourd'hui serait une extension de sécurité non spécifiée.
+- Les documents `professionals/{proId}` et `services/{serviceId}` sont lisibles publiquement et modifiables uniquement par ADMIN. Les suppressions sont refusées pour tous.
+- Les agendas sont lisibles uniquement par utilisateur authentifié. Les écritures sont encadrées par l'opération de réservation ou d'annulation, avec vérification des cellules et du document de réservation dans le même batch.
+- Les mises à jour d'établissement valident la forme complète du document. Le professionnel associé ne peut pas modifier `rating` ni `reviewCount`.
+- Le schéma ne lie pas encore explicitement un UID à un `proId` individuel ; il autorise la gestion au niveau établissement via `establishmentIds`. Toute future gestion par professionnel individuel devra ajouter et tester ce lien.
+
+### Tests de régression ajoutés
+
+- Un rôle `ESTABLISHMENT` avec `establishmentIds` ne reçoit pas implicitement les droits d'écriture.
+- Un rôle `PROFESSIONAL` sans `establishmentIds` ne peut pas modifier un établissement.
+- Le professionnel lié conserve l'accès à son établissement, mais pas à un établissement tiers.
+- Un compte `ESTABLISHMENT` ne peut pas modifier les documents professionnels ou services.
+
+### Décision de sécurité
+
+Aucun assouplissement des règles Firestore dans LOT10-C. Avant d'ajouter un rôle propriétaire d'établissement, définir le modèle de tenant (propriétaire UID, membres, professionnels, délégations, suspension, transfert et révocation), puis écrire les tests positifs et négatifs correspondants. Aucune règle n'a été déployée en production.
