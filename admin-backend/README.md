@@ -1,4 +1,4 @@
-# BEAUTIZY Admin Backend — LOT10-J
+# BEAUTIZY Admin Backend — LOT10-K
 
 This is an executable Node.js HTTP adapter using Firebase Admin SDK. It is intended for local emulator development only until hosting, secrets, cost, and production Firebase project are explicitly approved.
 
@@ -8,6 +8,7 @@ This is an executable Node.js HTTP adapter using Firebase Admin SDK. It is inten
 - `POST /v1/admin/users/:uid/suspend`
 - `POST /v1/admin/users/:uid/reactivate`
 - `PUT /v1/admin/users/:uid/roles`
+- `POST /v1/admin/establishments/:id/moderation`
 
 The routes verify a Firebase ID token (including revocation check), resolve the actor UID only from the verified token, check `roles/{uid}` for an active ADMIN, and recheck the actor role inside Firestore transactions. Suspension marks the target role inactive before disabling Firebase Auth. Reactivation enables Firebase Auth first while the Firestore role remains inactive, then activates the role in a final transaction. Reactivation reserves a per-user pending-operation marker to prevent concurrent requests from racing. Both flows use idempotent operation records and immutable audit entries. The last active ADMIN cannot be suspended. Failures leave Firestore access closed and the operation PENDING for same-request retry.
 
@@ -25,6 +26,10 @@ Use only synthetic emulator users and roles. Do not provide production service-a
 The role route accepts only `PROFESSIONAL`, `MERCHANT`, or `ADMIN` (CUSTOMER is implicit):
 `PUT /v1/admin/users/:uid/roles` with `data: { "operation": "GRANT" | "REVOKE", "role": "PROFESSIONAL" | "MERCHANT" | "ADMIN" }`.
 It rejects self role changes, malformed role documents, stale `expectedVersion` values, and attempts to remove the last active ADMIN. The Firestore role document, idempotent operation record, and immutable before/after audit entry are committed in one transaction. Existing establishment/shop associations are preserved; this endpoint does not create tenant associations or reactivate suspended accounts.
+
+## Establishment moderation
+
+`POST /v1/admin/establishments/:id/moderation` accepts only `PENDING`, `VERIFIED`, or `SUSPENDED` in `data.status`, with a required reason and optional `expectedVersion`. It verifies an existing public `establishments/{id}` document and rechecks the active ADMIN role inside the transaction. The moderation state is stored separately in `establishment_moderation/{id}`; the public profile is not rewritten. An idempotent operation and immutable before/after audit entry are committed in the same Firestore transaction. The route does not validate business registration documents; it records the administrator's decision only.
 
 ## Current limitations
 
