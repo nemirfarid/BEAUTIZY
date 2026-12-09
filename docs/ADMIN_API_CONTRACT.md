@@ -263,3 +263,5 @@ LOT10-R ajoute uniquement une fondation de transport ; il ne constitue ni une in
 - Ajout d'un test unitaire couvrant explicitement `data.status: VERIFIED` pour l'action `ESTABLISHMENT_MODERATE`.
 - Correction des tests d'intégration : les assertions de statut utilisent `response.clone().text()` afin de ne pas consommer le corps avant `response.json()`. Cela corrige les échecs « Body is unusable: Body has already been read » dans la pagination et les autres scénarios.
 - Le code et les tests sont commités sur la branche d'audit uniquement. Une nouvelle exécution CI sur le dernier commit reste nécessaire; aucun résultat vert n'est revendiqué à ce stade.
+
+- Durcissement complémentaire LOT10-T : le normaliseur applique désormais une liste blanche de clés par action (aucune donnée supplémentaire pour suspension/réactivation; `operation/role` pour les rôles; `status` pour modération; champs déclarés pour les catégories). Le champ `status` n'est donc pas accepté globalement.
