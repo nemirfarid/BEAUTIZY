@@ -507,3 +507,16 @@ Le décodage du curseur vérifie désormais l'alphabet base64url et le réencoda
 Les scénarios sont ajoutés aux tests unitaires et Firebase Emulator. **Non validés tant que la CI du commit courant n'est pas terminée avec succès.** Aucun déploiement, aucune fusion dans main.
 
 5. **Protection du dernier ADMIN :** deux administrateurs actifs tentent simultanément de se suspendre l'un l'autre. Le résultat attendu est exactement un succès HTTP 200 et un refus HTTP 403 ; une identité Auth et son rôle Firestore doivent rester actifs.
+
+## Addendum — Validation consolidée du 9 décembre 2026
+
+Le run GitHub Actions **#208** (commit `2b55886cf48a5f8443218fea01e697e1c906f7f5`, tentative 2) est terminé avec la conclusion **success**. Les quatre jobs sont verts :
+
+- Build Android : `assembleDebug`, compilation Release, tests JVM/Robolectric et Lint.
+- Schéma de synchronisation : validation JSON Schema Draft 2020-12 et tests des règles Firestore sur émulateur.
+- Intégration Admin : Firebase Auth + Firestore Emulator.
+- Invariants du domaine Admin : tests locaux Node.js.
+
+Le premier échec Android du même run était une erreur de résolution du plugin Gradle Kotlin Compose ; le relancement du job a réussi sans changement de version Kotlin ni modification de code pour contourner cette erreur.
+
+Cette validation confirme uniquement les contrôles automatisés exécutés en CI. Elle ne prouve pas un déploiement Firebase, une connexion à un backend de production, une livraison distante de l'outbox, une signature de production, ni un test physique sur OPPO A18. Aucun merge vers `main` n'a été effectué ; `main` reste sur `913158a6a500cd932b8ec5a9cb7b44d620b1c0ba`.
