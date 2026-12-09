@@ -170,3 +170,28 @@ test("establishment moderation rechecks active ADMIN role in transaction", async
   assert.equal(response.status, 403);
   assert.equal(deps.docs.has("establishment_moderation/est-123"), false);
 });
+
+test("establishment moderation refuses malformed existing state rather than overwriting it", async (t) => {
+  const deps = moderationFixture();
+  deps.docs.set("establishment_moderation/est-123", { status: "APPROVED", version: "old" });
+  const response = await moderationRequest(t, deps, { status: "VERIFIED" });
+  assert.equal(response.status, 409);
+  assert.deepEqual(deps.docs.get("establishment_moderation/est-123"), { status: "APPROVED", version: "old" });
+});
+
+test("establishment moderation is idempotent for the same request ID and payload", async (t) => {
+  const deps = moderationFixture();
+  const first = await moderationRequest(t, deps, { status: "VERIFIED" });
+  assert.equal(first.status, 200);
+  const second = await moderationRequest(t, deps, { status: "VERIFIED" });
+  assert.equal(second.status, 200);
+  assert.equal(deps.docs.get("establishment_moderation/est-123").version, 1);
+});
+
+test("establishment moderation rejects a reused request ID with a different payload", async (t) => {
+  const deps = moderationFixture();
+  await moderationRequest(t, deps, { status: "VERIFIED" });
+  const second = await moderationRequest(t, deps, { status: "SUSPENDED" });
+  assert.equal(second.status, 409);
+  assert.equal(deps.docs.get("establishment_moderation/est-123").status, "VERIFIED");
+});
