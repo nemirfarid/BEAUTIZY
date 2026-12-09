@@ -87,3 +87,23 @@ Le build release reste non signé si le keystore et ses variables d'environnemen
 - Aucun secret ni fichier de configuration privé ajouté au dépôt.
 
 **Conclusion :** BEAUTIZY possède déjà une application Android substantielle et un socle de réservation Firestore transactionnel. Le travail prioritaire n'est pas une reconstruction, mais la réconciliation de la documentation, les tests de cohérence locale/distante, la validation des rôles et la mise en service contrôlée de Firebase.
+
+
+## 7. LOT10-B — cohérence de la projection Firestore / Room
+
+Travail ajouté sur cette branche après l'audit initial :
+
+- `BeautizyDao.insertAppointmentIfAbsent` : nouvelle opération Room transactionnelle. Le ticket est recherché puis inséré dans la même transaction ; les callbacks répétés/concurrents ne créent plus de deuxième ligne locale.
+- `BeautizyViewModel.recordConfirmedB2Booking` : les points de fidélité, la notification locale et l'opération de synchronisation ne sont produits que lorsque la projection Room est réellement créée. La tentative de projection Firestore reste réexécutable lors d'un rappel du même ticket.
+- `FirestoreAppointmentsRepository.createAppointment` : l'identifiant du document de projection est désormais le ticket de réservation, au lieu d'un ID aléatoire. Une transaction lit le document avant création ; une répétition du même ticket appartenant au même utilisateur devient un succès sans nouvelle écriture. Un ticket déjà associé à un autre utilisateur est refusé.
+- `Lot2dLifecycleTest` : test Room de répétition simple, de 16 callbacks concurrents et de préservation de doublons historiques.
+- `firestore.test.js` : test émulateur du modèle de projection à ID stable, de la répétition idempotente et de l'isolation entre utilisateurs.
+- `.github/workflows/android-ci.yml` : les branches `audit/**` déclenchent désormais le même workflow que `claude/**`, pour permettre la validation isolée de ce chantier.
+
+### Limite restante
+
+Room et Firestore ne partagent pas une transaction distribuée. Cette correction empêche les doublons lors d'une répétition du callback, mais ne garantit pas à elle seule une reprise automatique après arrêt brutal entre l'écriture locale et la projection distante. Pour cette garantie, un outbox durable avec état de livraison/retry doit être testé et raccordé au worker de synchronisation avant mise en production.
+
+### Validation
+
+Les modifications ont été poussées sur la branche isolée. La validation CI doit confirmer la compilation Kotlin, les tests Robolectric et les tests des règles Firestore sur émulateur. Aucun résultat de CI n'est déclaré vert tant qu'une exécution de ce commit n'a pas été récupérée.
