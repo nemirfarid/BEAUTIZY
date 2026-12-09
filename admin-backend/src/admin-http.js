@@ -394,11 +394,17 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
       }
 
       const before = moderationSnap.exists ? moderationSnap.data() : null;
-      const currentVersion = before && Number.isSafeInteger(before.version) ? before.version : 0;
+      if (before && (!allowedStatuses.has(before.status) ||
+          !Number.isSafeInteger(before.version) || before.version < 1)) {
+        throw Object.assign(new Error("Existing establishment moderation record is malformed"), {
+          status: 409, code: "FAILED_PRECONDITION",
+        });
+      }
+      const currentVersion = before ? before.version : 0;
       if (request.expectedVersion !== null && request.expectedVersion !== currentVersion) {
         throw Object.assign(new Error("Moderation version changed"), { status: 409, code: "CONFLICT" });
       }
-      const previousStatus = before && allowedStatuses.has(before.status) ? before.status : "PENDING";
+      const previousStatus = before ? before.status : "PENDING";
       const now = fieldValue.serverTimestamp();
       const nextVersion = currentVersion + 1;
       const next = {
