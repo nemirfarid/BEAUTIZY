@@ -1483,22 +1483,39 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 showFeedback(check.messageForLang(latestPrefs.languageCode))
                 return@launch
             }
-            // LOT 2d B2: a booking held in a professional's agenda is cancelled on the server first
-            // (booking CANCELLED + cells released in one transaction); the local row changes only
-            // once Firestore has accepted it.
-            if (targetAppt != null && B2Keys.isB2DateLabel(targetAppt.dateLabel) &&
+            // LOT 2d B2: the authoritative booking and its agenda are cancelled atomically first.
+            // Room and the legacy history projection are reconciled only after server acceptance.
+            val isB2Upcoming = targetAppt != null &&
+                B2Keys.isB2DateLabel(targetAppt.dateLabel) &&
                 AppointmentStatus.fromCode(targetAppt.status) == AppointmentStatus.UPCOMING
-            ) {
+            if (isB2Upcoming) {
                 val engine = b2BookingEngine
-                val outcome = engine?.cancel(targetAppt.establishmentId, targetAppt.ticketCode)
+                val outcome = engine?.cancel(targetAppt!!.establishmentId, targetAppt.ticketCode)
                     ?: B2CancelOutcome.Failure("Firebase unavailable")
                 if (outcome != B2CancelOutcome.Cancelled) {
                     showFeedback(b2CancelRefusedMessage(outcome, latestPrefs.languageCode))
                     return@launch
                 }
             }
-            if (!transitionAppointment(appointmentId, AppointmentStatus.CANCELLED)) {
+
+            val localChanged = transitionAppointment(appointmentId, AppointmentStatus.CANCELLED)
+            if (!localChanged) {
                 showFeedback(invalidTransitionMessage(latestPrefs.languageCode))
+            }
+
+            // The user/{uid}/appointments document is only a compatibility projection for
+            // existing history consumers; keep its status aligned with the authoritative B2 row.
+            if (isB2Upcoming && firebaseAuth?.currentUser != null) {
+                val mirrorResult = firestoreApptRepo?.updateAppointmentStatus(targetAppt!!.ticketCode, "CANCELLED")
+                if (mirrorResult?.isFailure == true) {
+                    showFeedback(
+                        when (latestPrefs.languageCode) {
+                            "ar" -> "تم إلغاء الحجز، لكن تعذّرت مزامنة سجل المواعيد السحابي."
+                            "en" -> "Booking cancelled, but the cloud appointment history could not be synchronized."
+                            else -> "Réservation annulée, mais l'historique cloud n'a pas pu être synchronisé."
+                        }
+                    )
+                }
             }
         }
     }
