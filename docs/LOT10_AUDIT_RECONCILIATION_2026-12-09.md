@@ -439,7 +439,7 @@ L'écran national manipule `AdminCategoryEntity` avec les champs `id`, `nameFr`,
 
 ### Tests
 
-Quatre tests HTTP simulés couvrent création, modification, versions obsolètes, document mal formé et entrées invalides. Le test d'intégration Firebase couvre aussi création puis désactivation d'une catégorie dans les émulateurs.
+Cinq tests HTTP simulés couvrent création, modification, versions obsolètes, document mal formé, entrées invalides et idempotence. Le test d'intégration Firebase couvre aussi création puis désactivation d'une catégorie dans les émulateurs.
 
 ### Limites
 
