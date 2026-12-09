@@ -161,6 +161,47 @@ test("admin HTTP integration against Auth + Firestore emulators", {
       "admin_operations/" + secondId, "admin_audit_logs/" + secondId);
   });
 
+
+  await t.test("audit reader filters and paginates immutable entries", async () => {
+    const admin = await makeUser("audit-admin", ["ADMIN"]);
+    const { Timestamp } = require("firebase-admin/firestore");
+    const prefix = "audit-it-" + randomUUID();
+    const created = [];
+    for (let i = 0; i < 3; i += 1) {
+      const id = prefix + "-" + i;
+      const path = "admin_audit_logs/" + id;
+      await db.doc(path).set({
+        schemaVersion: 1, requestId: id, action: i === 1 ? "USER_SUSPEND" : "CATEGORY_UPSERT",
+        actorUid: admin.uid, completedByUid: admin.uid,
+        targetType: i === 1 ? "USER" : "CATEGORY", targetId: "target-" + i,
+        reason: "Audit emulator test", status: "SUCCEEDED",
+        createdAt: Timestamp.fromMillis(Date.now() + i),
+      });
+      created.push(path);
+    }
+    const first = await fetch(baseUrl + "/v1/admin/audit?limit=1&actorUid=" +
+      encodeURIComponent(admin.uid), { headers: { authorization: "Bearer " + admin.token } });
+    assert.equal(first.status, 200, await first.text());
+    const firstBody = await first.json();
+    assert.equal(firstBody.items.length, 1);
+    assert.ok(firstBody.nextCursor);
+    const second = await fetch(baseUrl + "/v1/admin/audit?limit=1&actorUid=" +
+      encodeURIComponent(admin.uid) + "&cursor=" + encodeURIComponent(firstBody.nextCursor), {
+      headers: { authorization: "Bearer " + admin.token },
+    });
+    assert.equal(second.status, 200, await second.text());
+    const secondBody = await second.json();
+    assert.equal(secondBody.items.length, 1);
+    assert.notEqual(firstBody.items[0].id, secondBody.items[0].id);
+    const filtered = await fetch(baseUrl + "/v1/admin/audit?action=USER_SUSPEND&actorUid=" +
+      encodeURIComponent(admin.uid), { headers: { authorization: "Bearer " + admin.token } });
+    assert.equal(filtered.status, 200, await filtered.text());
+    const filteredBody = await filtered.json();
+    assert.ok(filteredBody.items.length >= 1);
+    assert.ok(filteredBody.items.every((item) => item.action === "USER_SUSPEND"));
+    createdDocs.push(...created);
+  });
+
   await t.test("non-admin identity is denied by the real role document", async () => {
     const user = await makeUser("customer", ["CUSTOMER"]);
     const establishmentId = "it-" + randomUUID();
