@@ -40,7 +40,8 @@ data class AdminOperationResponse(
     val requestId: String,
     val status: String,
     val serverTimestamp: String?,
-    val message: String?
+    val message: String?,
+    val version: Long? = null
 )
 
 data class AdminAuditPage(
@@ -119,7 +120,8 @@ class AdminApiClient(
                 requestId = json.optString("requestId", request.requestId),
                 status = json.optString("status", "UNKNOWN"),
                 serverTimestamp = json.optString("serverTimestamp").takeIf { it.isNotBlank() && it != "null" },
-                message = json.optString("message").takeIf { it.isNotBlank() && it != "null" }
+                message = json.optString("message").takeIf { it.isNotBlank() && it != "null" },
+                version = if (json.has("version") && !json.isNull("version")) json.optLong("version") else null
             )
         }
     }
@@ -166,7 +168,7 @@ class AdminApiClient(
                 val retry = connection.getHeaderField("Retry-After")?.toLongOrNull()
                 return@withContext failure(
                     status,
-                    json.optString("code").ifBlank { codeFor(status) },
+                    json.optString("error").ifBlank { json.optString("code") }.ifBlank { codeFor(status) },
                     json.optString("message").ifBlank { "Admin API request failed" },
                     retry
                 )
@@ -201,5 +203,5 @@ class AdminApiClient(
         return encode(value)
     }
 
-    private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name())
+    private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 }
