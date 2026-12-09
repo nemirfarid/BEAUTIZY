@@ -451,6 +451,108 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
     });
   }
 
+  async function upsertAdminCategory(actor, body, categoryId) {
+    const data = body && body.data;
+    const allowedKeys = new Set(["nameFr", "nameAr", "nameEn", "isActive", "sortOrder"]);
+    if (!data || typeof data !== "object" || Array.isArray(data) ||
+        Object.keys(data).some((key) => !allowedKeys.has(key)) ||
+        typeof data.nameFr !== "string" || data.nameFr.trim().length < 1 || data.nameFr.trim().length > 80 ||
+        typeof data.nameAr !== "string" || data.nameAr.trim().length < 1 || data.nameAr.trim().length > 80 ||
+        typeof data.nameEn !== "string" || data.nameEn.trim().length < 1 || data.nameEn.trim().length > 80 ||
+        typeof data.isActive !== "boolean" ||
+        !Number.isSafeInteger(data.sortOrder) || data.sortOrder < 0 || data.sortOrder > 10000) {
+      throw Object.assign(new Error("Category data must contain valid nameFr/nameAr/nameEn, isActive and sortOrder fields"), {
+        status: 400, code: "INVALID_ARGUMENT",
+      });
+    }
+    if (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) {
+      throw Object.assign(new Error("expectedVersion is required and must be a non-negative integer"), {
+        status: 400, code: "INVALID_ARGUMENT",
+      });
+    }
+    const category = {
+      nameFr: data.nameFr.trim(),
+      nameAr: data.nameAr.trim(),
+      nameEn: data.nameEn.trim(),
+      isActive: data.isActive,
+      sortOrder: data.sortOrder,
+    };
+    const request = normalizeAdminRequest({
+      ...body, action: "CATEGORY_UPSERT", targetType: "CATEGORY",
+      targetId: categoryId, data: category,
+    });
+    const actorRef = firestore.collection("roles").doc(actor.uid);
+    const categoryRef = firestore.collection("admin_categories").doc(categoryId);
+    const operationRef = firestore.collection("admin_operations").doc(request.requestId);
+    const auditRef = firestore.collection("admin_audit_logs").doc(request.requestId);
+
+    return firestore.runTransaction(async (tx) => {
+      const [actorSnap, categorySnap, operationSnap] = await Promise.all([
+        tx.get(actorRef), tx.get(categoryRef), tx.get(operationRef),
+      ]);
+      const actorRole = actorSnap.exists ? actorSnap.data() : null;
+      if (!actorRole || actorRole.active !== true ||
+          !Array.isArray(actorRole.roles) || !actorRole.roles.includes("ADMIN")) {
+        throw Object.assign(new Error("Admin role is no longer active"), {
+          status: 403, code: "PERMISSION_DENIED",
+        });
+      }
+      if (operationSnap.exists) {
+        const previous = operationSnap.data();
+        if (previous.fingerprint !== request.fingerprint) {
+          throw Object.assign(new Error("Idempotency key reused with different payload"), {
+            status: 409, code: "CONFLICT",
+          });
+        }
+        return { requestId: request.requestId, status: previous.status, version: previous.resultVersion };
+      }
+      const before = categorySnap.exists ? categorySnap.data() : null;
+      if (before && (!Number.isSafeInteger(before.version) || before.version < 1 ||
+          typeof before.nameFr !== "string" || typeof before.nameAr !== "string" ||
+          typeof before.nameEn !== "string" || typeof before.isActive !== "boolean" ||
+          !Number.isSafeInteger(before.sortOrder))) {
+        throw Object.assign(new Error("Existing category record is malformed"), {
+          status: 409, code: "FAILED_PRECONDITION",
+        });
+      }
+      const currentVersion = before ? before.version : 0;
+      if (request.expectedVersion !== currentVersion) {
+        throw Object.assign(new Error("Category version changed"), { status: 409, code: "CONFLICT" });
+      }
+      const now = fieldValue.serverTimestamp();
+      const nextVersion = currentVersion + 1;
+      const next = {
+        ...category,
+        version: nextVersion,
+        updatedAt: now,
+        updatedByUid: actor.uid,
+      };
+      const operationDoc = {
+        requestId: request.requestId, fingerprint: request.fingerprint,
+        action: request.action, targetType: request.targetType, targetId: categoryId,
+        actorUid: actor.uid, reason: request.reason, expectedVersion: currentVersion,
+        resultVersion: nextVersion, status: "SUCCEEDED",
+        createdAt: now, completedAt: now,
+      };
+      const audit = {
+        schemaVersion: 1, requestId: request.requestId, action: request.action,
+        actorUid: actor.uid, completedByUid: actor.uid,
+        targetType: "CATEGORY", targetId: categoryId, reason: request.reason,
+        before: before ? {
+          nameFr: before.nameFr, nameAr: before.nameAr, nameEn: before.nameEn,
+          isActive: before.isActive, sortOrder: before.sortOrder, version: currentVersion,
+        } : null,
+        after: { ...category, version: nextVersion },
+        status: "SUCCEEDED", createdAt: now, completedAt: now,
+      };
+      if (categorySnap.exists) tx.update(categoryRef, next);
+      else tx.create(categoryRef, { ...next, createdAt: now });
+      tx.create(operationRef, operationDoc);
+      tx.create(auditRef, audit);
+      return { requestId: request.requestId, status: "SUCCEEDED", version: nextVersion };
+    });
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
       if (req.method === "GET" && req.url === "/health") {
@@ -458,8 +560,9 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
       }
       const roleMatch = /^\/v1\/admin\/users\/([^/]+)\/roles$/.exec(req.url || "");
       const moderationMatch = /^\/v1\/admin\/establishments\/([^/]+)\/moderation$/.exec(req.url || "");
+      const categoryMatch = /^\/v1\/admin\/categories\/([^/]+)$/.exec(req.url || "");
       const match = /^\/v1\/admin\/users\/([^/]+)\/(suspend|reactivate)$/.exec(req.url || "");
-      if (!roleMatch && !moderationMatch && (req.method !== "POST" || !match)) {
+      if (!roleMatch && !moderationMatch && !categoryMatch && (req.method !== "POST" || !match)) {
         return json(res, 404, { error: "NOT_FOUND" });
       }
       if (roleMatch && req.method !== "PUT") {
@@ -468,7 +571,10 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
       if (moderationMatch && req.method !== "POST") {
         return json(res, 405, { error: "METHOD_NOT_ALLOWED" });
       }
-      const targetId = decodeURIComponent((roleMatch || moderationMatch || match)[1]);
+      if (categoryMatch && req.method !== "PUT") {
+        return json(res, 405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      const targetId = decodeURIComponent((roleMatch || moderationMatch || categoryMatch || match)[1]);
       const action = match ? match[2] : null;
       if (!targetId || targetId.length > 128 || /[\\/]/.test(targetId)) {
         return json(res, 400, { error: "INVALID_ARGUMENT" });
@@ -479,7 +585,9 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
         ? await updateUserRole(actor, body, targetId)
         : moderationMatch
           ? await moderateEstablishment(actor, body, targetId)
-          : action === "suspend"
+          : categoryMatch
+            ? await upsertAdminCategory(actor, body, targetId)
+            : action === "suspend"
             ? await suspendUser(actor, body, targetId)
             : await reactivateUser(actor, body, targetId);
       return json(res, 200, result);
