@@ -367,3 +367,5 @@ Corps attendu : `requestId`, `reason`, `expectedVersion` (facultatif), et `data:
 Tests simulés uniquement à ce stade. Les tests d'intégration Auth+Firestore Emulator, la planification des reprises, les rôles branchés à l'interface Android, la gestion des associations tenant et le déploiement restent à faire.
 
 **Statut LOT10-J : handler et tests simulés ajoutés ; CI du commit final en attente.**
+
+- Avant mutation, le handler vérifie aussi l'existence du compte cible dans Firebase Auth et refuse toute attribution à un compte Auth désactivé. Ce contrôle n'active jamais le compte.
