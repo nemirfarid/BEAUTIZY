@@ -84,6 +84,14 @@ test("admin HTTP integration against Auth + Firestore emulators", {
     });
   }
 
+  async function put(token, path, body) {
+    return fetch(baseUrl + path, {
+      method: "PUT",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
   await t.test("moderation commits real Firestore state, operation and immutable audit", async () => {
     const admin = await makeUser("admin", ["ADMIN"]);
     const establishmentId = "it-" + randomUUID();
@@ -113,6 +121,44 @@ test("admin HTTP integration against Auth + Firestore emulators", {
       "/v1/admin/establishments/" + establishmentId + "/moderation", body);
     assert.equal(retry.status, 200, await retry.text());
     assert.equal((await db.doc("establishment_moderation/" + establishmentId).get()).data().version, 1);
+  });
+
+  await t.test("national category create and update persist versioned documents and audit", async () => {
+    const admin = await makeUser("category-admin", ["ADMIN"]);
+    const categoryId = "cat_it_" + randomUUID().replaceAll("-", "");
+    const firstId = randomUUID();
+    const first = await put(admin.token, "/v1/admin/categories/" + categoryId, {
+      requestId: firstId, reason: "Create category in emulator",
+      expectedVersion: 0,
+      data: {
+        nameFr: "Soin signature", nameAr: "عناية مميزة", nameEn: "Signature Care",
+        isActive: true, sortOrder: 7,
+      },
+    });
+    assert.equal(first.status, 200, await first.text());
+    const categoryPath = "admin_categories/" + categoryId;
+    const firstOperation = "admin_operations/" + firstId;
+    const firstAudit = "admin_audit_logs/" + firstId;
+    assert.equal((await db.doc(categoryPath).get()).data().version, 1);
+    assert.equal((await db.doc(firstOperation).get()).data().status, "SUCCEEDED");
+    assert.equal((await db.doc(firstAudit).get()).data().before, null);
+
+    const secondId = randomUUID();
+    const second = await put(admin.token, "/v1/admin/categories/" + categoryId, {
+      requestId: secondId, reason: "Disable category in emulator",
+      expectedVersion: 1,
+      data: {
+        nameFr: "Soin signature", nameAr: "عناية مميزة", nameEn: "Signature Care",
+        isActive: false, sortOrder: 7,
+      },
+    });
+    assert.equal(second.status, 200, await second.text());
+    const saved = (await db.doc(categoryPath).get()).data();
+    assert.equal(saved.version, 2);
+    assert.equal(saved.isActive, false);
+    assert.deepEqual((await db.doc("admin_audit_logs/" + secondId).get()).data().before.isActive, true);
+    createdDocs.push(categoryPath, firstOperation, firstAudit,
+      "admin_operations/" + secondId, "admin_audit_logs/" + secondId);
   });
 
   await t.test("non-admin identity is denied by the real role document", async () => {
