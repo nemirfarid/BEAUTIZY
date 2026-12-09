@@ -553,10 +553,113 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
     });
   }
 
+  async function listAuditLogs(req) {
+    const url = new URL(req.url, "http://127.0.0.1");
+    const allowed = new Set(["limit", "cursor", "action", "actorUid", "targetType", "targetId", "status", "from", "to"]);
+    for (const key of url.searchParams.keys()) {
+      if (!allowed.has(key)) {
+        throw Object.assign(new Error("Unsupported audit filter"), { status: 400, code: "INVALID_ARGUMENT" });
+      }
+    }
+    const rawLimit = url.searchParams.get("limit") || "25";
+    if (!/^(?:[1-9]|[1-9][0-9]|100)$/.test(rawLimit)) {
+      throw Object.assign(new Error("limit must be an integer from 1 to 100"), { status: 400, code: "INVALID_ARGUMENT" });
+    }
+    const limit = Number(rawLimit);
+    const filters = {};
+    for (const key of ["action", "actorUid", "targetType", "targetId", "status"]) {
+      const value = url.searchParams.get(key);
+      if (value !== null) {
+        if (!value.trim() || value.length > 128) {
+          throw Object.assign(new Error("Invalid " + key + " filter"), { status: 400, code: "INVALID_ARGUMENT" });
+        }
+        filters[key] = value;
+      }
+    }
+    const fromRaw = url.searchParams.get("from");
+    const toRaw = url.searchParams.get("to");
+    const from = fromRaw === null ? null : Date.parse(fromRaw);
+    const to = toRaw === null ? null : Date.parse(toRaw);
+    if ((fromRaw !== null && !Number.isFinite(from)) ||
+        (toRaw !== null && !Number.isFinite(to)) ||
+        (from !== null && to !== null && from > to)) {
+      throw Object.assign(new Error("Invalid audit date range"), { status: 400, code: "INVALID_ARGUMENT" });
+    }
+    const cursor = url.searchParams.get("cursor");
+    let cursorSnapshot = null;
+    if (cursor !== null) {
+      let cursorId;
+      try {
+        cursorId = Buffer.from(cursor, "base64url").toString("utf8");
+      } catch {
+        throw Object.assign(new Error("Invalid audit cursor"), { status: 400, code: "INVALID_ARGUMENT" });
+      }
+      if (!cursorId || cursorId.length > 1500 || /[\\/]/.test(cursorId)) {
+        throw Object.assign(new Error("Invalid audit cursor"), { status: 400, code: "INVALID_ARGUMENT" });
+      }
+      const cursorRef = firestore.collection("admin_audit_logs").doc(cursorId);
+      cursorSnapshot = await cursorRef.get();
+      if (!cursorSnapshot.exists) {
+        throw Object.assign(new Error("Audit cursor not found"), { status: 400, code: "INVALID_ARGUMENT" });
+      }
+    }
+
+    const matches = [];
+    let scanned = 0;
+    let lastScanned = cursorSnapshot;
+    let exhausted = false;
+    while (matches.length <= limit && scanned < 1000 && !exhausted) {
+      let query = firestore.collection("admin_audit_logs")
+        .orderBy("createdAt", "desc").orderBy("__name__", "desc").limit(Math.min(100, 1000 - scanned));
+      if (lastScanned) query = query.startAfter(lastScanned);
+      const page = await query.get();
+      if (page.empty) {
+        exhausted = true;
+        break;
+      }
+      for (const doc of page.docs) {
+        scanned += 1;
+        lastScanned = doc;
+        const data = doc.data();
+        const createdAt = data.createdAt && typeof data.createdAt.toMillis === "function"
+          ? data.createdAt.toMillis()
+          : data.createdAt instanceof Date ? data.createdAt.getTime() : null;
+        if (Object.entries(filters).some(([key, value]) => data[key] !== value)) continue;
+        if (from !== null && (createdAt === null || createdAt < from)) continue;
+        if (to !== null && (createdAt === null || createdAt > to)) continue;
+        const item = { id: doc.id };
+        for (const key of [
+          "schemaVersion", "requestId", "action", "actorUid", "completedByUid",
+          "targetType", "targetId", "reason", "before", "after", "status",
+          "createdAt", "completedAt",
+        ]) {
+          if (data[key] !== undefined) item[key] = data[key];
+        }
+        matches.push(item);
+        if (matches.length > limit) break;
+      }
+      if (page.size < Math.min(100, 1000 - (scanned - page.size))) exhausted = true;
+    }
+    const hasMoreMatches = matches.length > limit;
+    const items = matches.slice(0, limit);
+    const cursorDoc = hasMoreMatches ? items[items.length - 1] : (scanned >= 1000 && !exhausted ? null : null);
+    let nextCursor = null;
+    if (hasMoreMatches && cursorDoc) nextCursor = Buffer.from(cursorDoc.id).toString("base64url");
+    else if (!hasMoreMatches && scanned >= 1000 && !exhausted && lastScanned) {
+      nextCursor = Buffer.from(lastScanned.id).toString("base64url");
+    }
+    return { items, nextCursor, scanned };
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
       if (req.method === "GET" && req.url === "/health") {
         return json(res, 200, { status: "ok", mode: "admin-backend" });
+      }
+      const auditListRoute = req.method === "GET" && /^\\/v1\\/admin\\/audit(?:\\?|$)/.test(req.url || "");
+      if (auditListRoute) {
+        await requireAdmin(req);
+        return json(res, 200, await listAuditLogs(req));
       }
       const roleMatch = /^\/v1\/admin\/users\/([^/]+)\/roles$/.exec(req.url || "");
       const moderationMatch = /^\/v1\/admin\/establishments\/([^/]+)\/moderation$/.exec(req.url || "");
