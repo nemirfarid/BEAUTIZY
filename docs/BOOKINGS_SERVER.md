@@ -9,7 +9,7 @@ Dernière réconciliation : 2026-12-09.
 - Le code Android contient `B2BookingEngine` et `FirestoreB2BookingGateway`.
 - Le catalogue B2 est chargé depuis Firestore ; le parseur écarte les documents mal formés et ne les remplace pas par le catalogue codé en dur.
 - La réservation B2 est écrite dans Firestore via une transaction qui relit l'agenda, vérifie les cellules disponibles, puis écrit le document de réservation et met à jour l'agenda dans la même transaction.
-- Après confirmation distante, le ViewModel crée une représentation locale dans Room pour l'historique et l'affichage de l'application. Cette ligne Room est une projection locale, pas une seconde réservation serveur.
+- Après confirmation B2, le ViewModel maintient une projection locale Room pour l'affichage/historique et une projection de compatibilité sous `users/{uid}/appointments/{ticketCode}` pour les écrans qui consomment encore l'ancien flux. Ces projections ne remplacent pas la réservation B2 et ne sont pas la source de vérité métier.
 - Les règles Firestore et leurs tests sont présents dans le dépôt. Leur déploiement sur un projet Firebase réel n'est pas établi par ce dépôt.
 - Le fichier `app/google-services.json` est volontairement absent du dépôt public. La configuration Firebase locale doit être fournie séparément et ne doit jamais être commitée.
 
@@ -48,6 +48,13 @@ Toute évolution des permissions doit être accompagnée d'une matrice RBAC et d
 ## Ancien modèle : à ne pas réutiliser pour les nouvelles réservations
 
 L'ancien schéma `establishments/{estId}/slots/{slotId}` et la création historique par batch sont conservés dans certaines fonctions/règles pour compatibilité avec des documents existants. Les règles ferment la création de nouvelles réservations selon l'ancien modèle. Ne pas ajouter de nouveau code client sur ce schéma.
+
+## Projections de compatibilité Room / historique
+
+- Room utilise le `ticketCode` pour empêcher l'insertion répétée d'une même réservation B2 dans l'historique local ; les doublons historiques déjà présents ne sont pas supprimés.
+- La projection Firestore historique utilise désormais le ticket comme ID de document et une transaction de lecture-avant-création. Une nouvelle tentative du même ticket ne crée pas un document aléatoire supplémentaire ; un ticket réutilisé pour une autre identité de réservation est refusé.
+- Les points de fidélité, la notification locale et l'entrée de synchronisation locale ne sont générés que lors de la première insertion Room.
+- Ces opérations Room et Firestore ne forment pas une transaction distribuée. Un outbox durable avec reprise automatique reste nécessaire pour garantir la livraison après arrêt brutal de l'application.
 
 ## Validation encore nécessaire
 
