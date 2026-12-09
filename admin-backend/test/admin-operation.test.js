@@ -15,7 +15,7 @@ const valid = () => ({
   targetId: "firebase-uid-123",
   reason: "Fraude signalée",
   expectedVersion: 2,
-  data: { disabled: true },
+  data: {},
 });
 
 test("normalizes and fingerprints a valid administrative request", () => {
@@ -40,6 +40,7 @@ test("allows action-owned status data for establishment moderation", () => {
     data: { status: "VERIFIED" },
   });
   assert.equal(request.data.status, "VERIFIED");
+  assert.throws(() => normalizeAdminRequest({ ...valid(), data: { status: "VERIFIED" } }), /unsupported or server-owned/);
 });
 
 test("reserves an operation once and returns the same operation for an identical retry", () => {
