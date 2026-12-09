@@ -139,3 +139,8 @@ Tant que l'API n'est pas déployée et testée, l'interface doit continuer d'ind
 - Aucun secret dans GitHub, aucune clé de service dans l'APK, aucune écriture privilégiée depuis Android.
 
 **Statut LOT10-K :** les routes locales suspend/reactivate/roles/moderation et les tests simulés sont présents dans `admin-backend/`. Les tests réels Auth+Firestore Emulator, l'API hébergée, la synchronisation Android et tout déploiement restent à faire.
+
+
+## Gestion du catalogue national
+
+`PUT /v1/admin/categories/{id}` reçoit `data` avec exactement les champs `nameFr`, `nameAr`, `nameEn`, `isActive`, `sortOrder`. `expectedVersion` est obligatoire (0 à la création, version courante à la modification). Les données sont enregistrées dans `admin_categories/{id}`, avec version, opération idempotente et audit immuable dans une transaction. Les catégories Room et le catalogue client ne sont pas encore synchronisés avec cette collection.
