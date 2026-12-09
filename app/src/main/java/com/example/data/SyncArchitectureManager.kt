@@ -77,6 +77,13 @@ object OfflineLocalSyncGateway : RemoteSyncGateway {
     }
 }
 
+/**
+ * Records mutations as local-only until a remote gateway is explicitly configured.
+ * This prevents the outbox from presenting offline work as awaiting server delivery.
+ */
+internal fun initialSyncStatus(isRemoteConfigured: Boolean): String =
+    if (isRemoteConfigured) SyncRecordStatus.PENDING_SYNC.code else SyncRecordStatus.LOCAL_ONLY.code
+
 object SyncArchitectureManager {
 
     /**
@@ -100,11 +107,7 @@ object SyncArchitectureManager {
         isRemoteConfigured: Boolean = false
     ): SyncOutboxEntity {
         val now = System.currentTimeMillis()
-        val initialStatus = if (isRemoteConfigured) {
-            SyncRecordStatus.PENDING_SYNC.code
-        } else {
-            SyncRecordStatus.PENDING_SYNC.code
-        }
+        val initialStatus = initialSyncStatus(isRemoteConfigured)
         val item = SyncOutboxEntity(
             uuid = generateStableUuid("sync"),
             entityType = entityType,
