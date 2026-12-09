@@ -1,13 +1,13 @@
 # BEAUTIZY — Contrat de l'API d'administration centralisée
 
-Version : LOT10-E (contrat préparatoire, non déployé)  
+Version : LOT10-J (contrat et handlers locaux, non déployés)  
 Date : 2026-12-09
 
 ## 1. Statut et décision d'architecture
 
 Ce document définit le contrat attendu entre l'application Android et un futur backend de confiance. Il ne prétend pas qu'une API existe déjà.
 
-Le dépôt contient aujourd'hui Firebase Authentication, Firestore et des règles testées sur émulateur. Il ne contient pas de backend Admin SDK opérationnel. Le code d'administration Android persiste encore localement dans Room et dans `sync_outbox`.
+Le dépôt contient aujourd'hui Firebase Authentication, Firestore et des règles testées sur émulateur. Un adaptateur HTTP Admin SDK local existe désormais sous `admin-backend/`; il est limité aux émulateurs et n'est pas déployé. Le code d'administration Android persiste encore localement dans Room et dans `sync_outbox`.
 
 La configuration actuelle du dépôt documente un chemin Firestore compatible avec le plan Spark et indique explicitement « no Cloud Functions ». Le budget projet est de 0 DA. LOT10-E n'ajoute donc ni Cloud Functions, ni service Cloud Run, ni fournisseur d'hébergement payant. Le contrat est préparé sans créer de coût ni exposer une clé de service.
 
@@ -34,7 +34,9 @@ Préfixe : `/v1/admin`.
 
 | Méthode et chemin | Objet | Effet serveur requis |
 |---|---|---|
-| `POST /users/{uid}/status` | Suspendre ou réactiver | Mettre à jour le statut Auth et le verrouillage Firestore avec une opération récupérable |
+| `POST /users/{uid}/suspend` | Suspendre | Verrouiller le rôle Firestore puis désactiver Firebase Auth |
+| `POST /users/{uid}/reactivate` | Réactiver | Activer Firebase Auth puis réactiver le rôle Firestore |
+| `PUT /users/{uid}/roles` | Attribuer/révoquer un rôle | Modifier le document de rôle, protéger le dernier ADMIN et journaliser avant/après dans une transaction |
 | `PUT /users/{uid}/roles` | Attribuer/révoquer des rôles | Modifier `roles/{uid}` via Admin SDK ; protéger le dernier ADMIN |
 | `POST /establishments/{id}/moderation` | Valider/suspendre un établissement | Écrire un état de modération serveur distinct du profil public |
 | `PUT /categories/{id}` | Créer/modifier/activer une catégorie | Écrire le catalogue national côté serveur |
@@ -135,4 +137,4 @@ Tant que l'API n'est pas déployée et testée, l'interface doit continuer d'ind
 - Faire valider le coût et la sécurité avant tout déploiement.
 - Aucun secret dans GitHub, aucune clé de service dans l'APK, aucune écriture privilégiée depuis Android.
 
-**Statut final LOT10-E :** contrat serveur documenté et collection de journal protégée par règles/test d'émulateur. Le backend Admin SDK, l'API distante, la synchronisation Android et la révocation réelle Firebase Auth ne sont pas encore implémentés ni déployés.
+**Statut LOT10-J :** les routes locales suspend/reactivate/roles et les tests simulés sont présents dans `admin-backend/`. Les tests réels Auth+Firestore Emulator, l'API hébergée, la synchronisation Android et tout déploiement restent à faire.
