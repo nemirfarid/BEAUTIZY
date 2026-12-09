@@ -280,6 +280,19 @@ abstract class BeautizyDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     abstract suspend fun insertAppointment(appointment: AppointmentEntity)
 
+    /**
+     * Idempotent local projection of a server-confirmed B2 booking.
+     * The read and insert are serialized in one Room transaction, so a repeated callback or
+     * concurrent retry for the same ticket creates at most one local appointment row.
+     * Legacy duplicate ticket codes remain untouched; this only prevents new B2 duplicates.
+     */
+    @Transaction
+    open suspend fun insertAppointmentIfAbsent(appointment: AppointmentEntity): Boolean {
+        if (countAppointmentsWithTicket(appointment.ticketCode) > 0) return false
+        insertAppointment(appointment)
+        return true
+    }
+
     // --- LOT 2: integrity helpers ---
     @Query("SELECT * FROM appointments WHERE id = :id LIMIT 1")
     abstract suspend fun getAppointmentById(id: Int): AppointmentEntity?
