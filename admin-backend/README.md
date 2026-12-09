@@ -1,28 +1,23 @@
-# LOT10-F — Noyau de domaine des opérations Admin
+# BEAUTIZY Admin Backend — LOT10-G
 
-**Statut : module local de référence et tests Node.js ; ce n'est pas une API HTTP ni un backend Firebase Admin SDK.**
+This is an executable Node.js HTTP adapter using Firebase Admin SDK. It is intended for local emulator development only until hosting, secrets, cost, and production Firebase project are explicitly approved.
 
-Ce module isole les invariants qui doivent rester vrais quel que soit l'hébergement :
-- validation stricte du contrat et du motif ;
-- liste fermée des actions administratives ;
-- empreinte SHA-256 de la requête normalisée ;
-- réservation idempotente par requestId ;
-- refus de réutiliser une clé avec un contenu différent ;
-- transitions terminales immuables (PENDING vers SUCCEEDED ou FAILED) ;
-- champs acteur, résultat et horodatages réservés au serveur.
+## Implemented route
 
-## Exécution locale
+- `GET /health`
+- `POST /v1/admin/users/:uid/suspend`
 
-Depuis la racine du dépôt :
+The suspend route verifies a Firebase ID token (including revocation check), resolves the actor UID only from the verified token, checks `roles/{uid}` for an active ADMIN, rechecks the actor role inside the Firestore transaction, reserves an idempotent operation and audit entry, marks the target role inactive first, and then disables the Firebase Auth account. The last active ADMIN cannot be suspended. If Auth fails after Firestore lockout, the account stays locked and the operation remains PENDING (fail closed).
 
-```bash
-node --test admin-backend/test/admin-operation.test.js
-```
+## Local emulator setup
 
-Aucune connexion Firebase, clé, compte de service, réseau ou service payant n'est requis.
+1. Start the Auth and Firestore emulators for a dedicated `demo-*` project.
+2. Set `FIREBASE_AUTH_EMULATOR_HOST` and `FIRESTORE_EMULATOR_HOST`.
+3. Set `GCLOUD_PROJECT=demo-beautizy-admin`.
+4. Start with `npm install && npm start` from this directory.
 
-## Limites explicites
+Use only synthetic emulator users and roles. Do not provide production service-account credentials. The Admin SDK bypasses Firestore rules; correctness depends on this server code and tests.
 
-Le module ne vérifie pas un Firebase ID token, ne lit pas `roles/{uid}`, ne désactive pas Firebase Auth, n'écrit pas dans Firestore et ne constitue pas une barrière de sécurité à lui seul. L'appelant futur devra exécuter les mutations dans un backend de confiance, contrôler le rôle ADMIN côté serveur et persister atomiquement la réservation d'idempotence et l'entrée d'audit. Les opérations multi-systèmes (Auth + Firestore) nécessiteront une saga durable avec reprise après crash.
+## Current limitations
 
-**Ne pas brancher ce module à l'application Android ni afficher une réussite distante avant l'implémentation et les tests du backend réel.**
+Only user suspension is implemented. Reactivation, role grants/revocations, establishment moderation, category publishing, audit pagination, durable background retries, rate limiting, App Check enforcement, and production deployment are not implemented. The PENDING operation can be retried by repeating the same requestId and identical body, but no scheduled worker exists yet. This is not production-ready.
