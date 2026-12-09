@@ -163,22 +163,100 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
     }
   }
 
+  async function reactivateUser(actor, body, targetUid) {
+    const request = normalizeAdminRequest({
+      ...body, action: "USER_REACTIVATE", targetType: "USER", targetId: targetUid,
+    });
+    const operationRef = firestore.collection("admin_operations").doc(request.requestId);
+    const auditRef = firestore.collection("admin_audit_logs").doc(request.requestId);
+    const actorRef = firestore.collection("roles").doc(actor.uid);
+    const targetRef = firestore.collection("roles").doc(targetUid);
+
+    const reservation = await firestore.runTransaction(async (tx) => {
+      const [actorSnap, targetSnap, opSnap] = await Promise.all([
+        tx.get(actorRef), tx.get(targetRef), tx.get(operationRef),
+      ]);
+      const currentActor = actorSnap.exists ? actorSnap.data() : null;
+      if (!currentActor || currentActor.active !== true ||
+          !Array.isArray(currentActor.roles) || !currentActor.roles.includes("ADMIN")) {
+        throw Object.assign(new Error("Admin role is no longer active"), { status: 403, code: "PERMISSION_DENIED" });
+      }
+      if (!targetSnap.exists) throw Object.assign(new Error("Target role not found"), { status: 404, code: "NOT_FOUND" });
+      if (opSnap.exists) {
+        const previous = opSnap.data();
+        if (previous.fingerprint !== request.fingerprint) {
+          throw Object.assign(new Error("Idempotency key reused with different payload"), { status: 409, code: "CONFLICT" });
+        }
+        return { status: previous.status, actorUid: previous.actorUid };
+      }
+      const targetRole = targetSnap.data();
+      if (targetRole.active === true) {
+        throw Object.assign(new Error("User is already active"), { status: 409, code: "FAILED_PRECONDITION" });
+      }
+      if (targetRole.pendingAdminOperationId &&
+          targetRole.pendingAdminOperationId !== request.requestId) {
+        throw Object.assign(new Error("Another administrative operation is pending for this user"), { status: 409, code: "CONFLICT" });
+      }
+      const now = fieldValue.serverTimestamp();
+      tx.create(operationRef, {
+        requestId: request.requestId, fingerprint: request.fingerprint,
+        action: request.action, actorUid: actor.uid, targetUid,
+        reason: request.reason, status: "PENDING", createdAt: now,
+      });
+      tx.update(targetRef, { pendingAdminOperationId: request.requestId });
+      return { status: "PENDING", actorUid: actor.uid };
+    });
+
+    if (reservation.status === "SUCCEEDED") return { requestId: request.requestId, status: "SUCCEEDED" };
+    if (reservation.status === "FAILED") return { requestId: request.requestId, status: "FAILED" };
+
+    // Enable Auth first. Firestore role access remains inactive until finalization.
+    await adminAuth.updateUser(targetUid, { disabled: false });
+    await firestore.runTransaction(async (tx) => {
+      const [actorSnap, targetSnap, opSnap] = await Promise.all([
+        tx.get(actorRef), tx.get(targetRef), tx.get(operationRef),
+      ]);
+      const currentActor = actorSnap.exists ? actorSnap.data() : null;
+      if (!currentActor || currentActor.active !== true ||
+          !Array.isArray(currentActor.roles) || !currentActor.roles.includes("ADMIN")) {
+        throw Object.assign(new Error("Admin role revoked during operation"), { status: 403, code: "PERMISSION_DENIED" });
+      }
+      if (!targetSnap.exists || targetSnap.data().pendingAdminOperationId !== request.requestId ||
+          !opSnap.exists || opSnap.data().fingerprint !== request.fingerprint) {
+        throw Object.assign(new Error("Reactivation reservation changed"), { status: 409, code: "CONFLICT" });
+      }
+      const now = fieldValue.serverTimestamp();
+      tx.update(targetRef, { active: true, pendingAdminOperationId: null, reactivatedAt: now });
+      tx.update(operationRef, { status: "SUCCEEDED", completedAt: now });
+      tx.create(auditRef, {
+        schemaVersion: 1, requestId: request.requestId, action: request.action,
+        actorUid: reservation.actorUid, completedByUid: actor.uid,
+        targetType: "USER", targetId: targetUid, reason: request.reason,
+        status: "SUCCEEDED", createdAt: now, completedAt: now,
+      });
+    });
+    return { requestId: request.requestId, status: "SUCCEEDED" };
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
       if (req.method === "GET" && req.url === "/health") {
         return json(res, 200, { status: "ok", mode: "admin-backend" });
       }
-      const match = /^\/v1\/admin\/users\/([^/]+)\/suspend$/.exec(req.url || "");
+      const match = /^\/v1\/admin\/users\/([^/]+)\/(suspend|reactivate)$/.exec(req.url || "");
       if (req.method !== "POST" || !match) {
         return json(res, 404, { error: "NOT_FOUND" });
       }
       const targetUid = decodeURIComponent(match[1]);
+      const action = match[2];
       if (!targetUid || targetUid.length > 128 || /[\\/]/.test(targetUid)) {
         return json(res, 400, { error: "INVALID_ARGUMENT" });
       }
       const actor = await requireAdmin(req);
       const body = await readJson(req);
-      const result = await suspendUser(actor, body, targetUid);
+      const result = action === "suspend"
+        ? await suspendUser(actor, body, targetUid)
+        : await reactivateUser(actor, body, targetUid);
       return json(res, 200, result);
     } catch (error) {
       const status = error.status || 400;
