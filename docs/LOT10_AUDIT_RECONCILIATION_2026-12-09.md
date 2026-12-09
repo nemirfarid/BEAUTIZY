@@ -336,3 +336,34 @@ En cas d'échec Auth, le rôle reste inactif, l'opération reste PENDING et le v
 Aucune attribution/révocation de rôle ADMIN ou de rôle métier n'est encore exposée par l'API. Aucun test Auth+Firestore Emulator réel, déploiement ou branchement Android n'a été effectué.
 
 **Statut LOT10-I : endpoint de réactivation et tests simulés ajoutés ; CI du commit final en attente.**
+
+
+## LOT10-J — Gestion transactionnelle des rôles
+
+### Modèle confirmé
+
+Les seuls rôles persistés autorisés par `docs/ROLES_ADMIN.md` sont `PROFESSIONAL`, `MERCHANT` et `ADMIN`. `CUSTOMER` reste implicite. Les portées tenant restent des données distinctes : `establishmentIds` et `merchantShopIds`.
+
+### Endpoint ajouté
+
+`PUT /v1/admin/users/:uid/roles`
+
+Corps attendu : `requestId`, `reason`, `expectedVersion` (facultatif), et `data: { operation: GRANT|REVOKE, role: PROFESSIONAL|MERCHANT|ADMIN }`.
+
+- Refuse les changements de rôle sur son propre UID.
+- Refuse les rôles inconnus et les documents de rôle mal formés.
+- Revalide l'ADMIN actif dans la transaction.
+- Protège le dernier ADMIN actif.
+- Vérifie `expectedVersion` lorsqu'il est fourni et incrémente `adminVersion`.
+- Préserve `active`, `establishmentIds` et `merchantShopIds` ; accorder un rôle ne réactive jamais un compte suspendu.
+- Écrit la mutation, l'opération idempotente et un audit `before/after` immuable dans la même transaction Firestore.
+
+### Tests ajoutés
+
+`admin-backend/test/admin-role-management.test.js` couvre l'attribution, la révocation ciblée, le dernier ADMIN, l'auto-modification, le refus de CUSTOMER et la préservation d'un compte suspendu.
+
+### Limites
+
+Tests simulés uniquement à ce stade. Les tests d'intégration Auth+Firestore Emulator, la planification des reprises, les rôles branchés à l'interface Android, la gestion des associations tenant et le déploiement restent à faire.
+
+**Statut LOT10-J : handler et tests simulés ajoutés ; CI du commit final en attente.**
