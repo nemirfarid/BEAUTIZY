@@ -4,7 +4,7 @@ name: Android CI
 # No secret is used: google-services.json is NOT present in CI, the app must build without it.
 on:
   push:
-    branches: [ "claude/**" ]
+    branches: [ "claude/**", "audit/**" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
