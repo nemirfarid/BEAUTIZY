@@ -280,3 +280,31 @@ La CI doit encore valider le package et les changements sur le commit final. Auc
 Deux tests HTTP supplémentaires couvrent maintenant le refus d'un token invalide/révoqué avant tout accès Firestore et le refus d'un utilisateur authentifié qui ne possède pas le rôle ADMIN actif. Ces tests utilisent des dépendances simulées et ne remplacent pas encore les tests d'intégration avec les émulateurs Auth et Firestore.
 
 Le workflow CI installe le package isolé `admin-backend` puis exécute l'ensemble de ses tests Node. La validation du dernier commit reste à obtenir.
+
+
+## LOT10-H — Reprise des suspensions en attente
+
+### Correctif de traçabilité
+
+Le flux HTTP conserve désormais l'UID de l'administrateur initiateur dans l'opération réservée. Si un autre ADMIN reprend la même requête, le journal garde l'initiateur d'origine et ajoute `completedByUid` pour distinguer l'exécutant de la reprise. Cela évite une attribution d'action trompeuse.
+
+### Worker de reprise ajouté
+
+- `admin-backend/src/pending-suspension-worker.js` : primitive de traitement par lots (1 à 100 opérations) des seules opérations `PENDING` de type `USER_SUSPEND`.
+- Répète `Firebase Auth updateUser(disabled: true)`, opération idempotente.
+- Finalise ensuite l'opération dans une transaction Firestore et crée un journal immuable si celui-ci n'existe pas.
+- Si Firebase Auth échoue, l'opération reste `PENDING`; aucune entrée de succès n'est écrite.
+- Une opération déjà terminée est ignorée.
+- Une erreur sur une opération n'interrompt pas le lot ; elle est rapportée avec un code d'erreur sans divulguer de données sensibles.
+
+### Tests ajoutés
+
+`admin-backend/test/pending-suspension-worker.test.js` vérifie la reprise, l'attribution originale, l'absence de faux succès en cas d'échec Auth, l'absence de double journal et l'idempotence d'une opération terminée.
+
+Le script `npm test` existant inclut automatiquement ces tests. Le job CI doit les exécuter avec les autres tests du package.
+
+### Limites
+
+Le worker est une fonction appelable par un futur ordonnanceur de confiance, pas un ordonnanceur lui-même. Il n'est pas encore déclenché automatiquement, et aucune intégration réelle aux émulateurs n'a été exécutée. Il ne traite que les suspensions. Aucune route Android ou production n'est connectée.
+
+**Statut LOT10-H : primitive de reprise et tests ajoutés ; validation CI du commit final en attente.**
