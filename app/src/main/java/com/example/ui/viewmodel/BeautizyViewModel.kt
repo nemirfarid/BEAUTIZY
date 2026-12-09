@@ -10,6 +10,7 @@ import com.example.data.AdminUserEntity
 import com.example.data.AlgeriaGeoData
 import com.example.data.B2BookingEngine
 import com.example.data.B2CancelOutcome
+import com.example.data.B2CompleteOutcome
 import com.example.data.B2ConfirmedBooking
 import com.example.data.B2Keys
 import com.example.data.FirestoreB2BookingGateway
@@ -1461,6 +1462,47 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     fun completeAppointment(appointmentId: Int) {
         viewModelScope.launch {
             val prefs = verifyPrivilegedAction(permission = ProtectedPermission.PRO_MANAGE_OWN_APPOINTMENTS) ?: return@launch
+            val targetAppt = dao.getAllAppointments().first().find { it.id == appointmentId }
+            val isB2Upcoming = targetAppt != null &&
+                B2Keys.isB2DateLabel(targetAppt.dateLabel) &&
+                AppointmentStatus.fromCode(targetAppt.status) == AppointmentStatus.UPCOMING
+
+            // B2 is server-authoritative: only mark Room after Firestore accepts completion.
+            // Unlike cancellation, completion deliberately leaves the professional's agenda intact.
+            if (isB2Upcoming) {
+                val outcome = b2BookingEngine?.complete(targetAppt!!.establishmentId, targetAppt.ticketCode)
+                    ?: B2CompleteOutcome.Failure("Firebase unavailable")
+                if (outcome != B2CompleteOutcome.Completed) {
+                    showFeedback(
+                        when (outcome) {
+                            B2CompleteOutcome.NotSignedIn -> when (prefs.languageCode) {
+                                "ar" -> "يرجى تسجيل الدخول لإكمال الحجز."
+                                "en" -> "Sign in to complete this booking."
+                                else -> "Connectez-vous pour terminer cette réservation."
+                            }
+                            B2CompleteOutcome.Denied -> when (prefs.languageCode) {
+                                "ar" -> "ليس لديك صلاحية إكمال هذا الحجز."
+                                "en" -> "You are not authorized to complete this booking."
+                                else -> "Vous n'êtes pas autorisé à terminer cette réservation."
+                            }
+                            B2CompleteOutcome.Network -> when (prefs.languageCode) {
+                                "ar" -> "تعذر الاتصال. لم يتم تأكيد إكمال الحجز."
+                                "en" -> "Connection failed. Booking completion was not confirmed."
+                                else -> "Connexion impossible. La fin du rendez-vous n'est pas confirmée."
+                            }
+                            B2CompleteOutcome.NotCompletable -> when (prefs.languageCode) {
+                                "ar" -> "هذا الحجز لم يعد قابلاً للإكمال."
+                                "en" -> "This booking can no longer be completed."
+                                else -> "Cette réservation ne peut plus être terminée."
+                            }
+                            is B2CompleteOutcome.Failure -> outcome.message
+                            B2CompleteOutcome.Completed -> ""
+                        }
+                    )
+                    return@launch
+                }
+            }
+
             if (!transitionAppointment(appointmentId, AppointmentStatus.COMPLETED)) {
                 showFeedback(invalidTransitionMessage(prefs.languageCode))
             }
