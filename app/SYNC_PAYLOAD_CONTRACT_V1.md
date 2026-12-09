@@ -43,7 +43,9 @@ Règles de validation :
 - `entity.id` doit être non vide, limité en longueur et validé selon le type de ressource.
 - `occurredAt` est informatif ; il ne détermine jamais à lui seul l'ordre d'autorité ou le droit d'écraser une donnée.
 - Les champs inconnus sont rejetés (pas ignorés silencieusement).
-- Les tailles maximales, encodages, longueurs et plages numériques doivent être fixés dans le schéma serveur avant activation.
+- Le schéma JSON formel candidat est `app/schemas/sync-payload-v1.schema.json` (JSON Schema Draft 2020-12) ; le serveur devra le valider avec contrôle du format `uuid` et `date-time` activé.
+- Les statuts de modération sont limités aux valeurs déjà documentées par Room : `PENDING`, `VERIFIED`, `SUSPENDED`.
+- Le validateur Kotlin vérifie des objets typés uniquement ; il ne parse pas encore de JSON brut et ne remplace pas la validation du schéma côté serveur.
 
 ## 3. Matrice d'autorisation V1
 
@@ -113,11 +115,11 @@ Une donnée exclue ne peut être réintroduite qu'après justification, minimisa
 |---|---|
 | Outbox Room locale | Présente |
 | Résumés historiques dans `payloadJson` | Présents ; non sérialisables |
-| Contrat V1 décrit ici | Spécification seulement |
-| Sérialiseur/validateur V1 Android | Non implémenté |
+| Contrat V1 décrit ici | Spécification + schéma JSON formel candidat ; non activé |
+| Modèle/validateur Kotlin typé V1 | Présent ; ne parse pas le JSON brut |
 | Endpoint générique de synchronisation | Absent |
 | Worker/dispatcher Android | Absent |
 | Livraison distante | Désactivée |
-| Tests de conformité V1 | À créer avec le schéma formel |
+| Tests de conformité JSON Schema | À ajouter avec un validateur Draft 2020-12 |
 
 **Conclusion :** cette proposition définit une frontière de sécurité et un périmètre de travail. Elle ne rend aucune donnée synchronisable tant que les champs autorisés et les contrôles côté serveur ne sont pas effectivement implémentés et testés.
