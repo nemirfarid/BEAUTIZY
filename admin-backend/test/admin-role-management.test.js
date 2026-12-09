@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createAdminHttpServer } = require("../src/admin-http");
 
-function fixture({ adminCount = 2 } = {}) {
+function fixture({ adminCount = 2, authTargetDisabled = false, authTargetMissing = false } = {}) {
   let adminQuerySizeOverride = null;
   const docs = new Map();
   docs.set("roles/admin-1", { active: true, roles: ["ADMIN"], establishmentIds: [], merchantShopIds: [], adminVersion: 0 });
@@ -53,7 +53,13 @@ function fixture({ adminCount = 2 } = {}) {
       });
     },
   };
-  const adminAuth = { verifyIdToken: async () => ({ uid: "admin-1" }) };
+  const adminAuth = {
+    verifyIdToken: async () => ({ uid: "admin-1" }),
+    getUser: async (uid) => {
+      if (authTargetMissing) throw Object.assign(new Error("not found"), { code: "auth/user-not-found" });
+      return { uid, disabled: authTargetDisabled };
+    },
+  };
   const fieldValue = { serverTimestamp: () => "SERVER_TIME" };
   return { docs, firestore, adminAuth, fieldValue, setAdminQuerySize: (value) => { adminQuerySizeOverride = value; } };
 }
@@ -139,4 +145,18 @@ test("rejects malformed role documents without dropping unknown values", async (
   const response = await roleRequest(t, deps, "user-1", { operation: "GRANT", role: "MERCHANT" });
   assert.equal(response.status, 409);
   assert.deepEqual(deps.docs.get("roles/user-1").roles, ["PROFESSIONAL", "OWNER"]);
+});
+
+test("refuses to grant a role to a disabled Auth account", async (t) => {
+  const deps = fixture({ authTargetDisabled: true });
+  const response = await roleRequest(t, deps, "user-1", { operation: "GRANT", role: "MERCHANT" });
+  assert.equal(response.status, 409);
+  assert.deepEqual(deps.docs.get("roles/user-1").roles, ["PROFESSIONAL"]);
+});
+
+test("refuses role changes for a missing Firebase Auth user", async (t) => {
+  const deps = fixture({ authTargetMissing: true });
+  const response = await roleRequest(t, deps, "user-1", { operation: "GRANT", role: "MERCHANT" });
+  assert.equal(response.status, 404);
+  assert.deepEqual(deps.docs.get("roles/user-1").roles, ["PROFESSIONAL"]);
 });
