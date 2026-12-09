@@ -149,6 +149,8 @@ class AdminApiClient(
         try {
             connection = (URL(root + path).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
+                // Never forward Firebase/App Check credentials to a redirect target.
+                instanceFollowRedirects = false
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
                 setRequestProperty("Accept", "application/json")
