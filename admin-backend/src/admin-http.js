@@ -33,12 +33,61 @@ function readJson(req) {
   });
 }
 
-function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
+function createAdminHttpServer({ adminAuth, firestore, fieldValue, appCheck, requireAppCheck = false, rateLimit = {} }) {
   if (!adminAuth || !firestore || !fieldValue) {
     throw new TypeError("Firebase Admin Auth, Firestore and FieldValue are required");
   }
+  if (requireAppCheck && (!appCheck || typeof appCheck.verifyToken !== "function")) {
+    throw new TypeError("App Check verifier is required when App Check enforcement is enabled");
+  }
+
+  const rateWindowMs = Number.isSafeInteger(rateLimit.windowMs) && rateLimit.windowMs >= 1000
+    ? rateLimit.windowMs : 60_000;
+  const ipLimit = Number.isSafeInteger(rateLimit.ipLimit) && rateLimit.ipLimit > 0
+    ? rateLimit.ipLimit : 120;
+  const uidLimit = Number.isSafeInteger(rateLimit.uidLimit) && rateLimit.uidLimit > 0
+    ? rateLimit.uidLimit : 60;
+  const rateBuckets = new Map();
+
+  function consumeRateLimit(key, limit) {
+    const now = Date.now();
+    let bucket = rateBuckets.get(key);
+    if (!bucket || now - bucket.startedAt >= rateWindowMs) {
+      bucket = { startedAt: now, count: 0 };
+      rateBuckets.set(key, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > limit) {
+      const retryAfter = Math.max(1, Math.ceil((rateWindowMs - (now - bucket.startedAt)) / 1000));
+      throw Object.assign(new Error("Too many administrative requests"), {
+        status: 429, code: "RATE_LIMITED", retryAfter,
+      });
+    }
+    if (rateBuckets.size > 10_000) {
+      for (const [bucketKey, value] of rateBuckets) {
+        if (now - value.startedAt >= rateWindowMs) rateBuckets.delete(bucketKey);
+      }
+    }
+  }
 
   async function requireAdmin(req) {
+    const ip = (req.socket && req.socket.remoteAddress) || "unknown";
+    consumeRateLimit("ip:" + ip, ipLimit);
+    if (requireAppCheck) {
+      const appCheckToken = req.headers["x-firebase-appcheck"];
+      if (typeof appCheckToken !== "string" || !appCheckToken.trim()) {
+        throw Object.assign(new Error("App Check token required"), {
+          status: 401, code: "APP_CHECK_REQUIRED",
+        });
+      }
+      try {
+        await appCheck.verifyToken(appCheckToken);
+      } catch {
+        throw Object.assign(new Error("Invalid App Check token"), {
+          status: 401, code: "APP_CHECK_INVALID",
+        });
+      }
+    }
     const header = req.headers.authorization || "";
     const match = /^Bearer ([^\s]+)$/.exec(header);
     if (!match) throw Object.assign(new Error("Authentication required"), { status: 401, code: "UNAUTHENTICATED" });
@@ -53,6 +102,7 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
     if (!role || role.active !== true || !Array.isArray(role.roles) || !role.roles.includes("ADMIN")) {
       throw Object.assign(new Error("Active ADMIN role required"), { status: 403, code: "PERMISSION_DENIED" });
     }
+    consumeRateLimit("uid:" + decoded.uid, uidLimit);
     return { uid: decoded.uid };
   }
 
@@ -701,6 +751,7 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
       return json(res, 200, result);
     } catch (error) {
       const status = error.status || 400;
+      if (status === 429 && error.retryAfter) res.setHeader("retry-after", String(error.retryAfter));
       return json(res, status, { error: error.code || "INVALID_ARGUMENT", message: error.message || "Request failed" });
     }
   });
