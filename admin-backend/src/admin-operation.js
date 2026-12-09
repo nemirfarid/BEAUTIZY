@@ -42,8 +42,9 @@ function normalizeAdminRequest(input) {
     throw new TypeError("INVALID_ARGUMENT: data must be an object");
   }
   // The caller must pass a server-validated allow-listed data shape per action.
-  // Identity, actor, result and timestamps are deliberately not accepted here.
-  for (const forbidden of ["actorUid", "actorRole", "createdAt", "completedAt", "status", "result"]) {
+  // Identity, actor, operation result and timestamps are deliberately not accepted here.
+  // "status" is action data for establishment moderation; action handlers validate its enum.
+  for (const forbidden of ["actorUid", "actorRole", "createdAt", "completedAt", "result"]) {
     if (Object.hasOwn(data, forbidden)) {
       throw new TypeError("INVALID_ARGUMENT: server-owned field in data: " + forbidden);
     }
