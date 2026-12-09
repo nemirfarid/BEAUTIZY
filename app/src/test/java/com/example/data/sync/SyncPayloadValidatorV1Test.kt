@@ -13,7 +13,8 @@ class SyncPayloadValidatorV1Test {
         entityId: String = "category-123",
         occurredAt: String = "2026-12-09T18:00:00Z"
     ) = SyncPayloadEnvelopeV1(
-        schemaVersion, operationId, entityType, entityId, operation, occurredAt, data
+        schemaVersion, operationId, SyncPayloadEntityV1(entityType, entityId),
+        operation, occurredAt, data
     )
 
     @Test
