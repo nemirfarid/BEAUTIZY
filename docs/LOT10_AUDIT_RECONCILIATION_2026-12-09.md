@@ -459,3 +459,31 @@ Le client Android continue d'utiliser Room et la Sync Outbox. La nouvelle collec
 - Test Firebase Emulator : pagination, filtre acteur et filtre action sur de vrais documents Firestore synthétiques.
 
 **Limite :** aucun test de charge ni contrôle de débit n'est ajouté ; les index Firestore requis par le tri doivent être vérifiés lors de l'exécution sur l'émulateur et avant tout déploiement.
+
+
+## LOT10-O — Protection des requêtes administratives
+
+### Limitation de débit
+
+- Fenêtre fixe en mémoire par IP et par UID ADMIN vérifié.
+- Valeurs par défaut : 120 requêtes/IP et 60 requêtes/administrateur sur 60 secondes.
+- Variables : `ADMIN_RATE_WINDOW_MS`, `ADMIN_RATE_IP_LIMIT`, `ADMIN_RATE_UID_LIMIT`.
+- Réponse HTTP 429 avec `Retry-After`.
+- Nettoyage des anciennes entrées lorsque la table dépasse 10 000 clés.
+
+### App Check
+
+- Option `REQUIRE_APP_CHECK=true`.
+- Vérification de `X-Firebase-AppCheck` par Firebase Admin avant la vérification du token Firebase Auth.
+- Refus fail-closed si le jeton manque ou est invalide ; refus au démarrage si le vérificateur n'est pas configuré.
+- L'environnement emulator-only garde cette option désactivée par défaut, car les émulateurs Auth/Firestore ne fournissent pas de jetons App Check.
+
+### Tests ajoutés
+
+Trois tests unitaires : dépassement de quota et Retry-After, refus d'un App Check absent, refus d'un App Check invalide et refus de démarrer sans vérificateur.
+
+### Limites
+
+Le limiteur est en mémoire et par processus ; une production multi-instance devra utiliser un proxy/API gateway ou un stockage partagé avec quotas atomiques. Les tests App Check utilisent un vérificateur simulé : un vrai jeton et une validation sur environnement de staging restent nécessaires. Aucun déploiement n'est effectué.
+
+**Statut LOT10-O : garde-fous locaux ajoutés ; CI en attente de validation.**
