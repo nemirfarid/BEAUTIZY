@@ -160,3 +160,11 @@ test("refuses role changes for a missing Firebase Auth user", async (t) => {
   assert.equal(response.status, 404);
   assert.deepEqual(deps.docs.get("roles/user-1").roles, ["PROFESSIONAL"]);
 });
+
+test("refuses to revoke a role when no role document exists", async (t) => {
+  const deps = fixture();
+  deps.docs.delete("roles/user-1");
+  const response = await roleRequest(t, deps, "user-1", { operation: "REVOKE", role: "MERCHANT" });
+  assert.equal(response.status, 404);
+  assert.equal(deps.docs.has("roles/user-1"), false);
+});
