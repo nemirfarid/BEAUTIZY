@@ -170,3 +170,47 @@ Tant que l'API n'est pas déployée et testée, l'interface doit continuer d'ind
 ### Protection du dernier administrateur
 
 Le scénario Emulator lance simultanément deux suspensions réciproques entre deux administrateurs actifs. Une seule doit réussir ; l'autre identité doit rester active, ce qui vérifie la protection contre la révocation simultanée de tous les administrateurs.
+
+## LOT10-Q — Audit de préparation à l'intégration Android
+
+Date : 2026-12-09
+
+### Constat vérifié dans le code
+
+- `AdminModerationScreen` reçoit des listes issues des flux Room pour les catégories et le journal d'audit.
+- Les actions Android `adminToggleUserStatus`, `adminToggleUserVerified`, `adminAddCategory` et `adminToggleCategory` écrivent dans Room, ajoutent un enregistrement à `admin_audit_logs` local et déposent une opération dans `sync_outbox`.
+- Ces actions ne font pas d'appel HTTP vers `admin-backend`.
+- L'API backend reste limitée à l'émulateur et n'a ni URL hébergée ni configuration de production.
+- Le modèle Room `AdminAuditLogEntity` est un journal local (horodatage local, libellés et notes) ; il ne constitue pas une copie du schéma serveur `admin_audit_logs/{requestId}`.
+- Le endpoint serveur de catégories écrit dans `admin_categories/{id}`, mais aucun mécanisme de projection/synchronisation vers Room ou `BeautizyCatalog` n'a été trouvé dans ce flux.
+
+### Correction de vérité de l'interface
+
+Les messages de confirmation après modération d'établissement et création de catégorie indiquent maintenant explicitement que l'enregistrement est local et que la synchronisation serveur n'est pas disponible. Le message de statut utilisateur indiquait déjà un traitement administratif local.
+
+### Matrice d'intégration
+
+| Domaine | Android actuel | Backend local | État |
+|---|---|---|---|
+| Authentification ADMIN | Session Firebase + vérification de rôle distante existante | Token Firebase vérifié, rôle relu côté serveur | Partiellement raccordé ; aucun client HTTP Admin |
+| Suspension utilisateur | Room + outbox | Route suspend + Auth/Firestore Emulator | Non connecté |
+| Vérification utilisateur | Room + outbox | Aucun endpoint de vérification métier dédié | Non couvert |
+| Modération établissement | Room + outbox | Route de modération locale | Non connecté |
+| Catégories | Room + outbox | Route versionnée `admin_categories` | Non connecté ; aucune projection catalogue |
+| Journal d'audit | Room local | GET paginé `/v1/admin/audit` | Deux modèles distincts, non synchronisés |
+| Reprise des opérations | Outbox locale générique | Opération idempotente + worker de suspension non planifié | Non raccordé |
+
+### Décision de sécurité
+
+Ne pas brancher les boutons Android sur une URL inventée, ne pas marquer une opération comme distante après une écriture Room, et ne pas envoyer l'outbox générique au backend sans adaptateur typé, idempotence, version attendue et mapping d'état explicite. Les statuts locaux et distants doivent rester séparés.
+
+### Conditions avant intégration réelle
+
+1. Définir un contrat Kotlin typé (requête/réponse/erreur) et un client HTTP avec Firebase ID token frais.
+2. Ajouter une gestion d'état `LOCAL_ONLY`, `PENDING_SERVER`, `SUCCEEDED`, `FAILED` sans confondre Room et Firestore.
+3. Définir le mapping entre `AdminAuditLogEntity` local et l'audit serveur, sans fusionner les deux sources.
+4. Ajouter des tests Android de refus hors-ligne, token expiré, 401/403/409/429, timeout et reprise idempotente.
+5. Choisir et valider explicitement l'hébergement et le projet Firebase avant toute URL de production.
+6. Ajouter un endpoint dédié de vérification de professionnel/établissement si cette action doit être administrative côté serveur ; la modération actuelle n'est pas une vérification documentaire.
+
+Aucune intégration HTTP, aucun changement de schéma Room, aucun déploiement et aucune fusion ne sont réalisés dans LOT10-Q.
