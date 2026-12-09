@@ -97,12 +97,12 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue, appCheck, req
     } catch {
       throw Object.assign(new Error("Invalid or revoked token"), { status: 401, code: "UNAUTHENTICATED" });
     }
+    consumeRateLimit("uid:" + decoded.uid, uidLimit);
     const roleSnap = await firestore.collection("roles").doc(decoded.uid).get();
     const role = roleSnap.exists ? roleSnap.data() : null;
     if (!role || role.active !== true || !Array.isArray(role.roles) || !role.roles.includes("ADMIN")) {
       throw Object.assign(new Error("Active ADMIN role required"), { status: 403, code: "PERMISSION_DENIED" });
     }
-    consumeRateLimit("uid:" + decoded.uid, uidLimit);
     return { uid: decoded.uid };
   }
 
