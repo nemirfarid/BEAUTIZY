@@ -346,31 +346,136 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
     });
   }
 
+  async function moderateEstablishment(actor, body, establishmentId) {
+    const data = body && body.data;
+    const status = data && data.status;
+    const allowedStatuses = new Set(["PENDING", "VERIFIED", "SUSPENDED"]);
+    if (!allowedStatuses.has(status) || Object.keys(data || {}).some((key) => key !== "status")) {
+      throw Object.assign(new Error("data.status must be PENDING, VERIFIED, or SUSPENDED"), {
+        status: 400, code: "INVALID_ARGUMENT",
+      });
+    }
+    const request = normalizeAdminRequest({
+      ...body,
+      action: "ESTABLISHMENT_MODERATE",
+      targetType: "ESTABLISHMENT",
+      targetId: establishmentId,
+      data: { status },
+    });
+    const actorRef = firestore.collection("roles").doc(actor.uid);
+    const establishmentRef = firestore.collection("establishments").doc(establishmentId);
+    // Moderation is deliberately stored separately from the public establishment profile.
+    const moderationRef = firestore.collection("establishment_moderation").doc(establishmentId);
+    const operationRef = firestore.collection("admin_operations").doc(request.requestId);
+    const auditRef = firestore.collection("admin_audit_logs").doc(request.requestId);
+
+    return firestore.runTransaction(async (tx) => {
+      const [actorSnap, establishmentSnap, moderationSnap, operationSnap] = await Promise.all([
+        tx.get(actorRef), tx.get(establishmentRef), tx.get(moderationRef), tx.get(operationRef),
+      ]);
+      const actorRole = actorSnap.exists ? actorSnap.data() : null;
+      if (!actorRole || actorRole.active !== true ||
+          !Array.isArray(actorRole.roles) || !actorRole.roles.includes("ADMIN")) {
+        throw Object.assign(new Error("Admin role is no longer active"), {
+          status: 403, code: "PERMISSION_DENIED",
+        });
+      }
+      if (!establishmentSnap.exists) {
+        throw Object.assign(new Error("Establishment not found"), { status: 404, code: "NOT_FOUND" });
+      }
+      if (operationSnap.exists) {
+        const previous = operationSnap.data();
+        if (previous.fingerprint !== request.fingerprint) {
+          throw Object.assign(new Error("Idempotency key reused with different payload"), {
+            status: 409, code: "CONFLICT",
+          });
+        }
+        return { requestId: request.requestId, status: previous.status, version: previous.resultVersion };
+      }
+
+      const before = moderationSnap.exists ? moderationSnap.data() : null;
+      const currentVersion = before && Number.isSafeInteger(before.version) ? before.version : 0;
+      if (request.expectedVersion !== null && request.expectedVersion !== currentVersion) {
+        throw Object.assign(new Error("Moderation version changed"), { status: 409, code: "CONFLICT" });
+      }
+      const previousStatus = before && allowedStatuses.has(before.status) ? before.status : "PENDING";
+      const now = fieldValue.serverTimestamp();
+      const nextVersion = currentVersion + 1;
+      const next = {
+        establishmentId,
+        status,
+        version: nextVersion,
+        reason: request.reason,
+        actorUid: actor.uid,
+        updatedAt: now,
+      };
+      const operationDoc = {
+        requestId: request.requestId,
+        fingerprint: request.fingerprint,
+        action: request.action,
+        targetType: request.targetType,
+        targetId: establishmentId,
+        actorUid: actor.uid,
+        reason: request.reason,
+        status: "SUCCEEDED",
+        resultVersion: nextVersion,
+        createdAt: now,
+        completedAt: now,
+      };
+      const audit = {
+        schemaVersion: 1,
+        requestId: request.requestId,
+        action: request.action,
+        actorUid: actor.uid,
+        completedByUid: actor.uid,
+        targetType: "ESTABLISHMENT",
+        targetId: establishmentId,
+        reason: request.reason,
+        before: { status: previousStatus, version: currentVersion },
+        after: { status, version: nextVersion },
+        status: "SUCCEEDED",
+        createdAt: now,
+        completedAt: now,
+      };
+      if (moderationSnap.exists) tx.update(moderationRef, next);
+      else tx.create(moderationRef, next);
+      tx.create(operationRef, operationDoc);
+      tx.create(auditRef, audit);
+      return { requestId: request.requestId, status: "SUCCEEDED", version: nextVersion };
+    });
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
       if (req.method === "GET" && req.url === "/health") {
         return json(res, 200, { status: "ok", mode: "admin-backend" });
       }
       const roleMatch = /^\/v1\/admin\/users\/([^/]+)\/roles$/.exec(req.url || "");
+      const moderationMatch = /^\/v1\/admin\/establishments\/([^/]+)\/moderation$/.exec(req.url || "");
       const match = /^\/v1\/admin\/users\/([^/]+)\/(suspend|reactivate)$/.exec(req.url || "");
-      if (!roleMatch && (req.method !== "POST" || !match)) {
+      if (!roleMatch && !moderationMatch && (req.method !== "POST" || !match)) {
         return json(res, 404, { error: "NOT_FOUND" });
       }
       if (roleMatch && req.method !== "PUT") {
         return json(res, 405, { error: "METHOD_NOT_ALLOWED" });
       }
-      const targetUid = decodeURIComponent((roleMatch || match)[1]);
+      if (moderationMatch && req.method !== "POST") {
+        return json(res, 405, { error: "METHOD_NOT_ALLOWED" });
+      }
+      const targetId = decodeURIComponent((roleMatch || moderationMatch || match)[1]);
       const action = match ? match[2] : null;
-      if (!targetUid || targetUid.length > 128 || /[\\/]/.test(targetUid)) {
+      if (!targetId || targetId.length > 128 || /[\\/]/.test(targetId)) {
         return json(res, 400, { error: "INVALID_ARGUMENT" });
       }
       const actor = await requireAdmin(req);
       const body = await readJson(req);
       const result = roleMatch
-        ? await updateUserRole(actor, body, targetUid)
-        : action === "suspend"
-          ? await suspendUser(actor, body, targetUid)
-          : await reactivateUser(actor, body, targetUid);
+        ? await updateUserRole(actor, body, targetId)
+        : moderationMatch
+          ? await moderateEstablishment(actor, body, targetId)
+          : action === "suspend"
+            ? await suspendUser(actor, body, targetId)
+            : await reactivateUser(actor, body, targetId);
       return json(res, 200, result);
     } catch (error) {
       const status = error.status || 400;
