@@ -124,7 +124,7 @@ async function moderationRequest(t, deps, data, requestId = "a7e9e3e2-ec11-4a7a-
 test("establishment moderation writes separate state, operation and immutable before-after audit", async (t) => {
   const deps = moderationFixture();
   const response = await moderationRequest(t, deps, { status: "VERIFIED" });
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, await response.clone().text());
   assert.deepEqual(await response.json(), {
     requestId: "a7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1",
     status: "SUCCEEDED",
@@ -151,7 +151,7 @@ test("establishment moderation rejects unknown states and unknown payload fields
 test("establishment moderation rejects missing public establishments", async (t) => {
   const deps = moderationFixture({ establishmentExists: false });
   const response = await moderationRequest(t, deps, { status: "SUSPENDED" });
-  assert.equal(response.status, 404);
+  assert.equal(response.status, 404, await response.clone().text());
   assert.equal(deps.docs.has("establishment_moderation/est-123"), false);
 });
 
