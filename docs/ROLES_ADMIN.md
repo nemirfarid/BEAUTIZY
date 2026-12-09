@@ -7,8 +7,7 @@ le document Firestore `roles/{uid}`. Budget 0 DA, compatible plan **Spark** grat
 - Sans document `roles/{uid}` (ou avec `active` ≠ `true`), l'utilisateur est **CUSTOMER** uniquement.
 - **Aucun accès ADMIN par défaut**, ni en local ni côté serveur.
 - Les règles Firestore interdisent toute création, modification ou suppression de `roles/**`
-  depuis l'application, **y compris pour un admin connecté dans l'app**. Seule la console Firebase
-  (privilèges administrateur, hors règles) peut écrire ces documents.
+  depuis l'application, **y compris pour un admin connecté dans l'app**. Les écritures privilégiées doivent passer par la console Firebase ou un backend Admin SDK de confiance ; le nouvel adaptateur LOT10-J reste local aux émulateurs et n'est pas déployé.
 - Un utilisateur ne peut lire que son propre document ; un ADMIN actif peut lire tous les documents.
 - L'application relit le document à chaque connexion et à chaque démarrage ; à la déconnexion,
   la session repasse en CUSTOMER uniquement.
@@ -23,6 +22,12 @@ Collection `roles`, identifiant du document = **UID Firebase Auth** de l'utilisa
 | `establishmentIds` | tableau de chaînes | `["est_oran_vero_akid"]` | Salons que ce PRO peut modifier (côté serveur) |
 | `merchantShopIds` | tableau de chaînes | `["shop_vero_botanica_dz"]` | Boutiques du MARCHAND |
 | `note` | chaîne (facultatif) | `"Validé le 06/12 par NEMIR"` | Traçabilité manuelle |
+
+## Attribution et révocation
+
+Le modèle officiel reste limité à `PROFESSIONAL`, `MERCHANT` et `ADMIN` ; `CUSTOMER` est implicite. Le backend local LOT10-J expose `PUT /v1/admin/users/{uid}/roles` avec une opération `GRANT` ou `REVOKE`. Il interdit les changements sur son propre compte, protège le dernier ADMIN actif, conserve les associations existantes et écrit l'opération ainsi que l'audit dans une transaction Firestore. Il ne modifie pas `establishmentIds` ni `merchantShopIds`.
+
+Tant que ce backend n'est pas hébergé et validé avec les émulateurs, utiliser uniquement la procédure manuelle ci-dessous sur un projet de test autorisé.
 
 ## Attribuer un rôle (console Firebase)
 1. Console Firebase → **Authentication** → onglet Utilisateurs → copier l'**UID** de la personne.
