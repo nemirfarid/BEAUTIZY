@@ -148,3 +148,12 @@ Tant que l'API n'est pas déployée et testée, l'interface doit continuer d'ind
 ## Consultation paginée des audits
 
 `GET /v1/admin/audit` est réservé à un ADMIN authentifié. Paramètres : `limit` (1–100), `cursor`, filtres exacts `action`, `actorUid`, `targetType`, `targetId`, `status`, bornes ISO `from` et `to`. Tri : `createdAt` décroissant puis identifiant décroissant. Réponse : `items`, `nextCursor`, `scanned`. Les champs de sortie sont explicitement autorisés ; aucune route de modification/suppression d'audit n'est exposée. Chaque requête est limitée à 1 000 documents parcourus.
+
+## Protection des requêtes (LOT10-O)
+
+- Limiteur à fenêtre fixe en mémoire : 120 requêtes/IP et 60 requêtes/UID ADMIN sur 60 secondes par défaut ; paramètres configurables par variables d'environnement.
+- Réponse de dépassement : HTTP 429, code `RATE_LIMITED`, en-tête `Retry-After`.
+- Limiteur par processus uniquement : pas de coordination entre instances, pas de persistance après redémarrage.
+- App Check facultatif dans l'adaptateur, activé par `REQUIRE_APP_CHECK=true`. Si activé, l'en-tête `X-Firebase-AppCheck` est obligatoire et validé par Firebase Admin avant l'authentification Firebase. Les échecs sont bloquants.
+- L'entrée emulator-only le laisse désactivé par défaut ; le SDK Emulator Auth/Firestore ne fournit pas d'émulateur App Check. Les tests unitaires vérifient le refus des jetons manquants/invalides via un vérificateur simulé, pas un vrai jeton App Check.
+
