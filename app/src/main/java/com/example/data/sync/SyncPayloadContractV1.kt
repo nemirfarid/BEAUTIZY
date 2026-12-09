@@ -12,11 +12,15 @@ import java.util.UUID
 data class SyncPayloadEnvelopeV1(
     val schemaVersion: Int,
     val operationId: String,
-    val entityType: String,
-    val entityId: String,
+    val entity: SyncPayloadEntityV1,
     val operation: String,
     val occurredAt: String,
     val data: SyncPayloadDataV1
+)
+
+data class SyncPayloadEntityV1(
+    val type: String,
+    val id: String
 )
 
 sealed interface SyncPayloadDataV1
@@ -70,7 +74,7 @@ object SyncPayloadValidatorV1 {
             return invalid(SyncPayloadValidationErrorV1.INVALID_OPERATION_ID)
         }
 
-        if (!entityIdPattern.matches(envelope.entityId)) {
+        if (!entityIdPattern.matches(envelope.entity.id)) {
             return invalid(SyncPayloadValidationErrorV1.INVALID_ENTITY_ID)
         }
         if (!timestampPattern.matches(envelope.occurredAt)) {
@@ -79,7 +83,7 @@ object SyncPayloadValidatorV1 {
 
         return when (envelope.operation) {
             "category.upsert" -> {
-                if (envelope.entityType != "category" || envelope.data !is CategoryUpsertDataV1) {
+                if (envelope.entity.type != "category" || envelope.data !is CategoryUpsertDataV1) {
                     invalid(SyncPayloadValidationErrorV1.OPERATION_ENTITY_MISMATCH)
                 } else if (!isValidCategoryUpsert(envelope.data)) {
                     invalid(SyncPayloadValidationErrorV1.INVALID_DATA)
@@ -88,12 +92,12 @@ object SyncPayloadValidatorV1 {
                 }
             }
             "category.toggle" -> if (
-                envelope.entityType == "category" && envelope.data is CategoryToggleDataV1
+                envelope.entity.type == "category" && envelope.data is CategoryToggleDataV1
             ) SyncPayloadValidationResultV1.Valid
             else invalid(SyncPayloadValidationErrorV1.OPERATION_ENTITY_MISMATCH)
 
             "establishment.moderation" -> {
-                if (envelope.entityType != "establishment" ||
+                if (envelope.entity.type != "establishment" ||
                     envelope.data !is EstablishmentModerationDataV1
                 ) {
                     invalid(SyncPayloadValidationErrorV1.OPERATION_ENTITY_MISMATCH)
