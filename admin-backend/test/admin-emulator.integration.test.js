@@ -292,8 +292,9 @@ test("admin HTTP integration against Auth + Firestore emulators", {
       const response = await fetch(baseUrl + "/v1/admin/audit?" + params.toString(), {
         headers: { authorization: "Bearer " + admin.token },
       });
-      assert.equal(response.status, 200, await response.text());
-      const body = await response.json();
+      const responseText = await response.text();
+      assert.equal(response.status, 200, responseText);
+      const body = JSON.parse(responseText);
       collected.push(...body.items.filter((item) => ids.includes(item.id)).map((item) => item.id));
       cursor = body.nextCursor;
       if (!cursor) break;
