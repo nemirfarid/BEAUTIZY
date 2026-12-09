@@ -50,6 +50,14 @@ data class AdminAuditPage(
     val scanned: Int
 )
 
+private val ADMIN_AUDIT_FILTER_KEYS = setOf(
+    "action", "actorUid", "targetType", "targetId", "status", "from", "to"
+)
+
+/** Prevent arbitrary query keys from overriding pagination or reaching the admin API. */
+internal fun hasOnlyAllowedAdminAuditFilters(filters: Set<String>): Boolean =
+    filters.all { it in ADMIN_AUDIT_FILTER_KEYS }
+
 /**
  * LOT10-R transport foundation only.
  *
@@ -90,6 +98,9 @@ class AdminApiClient(
         filters: Map<String, String> = emptyMap()
     ): AdminApiResult<AdminAuditPage> {
         if (limit !in 1..100) return invalid("limit must be between 1 and 100")
+        if (!hasOnlyAllowedAdminAuditFilters(filters.keys)) {
+            return invalid("unsupported audit filter")
+        }
         val query = linkedMapOf("limit" to limit.toString())
         if (!cursor.isNullOrBlank()) query["cursor"] = cursor
         query.putAll(filters.filterValues { it.isNotBlank() })
