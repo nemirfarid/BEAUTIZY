@@ -338,8 +338,8 @@ class DzUltraPremiumProTest {
                         orders = sampleOrders,
                         strings = strings,
                         onUpdateEstablishmentStatus = { _, _, _, _, _ -> },
-                        onToggleUserStatus = {},
-                        onToggleUserVerified = {},
+                        onToggleUserStatus = { _, _ -> },
+                        onToggleUserVerified = { _, _ -> },
                         onAddCategory = { _, _, _ -> },
                         onToggleCategory = {}
                     )
