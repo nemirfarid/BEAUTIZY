@@ -3,7 +3,8 @@
   "private": true,
   "description": "Firestore security rules tests, run ONLY against the local Firestore emulator (never production).",
   "scripts": {
-    "test:rules": "firebase emulators:exec --only firestore --project demo-beautizy \"node --test firestore.test.js\""
+    "test:rules": "firebase emulators:exec --only firestore --project demo-beautizy \"node --test firestore.test.js\"",
+    "test:admin-emulator": "firebase emulators:exec --only auth,firestore --project demo-beautizy-admin \"cd admin-backend && npm run test:emulator\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "6.0.0",
