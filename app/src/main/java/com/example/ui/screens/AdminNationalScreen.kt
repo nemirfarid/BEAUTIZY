@@ -27,8 +27,11 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -81,8 +84,8 @@ fun AdminModerationScreen(
     orders: List<OrderEntity>,
     strings: BilingualStrings,
     onUpdateEstablishmentStatus: (String, String, Int, String, String) -> Unit,
-    onToggleUserStatus: (AdminUserEntity) -> Unit,
-    onToggleUserVerified: (AdminUserEntity) -> Unit,
+    onToggleUserStatus: (AdminUserEntity, String) -> Unit,
+    onToggleUserVerified: (AdminUserEntity, String) -> Unit,
     onAddCategory: (String, String, String) -> Unit,
     onToggleCategory: (AdminCategoryEntity) -> Unit
 ) {
@@ -91,6 +94,8 @@ fun AdminModerationScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var feedbackMsg by remember { mutableStateOf<String?>(null) }
+    var pendingUserAction by remember { mutableStateOf<Pair<AdminUserEntity, Boolean>?>(null) }
+    var adminDecisionReason by remember { mutableStateOf("") }
 
     val tabs = listOf(
         strings.adminTabStats,
@@ -161,20 +166,12 @@ fun AdminModerationScreen(
                 strings = strings,
                 users = adminUsers,
                 onToggleUserStatus = { u ->
-                    onToggleUserStatus(u)
-                    feedbackMsg = strings.pick(
-                        "Statut du compte mis à jour et journalisé.",
-                        "تم تحديث حالة الحساب وتسجيلها.",
-                        "Account status updated and audited."
-                    )
+                    adminDecisionReason = ""
+                    pendingUserAction = u to false
                 },
                 onToggleUserVerified = { u ->
-                    onToggleUserVerified(u)
-                    feedbackMsg = strings.pick(
-                        "Badge de vérification mis à jour.",
-                        "تم تحديث شارة التوثيق.",
-                        "Verification status updated."
-                    )
+                    adminDecisionReason = ""
+                    pendingUserAction = u to true
                 }
             )
 
@@ -195,6 +192,76 @@ fun AdminModerationScreen(
             4 -> AdminAuditLogTab(
                 strings = strings,
                 logs = adminAuditLogs
+            )
+        }
+
+        pendingUserAction?.let { (user, isVerificationAction) ->
+            AlertDialog(
+                onDismissRequest = {
+                    pendingUserAction = null
+                    adminDecisionReason = ""
+                },
+                title = {
+                    Text(
+                        if (isVerificationAction) {
+                            strings.pick("Motif de vérification", "سبب التوثيق", "Verification reason")
+                        } else {
+                            strings.pick("Motif de changement de statut", "سبب تغيير الحالة", "Account status decision reason")
+                        }
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            strings.pick(
+                                "Saisissez un motif officiel (4 caractères minimum). Il sera ajouté au journal local.",
+                                "أدخل سبباً رسمياً (4 أحرف على الأقل). سيُضاف إلى السجل المحلي.",
+                                "Enter an official reason (at least 4 characters). It will be added to the local audit log."
+                            ),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        TextField(
+                            value = adminDecisionReason,
+                            onValueChange = { adminDecisionReason = it },
+                            singleLine = false,
+                            label = {
+                                Text(strings.pick("Motif obligatoire", "السبب إلزامي", "Required reason"))
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = adminDecisionReason.trim().length >= 4,
+                        onClick = {
+                            if (isVerificationAction) {
+                                onToggleUserVerified(user, adminDecisionReason.trim())
+                            } else {
+                                onToggleUserStatus(user, adminDecisionReason.trim())
+                            }
+                            pendingUserAction = null
+                            adminDecisionReason = ""
+                            feedbackMsg = strings.pick(
+                                "Demande transmise au traitement administratif local.",
+                                "تم إرسال الطلب إلى المعالجة الإدارية المحلية.",
+                                "Request submitted to local administrative processing."
+                            )
+                        }
+                    ) {
+                        Text(strings.pick("Confirmer", "تأكيد", "Confirm"))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            pendingUserAction = null
+                            adminDecisionReason = ""
+                        }
+                    ) {
+                        Text(strings.pick("Annuler", "إلغاء", "Cancel"))
+                    }
+                }
             )
         }
     }
