@@ -9,6 +9,7 @@ This is an executable Node.js HTTP adapter using Firebase Admin SDK. It is inten
 - `POST /v1/admin/users/:uid/reactivate`
 - `PUT /v1/admin/users/:uid/roles`
 - `POST /v1/admin/establishments/:id/moderation`
+- `PUT /v1/admin/categories/:id`
 
 The routes verify a Firebase ID token (including revocation check), resolve the actor UID only from the verified token, check `roles/{uid}` for an active ADMIN, and recheck the actor role inside Firestore transactions. Suspension marks the target role inactive before disabling Firebase Auth. Reactivation enables Firebase Auth first while the Firestore role remains inactive, then activates the role in a final transaction. Reactivation reserves a per-user pending-operation marker to prevent concurrent requests from racing. Both flows use idempotent operation records and immutable audit entries. The last active ADMIN cannot be suspended. Failures leave Firestore access closed and the operation PENDING for same-request retry.
 
@@ -30,6 +31,10 @@ It rejects self role changes, malformed role documents, stale `expectedVersion` 
 ## Establishment moderation
 
 `POST /v1/admin/establishments/:id/moderation` accepts only `PENDING`, `VERIFIED`, or `SUSPENDED` in `data.status`, with a required reason and optional `expectedVersion`. It verifies an existing public `establishments/{id}` document and rechecks the active ADMIN role inside the transaction. The moderation state is stored separately in `establishment_moderation/{id}`; the public profile is not rewritten. An idempotent operation and immutable before/after audit entry are committed in the same Firestore transaction. The route does not validate business registration documents; it records the administrator's decision only.
+
+## National category management
+
+`PUT /v1/admin/categories/:id` creates or updates a record in `admin_categories/{id}` using the same fields as the observed Room `AdminCategoryEntity`: `nameFr`, `nameAr`, `nameEn`, `isActive`, and `sortOrder`. All fields are validated; `expectedVersion` is mandatory (0 for creation, current version for update). Each mutation rechecks the active ADMIN role and atomically writes the versioned category, idempotent operation, and immutable before/after audit. This endpoint does not yet replace the Android Room/outbox workflow or publish categories into the client-facing `BeautizyCatalog`/Firestore establishment filters.
 
 ## Current limitations
 
