@@ -487,3 +487,21 @@ Quatre tests unitaires : dépassement de quota IP et Retry-After, quota UID avan
 Le limiteur est en mémoire et par processus ; une production multi-instance devra utiliser un proxy/API gateway ou un stockage partagé avec quotas atomiques. Les tests App Check utilisent un vérificateur simulé : un vrai jeton et une validation sur environnement de staging restent nécessaires. Aucun déploiement n'est effectué.
 
 **Statut LOT10-O : garde-fous locaux ajoutés ; CI en attente de validation.**
+
+
+## LOT10-P — Concurrence, idempotence et pagination
+
+### Tests Emulator ajoutés
+
+1. **Idempotence concurrente :** deux requêtes simultanées identiques de création de catégorie, avec le même requestId, doivent laisser une catégorie en version 1 et une seule opération/audit.
+2. **Conflit optimiste :** deux modifications concurrentes avec le même expectedVersion doivent produire exactement un succès et un HTTP 409 ; la catégorie passe uniquement à la version 2.
+3. **Pagination à horodatages égaux :** quatre entrées d'audit ayant le même createdAt sont parcourues par pages de deux ; aucun doublon ni perte, ordre secondaire déterministe par ID.
+4. **Curseur invalide :** les caractères hors base64url et les encodages non canoniques sont rejetés avant la lecture de la collection d'audit.
+
+### Durcissement du curseur
+
+Le décodage du curseur vérifie désormais l'alphabet base64url et le réencodage canonique, en plus de contrôler l'identifiant de document et l'existence de l'entrée d'audit.
+
+### Statut
+
+Les scénarios sont ajoutés aux tests unitaires et Firebase Emulator. **Non validés tant que la CI du commit courant n'est pas terminée avec succès.** Aucun déploiement, aucune fusion dans main.
