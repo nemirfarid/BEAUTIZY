@@ -241,3 +241,35 @@ Ce noyau est un composant de domaine local, pas une API ni une barrière de séc
 Le job CI dédié est ajouté, mais sa validation sur le commit final reste en attente de l'exécution GitHub Actions. Les résultats des anciens runs ne valident pas ce code. Aucun déploiement, secret, service payant ou merge vers `main`.
 
 **Statut LOT10-F : noyau de domaine et tests ajoutés ; validation CI en attente ; aucun backend distant opérationnel.**
+
+
+## LOT10-G — Premier adaptateur HTTP Firebase Admin (émulateurs uniquement)
+
+### Code ajouté
+
+- `admin-backend/src/admin-http.js` : serveur HTTP Node natif avec `GET /health` et `POST /v1/admin/users/:uid/suspend`.
+- `admin-backend/src/index.js` : point d'entrée Firebase Admin SDK qui refuse de démarrer si les émulateurs Auth et Firestore ne sont pas configurés ou si l'ID projet ne commence pas par `demo-`. Écoute uniquement sur `127.0.0.1`.
+- `admin-backend/package.json` : dépendance isolée `firebase-admin` version 13.4.0.
+- `admin-backend/test/admin-http.test.js` : smoke test HTTP local du health-check et du refus de route inconnue.
+- CI : installation isolée des dépendances du backend et exécution des tests du package.
+
+### Contrôles du flux de suspension
+
+- Vérification du Firebase ID token avec contrôle de révocation.
+- UID acteur issu exclusivement du token vérifié.
+- Contrôle du rôle ADMIN actif avant traitement et nouvelle vérification dans la transaction.
+- Refus de l'auto-suspension et protection contre la suspension du dernier ADMIN actif.
+- Réservation idempotente dans `admin_operations` ; une même clé avec une autre empreinte est refusée.
+- Verrouillage du rôle Firestore avant désactivation Firebase Auth (fail closed).
+- En cas d'échec Auth, le compte reste verrouillé côté règles et l'opération reste PENDING ; répétition de la même requête peut reprendre l'étape Auth.
+- Création du document `admin_audit_logs/{requestId}` seulement après succès, sans mise à jour ultérieure du document d'audit.
+
+### Limites et risques résiduels
+
+Ce n'est pas un service de production. Le point d'entrée est explicitement bloqué hors émulateurs. Le flux n'a pas encore de worker durable, de limitation de débit, de validation App Check, de politique complète de reprise/compensation, ni de tests d'intégration Auth+Firestore Emulator. Les routes de réactivation, attribution/révocation de rôles, modération, catalogue et pagination d'audit ne sont pas implémentées. Le client Android n'est pas connecté.
+
+### Validation
+
+La CI doit encore valider le package et les changements sur le commit final. Aucun secret, compte de service, projet Firebase réel, déploiement, dépense ou merge vers `main`.
+
+**Statut LOT10-G : adaptateur backend de suspension écrit et verrouillé en mode émulateur ; non validé en intégration et non prêt pour production.**
