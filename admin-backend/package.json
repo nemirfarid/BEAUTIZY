@@ -1,0 +1,17 @@
+{
+  "name": "beautizy-admin-backend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local-first administrative backend adapter for BEAUTIZY",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "firebase-admin": "13.4.0"
+  }
+}
