@@ -23,18 +23,22 @@ class SyncPayloadValidatorV1Test {
     }
 
     @Test
-    fun acceptsCategoryToggleAndEstablishmentModerationShapes() {
+    fun acceptsCategoryToggleAndKnownModerationStatuses() {
         assertEquals(SyncPayloadValidationResultV1.Valid,
             SyncPayloadValidatorV1.validate(envelope(
                 operation = "category.toggle",
                 data = CategoryToggleDataV1(false)
             )))
-        assertEquals(SyncPayloadValidationResultV1.Valid,
-            SyncPayloadValidatorV1.validate(envelope(
-                operation = "establishment.moderation",
-                entityType = "establishment",
-                data = EstablishmentModerationDataV1("APPROVED")
-            )))
+        listOf("PENDING", "VERIFIED", "SUSPENDED").forEach { status ->
+            assertEquals(
+                SyncPayloadValidationResultV1.Valid,
+                SyncPayloadValidatorV1.validate(envelope(
+                    operation = "establishment.moderation",
+                    entityType = "establishment",
+                    data = EstablishmentModerationDataV1(status)
+                ))
+            )
+        }
     }
 
     @Test
@@ -79,20 +83,20 @@ class SyncPayloadValidatorV1Test {
             (SyncPayloadValidatorV1.validate(envelope(
                 operation = "establishment.moderation",
                 entityType = "category",
-                data = EstablishmentModerationDataV1("APPROVED")
+                data = EstablishmentModerationDataV1("VERIFIED")
             )) as SyncPayloadValidationResultV1.Invalid).error
         )
     }
 
     @Test
-    fun rejectsInvalidCategoryLabelsAndSortOrder() {
+    fun rejectsInvalidCategoryData() {
         val blankLabel = envelope(data = CategoryUpsertDataV1(" ", null, null, true, 1))
         val longLabel = envelope(data = CategoryUpsertDataV1("x".repeat(121), null, null, true, 1))
         val invalidOrder = envelope(data = CategoryUpsertDataV1("Coiffure", null, null, true, -1))
 
         listOf(blankLabel, longLabel, invalidOrder).forEach { candidate ->
             assertEquals(
-                SyncPayloadValidationErrorV1.OPERATION_ENTITY_MISMATCH,
+                SyncPayloadValidationErrorV1.INVALID_DATA,
                 (SyncPayloadValidatorV1.validate(candidate) as
                     SyncPayloadValidationResultV1.Invalid).error
             )
@@ -100,18 +104,18 @@ class SyncPayloadValidatorV1Test {
     }
 
     @Test
-    fun rejectsUnknownOperationsAndOversizedModerationStatus() {
+    fun rejectsUnknownOperationsAndUnknownModerationStatuses() {
         assertEquals(
             SyncPayloadValidationErrorV1.UNSUPPORTED_OPERATION,
             (SyncPayloadValidatorV1.validate(envelope(operation = "order.create")) as
                 SyncPayloadValidationResultV1.Invalid).error
         )
         assertEquals(
-            SyncPayloadValidationErrorV1.OPERATION_ENTITY_MISMATCH,
+            SyncPayloadValidationErrorV1.INVALID_DATA,
             (SyncPayloadValidatorV1.validate(envelope(
                 operation = "establishment.moderation",
                 entityType = "establishment",
-                data = EstablishmentModerationDataV1("S".repeat(33))
+                data = EstablishmentModerationDataV1("APPROVED")
             )) as SyncPayloadValidationResultV1.Invalid).error
         )
     }
