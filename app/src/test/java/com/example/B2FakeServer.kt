@@ -21,6 +21,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * rules are tested on the emulator (firestore.test.js).
  */
 class B2FakeServer {
+    enum class ActorRole { CUSTOMER, PROFESSIONAL, ESTABLISHMENT, ADMIN }
+
     /** 2026-12-07 08:00 UTC = Monday 09:00 in Africa/Algiers. */
     val nowMillis: Long = 1_796_630_400_000L
 
@@ -37,11 +39,23 @@ class B2FakeServer {
 
     private val lock = Any()
 
-    fun gateway(uid: String?): B2BookingGateway = Gateway(uid)
+    fun gateway(
+        uid: String?,
+        role: ActorRole = ActorRole.CUSTOMER,
+        establishmentIds: Set<String> = emptySet()
+    ): B2BookingGateway = Gateway(uid, role, establishmentIds)
 
-    fun engine(uid: String? = "uid_alice"): B2BookingEngine {
+    fun engine(
+        uid: String? = "uid_alice",
+        role: ActorRole = ActorRole.CUSTOMER,
+        establishmentIds: Set<String> = emptySet()
+    ): B2BookingEngine {
         val n = AtomicInteger(0)
-        return B2BookingEngine(gateway(uid), newTicketCode = { "BZY-261207-TEST-${uid}-${n.incrementAndGet()}-${System.nanoTime()}" }, nowMillis = { nowMillis })
+        return B2BookingEngine(
+            gateway(uid, role, establishmentIds),
+            newTicketCode = { "BZY-261207-TEST-${uid}-${n.incrementAndGet()}-${System.nanoTime()}" },
+            nowMillis = { nowMillis }
+        )
     }
 
     fun agenda(est: String, proId: String, date: B2Date): String =
@@ -52,7 +66,11 @@ class B2FakeServer {
         agendas[key] = B2Cells.mark(agendas[key] ?: B2Cells.ZEROS, startMinutes / 5, minutes / 5, '1')
     }
 
-    private inner class Gateway(override val currentUid: String?) : B2BookingGateway {
+    private inner class Gateway(
+        override val currentUid: String?,
+        private val role: ActorRole,
+        private val establishmentIds: Set<String>
+    ) : B2BookingGateway {
         override suspend fun fetchCatalogue(establishmentId: String): B2Catalogue {
             if (networkDown || catalogueFails) throw IllegalStateException("UNAVAILABLE")
             return catalogues[establishmentId] ?: B2Catalogue(establishmentId, emptyList(), emptyList())
@@ -94,7 +112,13 @@ class B2FakeServer {
             val uid = currentUid ?: return B2CommitResult.Denied
             return synchronized(lock) {
                 val b = bookings["$establishmentId/$bookingId"] ?: return@synchronized B2CommitResult.Denied
-                if (b["customerUid"] != uid) return@synchronized B2CommitResult.Denied
+                val authorized = when (role) {
+                    ActorRole.CUSTOMER -> b["customerUid"] == uid
+                    ActorRole.PROFESSIONAL -> establishmentId in establishmentIds
+                    ActorRole.ADMIN -> true
+                    ActorRole.ESTABLISHMENT -> false
+                }
+                if (!authorized) return@synchronized B2CommitResult.Denied
                 if (b["status"] != "UPCOMING") return@synchronized B2CommitResult.NotApplicable
                 val date = B2Date.parse(b["slotDate"] as String)!!
                 val first = B2Cells.timeToMinutes(b["startTime"] as String)!! / 5
@@ -104,6 +128,20 @@ class B2FakeServer {
                 if (!B2Cells.allAre(cells, first, count, '1')) return@synchronized B2CommitResult.NotApplicable
                 agendas[key] = B2Cells.mark(cells, first, count, '0')
                 b["status"] = "CANCELLED"
+                B2CommitResult.Committed
+            }
+        }
+
+        override suspend fun commitCompletion(establishmentId: String, bookingId: String): B2CommitResult {
+            if (networkDown) return B2CommitResult.Network
+            val uid = currentUid ?: return B2CommitResult.Denied
+            return synchronized(lock) {
+                val b = bookings["$establishmentId/$bookingId"] ?: return@synchronized B2CommitResult.Denied
+                val authorized = role == ActorRole.ADMIN ||
+                    (role == ActorRole.PROFESSIONAL && establishmentId in establishmentIds)
+                if (!authorized) return@synchronized B2CommitResult.Denied
+                if (b["status"] != "UPCOMING") return@synchronized B2CommitResult.NotApplicable
+                b["status"] = "COMPLETED"
                 B2CommitResult.Committed
             }
         }
