@@ -107,5 +107,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Test idempotency and operation state machine
-        run: node --test admin-backend/test/admin-operation.test.js
+      - name: Install isolated backend dependencies
+        working-directory: admin-backend
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Test admin domain and HTTP adapter
+        working-directory: admin-backend
+        run: npm test
