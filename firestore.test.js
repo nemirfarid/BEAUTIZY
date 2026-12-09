@@ -180,6 +180,12 @@ test("B2 appointment projection: stable ticket document ID makes a retried creat
   if (!saved.exists || saved.get("ticketCode") !== payload.ticketCode) {
     throw new Error("the stable projection document is missing");
   }
+  // A B2 cancellation mirrors only the allowed status transition, with server time.
+  await assertSucceeds(ref.update({ status: "CANCELLED", updatedAt: serverTime() }));
+  const cancelled = await ref.get();
+  if (cancelled.get("status") !== "CANCELLED") {
+    throw new Error("the compatibility projection did not reflect cancellation");
+  }
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   await assertFails(bobDb.doc(ref.path).get());
 });
