@@ -123,11 +123,14 @@ class FirestoreAppointmentsRepository(
         return try {
             val uid = requireUserId()
             val safeStatus = if (status in setOf("UPCOMING", "COMPLETED", "CANCELLED")) status else "UPCOMING"
-            val docRef = db.collection("users").document(uid).collection("appointments").document()
+            // B2 uses its immutable ticket as the projection document ID. A retry after a lost
+            // response reads the existing document instead of creating another random document.
+            val safeTicketCode = ticketCode.take(40).ifBlank { "VRO-1001" }
+            val docRef = db.collection("users").document(uid).collection("appointments").document(safeTicketCode)
             docPath = docRef.path
             val payload = mapOf(
                 "userId" to uid,
-                "ticketCode" to ticketCode.take(40).ifBlank { "VRO-1001" },
+                "ticketCode" to safeTicketCode,
                 "establishmentId" to establishmentId.take(80).ifBlank { "est_oran_vero_akid" },
                 "establishmentNameFr" to establishmentNameFr.take(120).ifBlank { "Salon BEAUTIZY" },
                 "establishmentNameAr" to establishmentNameAr.take(120).ifBlank { "صالون بيوتيزي" },
@@ -146,7 +149,19 @@ class FirestoreAppointmentsRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            docRef.set(payload).await()
+            db.runTransaction { transaction ->
+                val existing = transaction.get(docRef)
+                if (existing.exists()) {
+                    // A ticket may be retried, but it must never be rebound to another user.
+                    check(existing.getString("userId") == uid &&
+                        existing.getString("ticketCode") == safeTicketCode) {
+                        "Appointment ticket collision"
+                    }
+                } else {
+                    transaction.set(docRef, payload)
+                }
+                docRef.id
+            }.await()
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
