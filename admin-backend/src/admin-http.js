@@ -599,8 +599,13 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
       }
       const cursorRef = firestore.collection("admin_audit_logs").doc(cursorId);
       cursorSnapshot = await cursorRef.get();
-      if (!cursorSnapshot.exists) {
-        throw Object.assign(new Error("Audit cursor not found"), { status: 400, code: "INVALID_ARGUMENT" });
+      if (!cursorSnapshot.exists || !cursorSnapshot.data() ||
+          typeof cursorSnapshot.data().requestId !== "string" ||
+          !cursorSnapshot.data().createdAt ||
+          typeof cursorSnapshot.data().createdAt.toMillis !== "function") {
+        throw Object.assign(new Error("Audit cursor is invalid or not an audit record"), {
+          status: 400, code: "INVALID_ARGUMENT",
+        });
       }
     }
 
@@ -642,9 +647,9 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
     }
     const hasMoreMatches = matches.length > limit;
     const items = matches.slice(0, limit);
-    const cursorDoc = hasMoreMatches ? items[items.length - 1] : (scanned >= 1000 && !exhausted ? null : null);
+    const cursorDoc = hasMoreMatches ? items[items.length - 1] : null;
     let nextCursor = null;
-    if (hasMoreMatches && cursorDoc) nextCursor = Buffer.from(cursorDoc.id).toString("base64url");
+    if (cursorDoc) nextCursor = Buffer.from(cursorDoc.id).toString("base64url");
     else if (!hasMoreMatches && scanned >= 1000 && !exhausted && lastScanned) {
       nextCursor = Buffer.from(lastScanned.id).toString("base64url");
     }
