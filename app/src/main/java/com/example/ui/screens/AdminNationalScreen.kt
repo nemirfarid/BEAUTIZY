@@ -156,7 +156,7 @@ fun AdminModerationScreen(
                     onUpdateEstablishmentStatus(id, name, wCode, status, note)
                     feedbackMsg = strings.pick(
                         "Décision enregistrée localement ; synchronisation serveur non disponible : $status ($name)",
-                        "تم توثيق القرار في سجل التدقيق الإداري: $status",
+                        "تم حفظ القرار محليًا فقط؛ المزامنة مع الخادم غير متاحة: $status",
                         "Decision saved locally; server synchronization is not available: $status ($name)"
                     )
                 }
@@ -182,7 +182,7 @@ fun AdminModerationScreen(
                     onAddCategory(fr, ar, en)
                     feedbackMsg = strings.pick(
                         "Catégorie enregistrée localement ; synchronisation serveur non disponible.",
-                        "تمت إضافة الفئة الوطنية بنجاح.",
+                        "تم حفظ الفئة محليًا فقط؛ المزامنة مع الخادم غير متاحة.",
                         "National category saved locally; server synchronization is not available."
                     )
                 },
