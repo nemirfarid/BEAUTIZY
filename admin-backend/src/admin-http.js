@@ -84,7 +84,7 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
         if (previous.fingerprint !== request.fingerprint) {
           throw Object.assign(new Error("Idempotency key reused with different payload"), { status: 409, code: "CONFLICT" });
         }
-        return { created: false, status: previous.status };
+        return { created: false, status: previous.status, actorUid: previous.actorUid };
       }
 
       const targetRole = targetSnap.data();
@@ -114,7 +114,7 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
       // Revoke Firestore access first. If Auth update later fails, the account
       // remains locked in Firestore and the PENDING operation can be retried.
       tx.update(targetRef, { active: false, suspendedAt: now });
-      return { created: true, status: "PENDING" };
+      return { created: true, status: "PENDING", actorUid: actor.uid };
     });
 
     if (reservation.status === "SUCCEEDED") {
@@ -144,7 +144,8 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
             schemaVersion: 1,
             requestId: request.requestId,
             action: request.action,
-            actorUid: actor.uid,
+            actorUid: reservation.actorUid,
+            completedByUid: actor.uid,
             targetType: "USER",
             targetId: targetUid,
             reason: request.reason,
