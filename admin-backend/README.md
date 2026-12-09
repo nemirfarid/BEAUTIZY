@@ -1,10 +1,11 @@
-# BEAUTIZY Admin Backend — LOT10-K
+# BEAUTIZY Admin Backend — LOT10-N
 
 This is an executable Node.js HTTP adapter using Firebase Admin SDK. It is intended for local emulator development only until hosting, secrets, cost, and production Firebase project are explicitly approved.
 
 ## Implemented route
 
 - `GET /health`
+- `GET /v1/admin/audit`
 - `POST /v1/admin/users/:uid/suspend`
 - `POST /v1/admin/users/:uid/reactivate`
 - `PUT /v1/admin/users/:uid/roles`
@@ -36,6 +37,11 @@ It rejects self role changes, malformed role documents, stale `expectedVersion` 
 
 `PUT /v1/admin/categories/:id` creates or updates a record in `admin_categories/{id}` using the same fields as the observed Room `AdminCategoryEntity`: `nameFr`, `nameAr`, `nameEn`, `isActive`, and `sortOrder`. All fields are validated; `expectedVersion` is mandatory (0 for creation, current version for update). Each mutation rechecks the active ADMIN role and atomically writes the versioned category, idempotent operation, and immutable before/after audit. This endpoint does not yet replace the Android Room/outbox workflow or publish categories into the client-facing `BeautizyCatalog`/Firestore establishment filters.
 
+
+## Audit log reader
+
+`GET /v1/admin/audit` requires a verified Firebase ID token and an active ADMIN role. It supports `limit` (1–100, default 25), an opaque `cursor`, exact-match filters `action`, `actorUid`, `targetType`, `targetId`, `status`, and ISO date bounds `from` / `to`. Results are ordered newest first with a document-ID tie-breaker. The endpoint returns a whitelist of audit fields only and never exposes mutation methods. It scans at most 1,000 audit documents per request to bound reads; when that scan cap is reached, `nextCursor` allows the caller to continue. Firestore audit records remain immutable.
+
 ## Current limitations
 
-User suspension and reactivation are implemented. A durable retry primitive is available in `src/pending-suspension-worker.js`: it queries bounded batches of PENDING USER_SUSPEND operations, repeats the idempotent Firebase Auth disable, and atomically finalizes the operation plus one immutable audit record. It is not scheduled or exposed as an HTTP route yet. Client-facing category catalogue synchronization, audit pagination, rate limiting, App Check enforcement, Android integration of the new admin routes, and production deployment remain unimplemented. A dedicated Auth+Firestore Emulator integration suite and CI job now exercise the HTTP routes against synthetic emulator users and documents; the first CI run is pending. This is not production-ready.
+User suspension and reactivation are implemented. A durable retry primitive is available in `src/pending-suspension-worker.js`: it queries bounded batches of PENDING USER_SUSPEND operations, repeats the idempotent Firebase Auth disable, and atomically finalizes the operation plus one immutable audit record. It is not scheduled or exposed as an HTTP route yet. Client-facing category catalogue synchronization, rate limiting, App Check enforcement, Android integration of the new admin routes, and production deployment remain unimplemented. A dedicated Auth+Firestore Emulator integration suite and CI job now exercise the HTTP routes against synthetic emulator users and documents; the first CI run is pending. This is not production-ready.
