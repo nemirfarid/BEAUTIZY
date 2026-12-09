@@ -100,6 +100,27 @@ class Lot2dLifecycleTest {
     // compare-and-set in one Room transaction); the raw compare-and-set queries are protected.
 
     @Test
+    fun b2RoomProjection_isIdempotentForRepeatedAndConcurrentCallbacks() = withFileDb("lot10_b2_projection") { dao ->
+        val booking = appt("BZY-LOT10-ONE")
+
+        // A normal callback inserts once; retrying the same confirmed server booking is a no-op.
+        assertTrue(dao.insertAppointmentIfAbsent(booking))
+        assertFalse(dao.insertAppointmentIfAbsent(booking))
+        assertEquals(1, dao.countAppointmentsWithTicket("BZY-LOT10-ONE"))
+
+        // Concurrent callbacks for the same ticket are serialized by Room's transaction.
+        val results = race(N) { dao.insertAppointmentIfAbsent(appt("BZY-LOT10-RACE")) }
+        assertEquals(1, results.count { it })
+        assertEquals(1, dao.countAppointmentsWithTicket("BZY-LOT10-RACE"))
+
+        // Existing legacy duplicates are preserved and do not cause another B2 projection.
+        dao.insertAppointment(appt("BZY-LEGACY-DUP"))
+        dao.insertAppointment(appt("BZY-LEGACY-DUP"))
+        assertFalse(dao.insertAppointmentIfAbsent(appt("BZY-LEGACY-DUP")))
+        assertEquals(2, dao.countAppointmentsWithTicket("BZY-LEGACY-DUP"))
+    }
+
+    @Test
     fun appointmentOperations_followTheLifecycle() = withDb { dao ->
         dao.insertAppointment(appt("BZY-CAS-1"))
         val id = dao.getAllAppointments().first().single().id
