@@ -212,3 +212,32 @@ Cette décision évite de livrer une API fictive ou de créer une dépendance pa
 - Aucune règle n'a été déployée, aucun service distant créé, aucune donnée de production modifiée et aucun merge vers `main`.
 
 **Statut LOT10-E : contrat d'architecture préparé + contrôle d'accès du journal central implémenté ; backend distant non implémenté/non déployé.**
+
+
+## LOT10-F — Noyau local des opérations administratives
+
+### Modifications effectives
+
+1. Ajout de `admin-backend/src/admin-operation.js`, module Node.js sans dépendance externe qui normalise une demande administrative, limite les actions à une liste explicite, exige un UUID v4 et un motif de 4 à 500 caractères, rejette les champs d'audit réservés au serveur et calcule une empreinte SHA-256.
+2. Ajout de `admin-backend/test/admin-operation.test.js` : tests des entrées invalides, de l'idempotence, du conflit en cas de réutilisation d'une clé avec un autre contenu, et des transitions terminales.
+3. Ajout de `admin-backend/README.md` qui définit précisément les capacités et les limites du module.
+4. Extension de `.github/workflows/android-ci.yml` par un job isolé `Admin domain invariants (local only)` exécutant les tests Node intégrés sans Firebase, sans secrets et sans service distant.
+
+### Invariants testés
+
+- Un requestId identique et une empreinte identique retournent l'opération existante sans créer une deuxième opération.
+- Le même requestId associé à un contenu différent est refusé.
+- Seules les actions administratives explicitement énumérées sont acceptées.
+- Le client ne peut pas fournir actorUid, actorRole, createdAt, completedAt, status ou result dans les données métier.
+- Une opération passe de PENDING à SUCCEEDED ou FAILED ; un état terminal ne peut pas être réécrit par une autre transition.
+- Une répétition identique d'une transition terminale est sans effet.
+
+### Limites critiques
+
+Ce noyau est un composant de domaine local, pas une API ni une barrière de sécurité autonome. Il ne vérifie pas le Firebase ID token, ne lit pas le rôle ADMIN, ne persiste rien dans Firestore, ne désactive pas Firebase Auth et ne reprend pas les opérations après crash. Le backend de confiance devra intégrer ces invariants avec des transactions persistantes et une saga durable.
+
+### Validation
+
+Le job CI dédié est ajouté, mais sa validation sur le commit final reste en attente de l'exécution GitHub Actions. Les résultats des anciens runs ne valident pas ce code. Aucun déploiement, secret, service payant ou merge vers `main`.
+
+**Statut LOT10-F : noyau de domaine et tests ajoutés ; validation CI en attente ; aucun backend distant opérationnel.**
