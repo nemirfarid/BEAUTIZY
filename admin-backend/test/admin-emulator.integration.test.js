@@ -105,7 +105,7 @@ test("admin HTTP integration against Auth + Firestore emulators", {
     };
     const first = await post(admin.token,
       "/v1/admin/establishments/" + establishmentId + "/moderation", body);
-    assert.equal(first.status, 200, await first.text());
+    assert.equal(first.status, 200, await first.clone().text());
     const result = await db.doc("establishment_moderation/" + establishmentId).get();
     assert.equal(result.data().status, "VERIFIED");
     assert.equal(result.data().version, 1);
@@ -119,7 +119,7 @@ test("admin HTTP integration against Auth + Firestore emulators", {
 
     const retry = await post(admin.token,
       "/v1/admin/establishments/" + establishmentId + "/moderation", body);
-    assert.equal(retry.status, 200, await retry.text());
+    assert.equal(retry.status, 200, await retry.clone().text());
     assert.equal((await db.doc("establishment_moderation/" + establishmentId).get()).data().version, 1);
   });
 
@@ -135,7 +135,7 @@ test("admin HTTP integration against Auth + Firestore emulators", {
         isActive: true, sortOrder: 7,
       },
     });
-    assert.equal(first.status, 200, await first.text());
+    assert.equal(first.status, 200, await first.clone().text());
     const categoryPath = "admin_categories/" + categoryId;
     const firstOperation = "admin_operations/" + firstId;
     const firstAudit = "admin_audit_logs/" + firstId;
@@ -152,7 +152,7 @@ test("admin HTTP integration against Auth + Firestore emulators", {
         isActive: false, sortOrder: 7,
       },
     });
-    assert.equal(second.status, 200, await second.text());
+    assert.equal(second.status, 200, await second.clone().text());
     const saved = (await db.doc(categoryPath).get()).data();
     assert.equal(saved.version, 2);
     assert.equal(saved.isActive, false);
@@ -181,7 +181,7 @@ test("admin HTTP integration against Auth + Firestore emulators", {
     }
     const first = await fetch(baseUrl + "/v1/admin/audit?limit=1&actorUid=" +
       encodeURIComponent(admin.uid), { headers: { authorization: "Bearer " + admin.token } });
-    assert.equal(first.status, 200, await first.text());
+    assert.equal(first.status, 200, await first.clone().text());
     const firstBody = await first.json();
     assert.equal(firstBody.items.length, 1);
     assert.ok(firstBody.nextCursor);
@@ -189,13 +189,13 @@ test("admin HTTP integration against Auth + Firestore emulators", {
       encodeURIComponent(admin.uid) + "&cursor=" + encodeURIComponent(firstBody.nextCursor), {
       headers: { authorization: "Bearer " + admin.token },
     });
-    assert.equal(second.status, 200, await second.text());
+    assert.equal(second.status, 200, await second.clone().text());
     const secondBody = await second.json();
     assert.equal(secondBody.items.length, 1);
     assert.notEqual(firstBody.items[0].id, secondBody.items[0].id);
     const filtered = await fetch(baseUrl + "/v1/admin/audit?action=USER_SUSPEND&actorUid=" +
       encodeURIComponent(admin.uid), { headers: { authorization: "Bearer " + admin.token } });
-    assert.equal(filtered.status, 200, await filtered.text());
+    assert.equal(filtered.status, 200, await filtered.clone().text());
     const filteredBody = await filtered.json();
     assert.ok(filteredBody.items.length >= 1);
     assert.ok(filteredBody.items.every((item) => item.action === "USER_SUSPEND"));
@@ -243,7 +243,7 @@ test("admin HTTP integration against Auth + Firestore emulators", {
       requestId: createId, reason: "Create concurrency fixture",
       expectedVersion: 0, data: base,
     });
-    assert.equal(created.status, 200, await created.text());
+    assert.equal(created.status, 200, await created.clone().text());
     const firstId = randomUUID();
     const secondId = randomUUID();
     const path = "/v1/admin/categories/" + categoryId;
@@ -292,7 +292,7 @@ test("admin HTTP integration against Auth + Firestore emulators", {
       const response = await fetch(baseUrl + "/v1/admin/audit?" + params.toString(), {
         headers: { authorization: "Bearer " + admin.token },
       });
-      const responseText = await response.text();
+      const responseText = await response.clone().text();
       assert.equal(response.status, 200, responseText);
       const body = JSON.parse(responseText);
       collected.push(...body.items.filter((item) => ids.includes(item.id)).map((item) => item.id));
@@ -346,7 +346,7 @@ test("admin HTTP integration against Auth + Firestore emulators", {
     const suspend = await post(admin.token, "/v1/admin/users/" + target.uid + "/suspend", {
       requestId: suspendId, reason: "Emulator suspension test",
     });
-    assert.equal(suspend.status, 200, await suspend.text());
+    assert.equal(suspend.status, 200, await suspend.clone().text());
     assert.equal((await db.doc("roles/" + target.uid).get()).data().active, false);
     assert.equal((await auth.getUser(target.uid)).disabled, true);
     createdDocs.push("admin_operations/" + suspendId, "admin_audit_logs/" + suspendId);
@@ -355,7 +355,7 @@ test("admin HTTP integration against Auth + Firestore emulators", {
     const reactivate = await post(admin.token, "/v1/admin/users/" + target.uid + "/reactivate", {
       requestId: reactivateId, reason: "Emulator reactivation test",
     });
-    assert.equal(reactivate.status, 200, await reactivate.text());
+    assert.equal(reactivate.status, 200, await reactivate.clone().text());
     assert.equal((await auth.getUser(target.uid)).disabled, false);
     assert.equal((await db.doc("roles/" + target.uid).get()).data().active, true);
     createdDocs.push("admin_operations/" + reactivateId, "admin_audit_logs/" + reactivateId);
