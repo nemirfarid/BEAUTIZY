@@ -194,6 +194,9 @@ class AdminApiClient(
 /** Only HTTPS endpoints are accepted outside the Android/Firebase local emulator hosts. */
 internal fun validateAdminApiBaseUrl(baseUrl: String) {
     val url = URL(baseUrl)
+    require(url.host.isNotBlank()) { "baseUrl must contain a valid host." }
+    require(url.userInfo == null) { "baseUrl must not contain user credentials." }
+    require(url.query == null && url.ref == null) { "baseUrl must not contain a query or fragment." }
     require(url.protocol == "https" || (url.protocol == "http" && url.host in setOf("10.0.2.2", "127.0.0.1", "localhost"))) {
         "Admin API requires HTTPS; cleartext is allowed only for local emulator hosts."
     }
