@@ -1,6 +1,6 @@
 # BEAUTIZY — Contrat de l'API d'administration centralisée
 
-Version : LOT10-L (contrat et handlers locaux, non déployés)  
+Version : LOT10-N (contrat et handlers locaux, non déployés)  
 Date : 2026-12-09
 
 ## 1. Statut et décision d'architecture
