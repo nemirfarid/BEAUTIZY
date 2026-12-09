@@ -1,0 +1,89 @@
+# LOT10 — Audit de réconciliation BEAUTIZY
+
+Date : 2026-12-09  
+Dépôt : `nemirfarid/BEAUTIZY`  
+Branche source auditée : `claude/project-thread-7l36bm`  
+Commit source : `f4e90a0d90f67696155e8a4954f4344a57ccbad7`  
+Branche de travail créée : `audit/lot10-reconciliation-20261209`
+
+## 1. Périmètre et méthode
+
+Audit en lecture seule du dépôt Android réel : arborescence Git, configuration Gradle, code de réservation B2, ViewModel, passerelle Firestore, règles Firestore, documentation Firebase et workflow CI.
+
+Aucun fichier applicatif existant n'a été modifié. Aucune configuration Firebase, règle distante, donnée de production ou secret n'a été touché. La branche d'audit a été créée à partir du commit source exact pour isoler les travaux futurs.
+
+## 2. État technique vérifié
+
+- Application Android Kotlin / Jetpack Compose : présente.
+- Room : base locale présente avec schémas versionnés et migrations dans le projet.
+- Firebase Auth / Firestore : dépendances, code d'intégration et passerelle Firestore présents.
+- Source de rôles distante : `roles/{uid}`; l'absence de document, document inactif ou erreur de lecture retombe sur CUSTOMER uniquement.
+- Écriture client des rôles interdite dans `firestore.rules`.
+- Réservation B2 : `B2BookingEngine`, `FirestoreB2BookingGateway`, transaction Firestore qui écrit réservation et agenda ensemble.
+- Le ViewModel crée ensuite une copie locale Room de la réservation confirmée (`recordConfirmedB2Booking`). Cette copie locale n'est pas une seconde réservation serveur : Firestore est la source de vérité pour le B2.
+- Les règles Firestore protègent les rôles, les réservations, les agendas et les collections de catalogue.
+- Le workflow Android CI est présent. La dernière exécution consultée, run 47869933613, était verte pour les jobs annoncés dans le rapport d'audit.
+- Le fichier `app/google-services.json` est volontairement absent/ignoré du dépôt public selon `docs/FIREBASE_SETUP.md`. La CI est conçue pour compiler sans configuration Firebase réelle.
+
+## 3. Écarts et risques prioritaires
+
+### P0 — Configuration Firebase réelle non vérifiée
+
+Le dépôt ne permet pas de confirmer qu'un projet Firebase de production est configuré, que les identifiants Android correspondent, ni que les règles actuelles sont déployées. La configuration locale est volontairement non versionnée. Ne jamais ajouter `google-services.json`, clés privées, keystores ou secrets au dépôt public.
+
+### P0 — Déploiement des règles non confirmé
+
+Les commentaires et la documentation confirment des tests sur émulateur. Ils ne prouvent pas le déploiement sur un projet Firebase réel. Aucun déploiement ne doit être effectué sans sélection explicite du projet, sauvegarde des règles en place et autorisation du propriétaire.
+
+### P1 — Documentation réservation obsolète ou incomplète
+
+`docs/BOOKINGS_SERVER.md` décrit l'ancien modèle `slots/{slotId}` et indique que le modèle serveur n'est pas branché. Le code actuel contient un modèle B2 différent : `professionals`, `services`, `agendas` et `bookings`, avec transaction Firestore. Mettre à jour la documentation pour éviter que les développeurs suivent l'ancien modèle.
+
+### P1 — Gestion du catalogue et des horaires
+
+Dans les règles consultées, les créations/mises à jour des documents `professionals` et `services` sont réservées à ADMIN. Les règles de réservation B2 permettent l'opération atomique sur agenda dans le cadre d'une réservation, mais elles ne constituent pas une interface de gestion complète des horaires et du catalogue par le professionnel. Définir les permissions métier attendues avant de les élargir.
+
+### P1 — Source de vérité et cohérence Room / Firestore
+
+La réservation B2 est confirmée côté Firestore, puis une représentation locale est insérée dans Room. Il faut tester les scénarios d'interruption entre la confirmation serveur et l'écriture Room, les répétitions de callback, le redémarrage de l'application et la synchronisation de l'historique. Ne pas supprimer la copie Room : elle sert à l'affichage local et à l'expérience hors ligne. Ajouter des tests d'idempotence/réconciliation avant modification.
+
+### P1 — Parcours utilisateur réel non validé
+
+La compilation CI et les tests unitaires ne prouvent pas le parcours complet sur appareil. Il manque une validation manuelle sur OPPO A18 : connexion, chargement du catalogue distant, disponibilité, réservation concurrente, annulation, historique et comportement réseau absent.
+
+### P2 — Identité Android
+
+Le module Gradle indique actuellement `applicationId = com.aistudio.beautizydz.vrluxe`. Confirmer l'identifiant final souhaité avant publication ou migration Firebase. Ne pas le modifier au milieu des tests : cela change l'identité de l'application installée et les associations Firebase.
+
+### P2 — Signature de production
+
+Le build release reste non signé si le keystore et ses variables d'environnement ne sont pas fournis. C'est un comportement sûr pour le dépôt public, mais une procédure de signature privée et sauvegardée sera nécessaire avant distribution.
+
+## 4. Décisions recommandées
+
+1. Conserver `main` intact et utiliser la branche d'audit dédiée.
+2. Ne pas refaire l'application en HTML : le dépôt Android est la base produit.
+3. Ne pas migrer vers un backend PostgreSQL ou auto-hébergé maintenant. D'abord décider si Firebase Spark répond au besoin et au budget ; toute migration backend serait un chantier séparé.
+4. Mettre à jour les documents de réservation afin qu'ils décrivent exactement le modèle B2 réellement présent.
+5. Ajouter des tests d'intégration de bout en bout autour de la transaction B2 et de sa copie Room.
+6. Obtenir la configuration Firebase locale auprès du propriétaire, sans jamais la committer.
+7. Tester sur appareil avant de déclarer une fonctionnalité prête.
+
+## 5. Ordre de travail proposé
+
+- LOT10-A : mettre à jour la documentation et cartographier les écrans Android par rôle.
+- LOT10-B : tests d'intégration B2 (réservation, concurrence, annulation, retry, Room).
+- LOT10-C : revue des permissions professionnelles/établissement et matrice RBAC.
+- LOT11 : configuration Firebase locale et validation sur projet de test dédié.
+- LOT12 : parcours appareil OPPO A18 et préparation d'un APK debug installable.
+
+## 6. Hors périmètre / non réalisé
+
+- Aucun changement Kotlin/Compose.
+- Aucun déploiement Firebase.
+- Aucun APK généré ou installé dans ce lot.
+- Aucun test sur OPPO A18 effectué.
+- Aucun paiement, SMS, notification push ou hébergement de production activé.
+- Aucun secret ni fichier de configuration privé ajouté au dépôt.
+
+**Conclusion :** BEAUTIZY possède déjà une application Android substantielle et un socle de réservation Firestore transactionnel. Le travail prioritaire n'est pas une reconstruction, mais la réconciliation de la documentation, les tests de cohérence locale/distante, la validation des rôles et la mise en service contrôlée de Firebase.
