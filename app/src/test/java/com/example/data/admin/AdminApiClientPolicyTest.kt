@@ -3,9 +3,12 @@ package com.example.data.admin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.net.HttpURLConnection
 import java.net.URL
 
+@RunWith(RobolectricTestRunner::class)
 class AdminApiClientPolicyTest {
 
     @Test
