@@ -37,7 +37,6 @@ Préfixe : `/v1/admin`.
 | `POST /users/{uid}/suspend` | Suspendre | Verrouiller le rôle Firestore puis désactiver Firebase Auth |
 | `POST /users/{uid}/reactivate` | Réactiver | Activer Firebase Auth puis réactiver le rôle Firestore |
 | `PUT /users/{uid}/roles` | Attribuer/révoquer un rôle | Modifier le document de rôle, protéger le dernier ADMIN et journaliser avant/après dans une transaction |
-| `PUT /users/{uid}/roles` | Attribuer/révoquer des rôles | Modifier `roles/{uid}` via Admin SDK ; protéger le dernier ADMIN |
 | `POST /establishments/{id}/moderation` | Valider/suspendre un établissement | Écrire un état de modération serveur distinct du profil public |
 | `PUT /categories/{id}` | Créer/modifier/activer une catégorie | Écrire le catalogue national côté serveur |
 | `GET /audit` | Consulter l'historique | Retour paginé, filtré côté serveur, réservé aux ADMIN actifs |
@@ -79,6 +78,8 @@ Les erreurs utilisent des codes stables : `UNAUTHENTICATED`, `PERMISSION_DENIED`
 ## 5. Modèle du journal central
 
 Collection : `admin_audit_logs/{requestId}`.
+
+Pour la modération d'établissement, l'état opérationnel est conservé séparément dans `establishment_moderation/{establishmentId}` (`status`, `version`, `reason`, `actorUid`, `updatedAt`). Les valeurs admises sont `PENDING`, `VERIFIED`, `SUSPENDED`. Le document public `establishments/{id}` n'est pas modifié par cette opération.
 
 Champs minimaux :
 - `schemaVersion` : entier ;
@@ -137,4 +138,4 @@ Tant que l'API n'est pas déployée et testée, l'interface doit continuer d'ind
 - Faire valider le coût et la sécurité avant tout déploiement.
 - Aucun secret dans GitHub, aucune clé de service dans l'APK, aucune écriture privilégiée depuis Android.
 
-**Statut LOT10-J :** les routes locales suspend/reactivate/roles et les tests simulés sont présents dans `admin-backend/`. Les tests réels Auth+Firestore Emulator, l'API hébergée, la synchronisation Android et tout déploiement restent à faire.
+**Statut LOT10-K :** les routes locales suspend/reactivate/roles/moderation et les tests simulés sont présents dans `admin-backend/`. Les tests réels Auth+Firestore Emulator, l'API hébergée, la synchronisation Android et tout déploiement restent à faire.
