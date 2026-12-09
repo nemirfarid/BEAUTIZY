@@ -640,7 +640,11 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue, appCheck, req
     if (cursor !== null) {
       let cursorId;
       try {
+        if (!/^[A-Za-z0-9_-]+$/.test(cursor)) throw new Error("Invalid base64url");
         cursorId = Buffer.from(cursor, "base64url").toString("utf8");
+        if (Buffer.from(cursorId, "utf8").toString("base64url") !== cursor) {
+          throw new Error("Non-canonical base64url");
+        }
       } catch {
         throw Object.assign(new Error("Invalid audit cursor"), { status: 400, code: "INVALID_ARGUMENT" });
       }
