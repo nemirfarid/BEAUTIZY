@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://beautizy.invalid/schemas/sync-payload-v1.schema.json",
+  "title": "BEAUTIZY Sync Payload V1",
+  "description": "Proposed strict envelope only. Documentation artifact; not an enabled network contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "operationId",
+    "entity",
+    "operation",
+    "occurredAt",
+    "data"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "operationId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "entity": { "$ref": "#/$defs/entity" },
+    "operation": {
+      "enum": [
+        "category.upsert",
+        "category.toggle",
+        "establishment.moderation"
+      ]
+    },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "data": { "type": "object" }
+  },
+  "$defs": {
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "enum": ["category", "establishment"] },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+        }
+      }
+    },
+    "categoryUpsertData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nameFr", "isActive", "sortOrder"],
+      "properties": {
+        "nameFr": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": ".*\\S.*" },
+        "nameAr": { "type": ["string", "null"], "maxLength": 120 },
+        "nameEn": { "type": ["string", "null"], "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "integer", "minimum": 0, "maximum": 100000 }
+      }
+    },
+    "categoryToggleData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["isActive"],
+      "properties": {
+        "isActive": { "type": "boolean" }
+      }
+    },
+    "establishmentModerationData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": { "enum": ["PENDING", "VERIFIED", "SUSPENDED"] }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "operation": { "const": "category.upsert" } }, "required": ["operation"] },
+      "then": {
+        "properties": {
+          "entity": { "properties": { "type": { "const": "category" } }, "required": ["type"] },
+          "data": { "$ref": "#/$defs/categoryUpsertData" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "operation": { "const": "category.toggle" } }, "required": ["operation"] },
+      "then": {
+        "properties": {
+          "entity": { "properties": { "type": { "const": "category" } }, "required": ["type"] },
+          "data": { "$ref": "#/$defs/categoryToggleData" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "operation": { "const": "establishment.moderation" } }, "required": ["operation"] },
+      "then": {
+        "properties": {
+          "entity": { "properties": { "type": { "const": "establishment" } }, "required": ["type"] },
+          "data": { "$ref": "#/$defs/establishmentModerationData" }
+        }
+      }
+    }
+  ]
+}
