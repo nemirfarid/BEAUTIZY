@@ -1,0 +1,138 @@
+# BEAUTIZY — Contrat de l'API d'administration centralisée
+
+Version : LOT10-E (contrat préparatoire, non déployé)  
+Date : 2026-12-09
+
+## 1. Statut et décision d'architecture
+
+Ce document définit le contrat attendu entre l'application Android et un futur backend de confiance. Il ne prétend pas qu'une API existe déjà.
+
+Le dépôt contient aujourd'hui Firebase Authentication, Firestore et des règles testées sur émulateur. Il ne contient pas de backend Admin SDK opérationnel. Le code d'administration Android persiste encore localement dans Room et dans `sync_outbox`.
+
+La configuration actuelle du dépôt documente un chemin Firestore compatible avec le plan Spark et indique explicitement « no Cloud Functions ». Le budget projet est de 0 DA. LOT10-E n'ajoute donc ni Cloud Functions, ni service Cloud Run, ni fournisseur d'hébergement payant. Le contrat est préparé sans créer de coût ni exposer une clé de service.
+
+**Règle non négociable :** l'application Android ne reçoit jamais de clé de compte de service et ne modifie jamais directement `roles/{uid}`, `admin_audit_logs`, les comptes Firebase Auth ou les décisions nationales.
+
+## 2. Authentification et autorisation
+
+Chaque requête administrative doit présenter un Firebase ID token dans `Authorization: Bearer <token>`.
+
+Le backend doit :
+1. vérifier la signature, l'émetteur, l'audience et l'expiration du token via Firebase Admin Auth ;
+2. prendre l'UID acteur exclusivement depuis le token vérifié (jamais depuis le corps HTTP) ;
+3. lire `roles/{actorUid}` dans la base Firestore configurée ;
+4. exiger `active == true` et `roles` contenant `ADMIN` ;
+5. refuser les rôles manquants, inactifs, illisibles ou mal formés ;
+6. valider le corps, la cible et le motif avant toute mutation ;
+7. enregistrer l'opération dans le journal serveur append-only.
+
+Un rôle local DataStore/Room, un champ `activeRole` fourni par Android, un nom d'administrateur ou un UID envoyé par le client ne sont jamais des preuves d'autorisation.
+
+## 3. Endpoints prévus
+
+Préfixe : `/v1/admin`.
+
+| Méthode et chemin | Objet | Effet serveur requis |
+|---|---|---|
+| `POST /users/{uid}/status` | Suspendre ou réactiver | Mettre à jour le statut Auth et le verrouillage Firestore avec une opération récupérable |
+| `PUT /users/{uid}/roles` | Attribuer/révoquer des rôles | Modifier `roles/{uid}` via Admin SDK ; protéger le dernier ADMIN |
+| `POST /establishments/{id}/moderation` | Valider/suspendre un établissement | Écrire un état de modération serveur distinct du profil public |
+| `PUT /categories/{id}` | Créer/modifier/activer une catégorie | Écrire le catalogue national côté serveur |
+| `GET /audit` | Consulter l'historique | Retour paginé, filtré côté serveur, réservé aux ADMIN actifs |
+| `GET /operations/{requestId}` | Suivre une opération asynchrone | Retourner PENDING, SUCCEEDED ou FAILED sans réexécuter l'action |
+
+Aucun endpoint ne doit permettre au client de choisir `actorUid`, `actorRole`, `createdAt`, `result` ou un état final d'audit.
+
+## 4. Contrat des mutations
+
+Toutes les mutations utilisent un corps JSON de la forme :
+
+```json
+{
+  "requestId": "UUID généré côté client",
+  "reason": "Justification administrative",
+  "expectedVersion": 3,
+  "data": {}
+}
+```
+
+- `requestId` est obligatoire et sert de clé d'idempotence ; sa réutilisation avec un contenu différent est refusée.
+- `reason` est obligatoire, longueur 4–500 caractères après trim. Il ne doit pas contenir de secret ni de donnée personnelle non nécessaire.
+- `expectedVersion` est utilisé lorsque la ressource possède une version, pour empêcher l'écrasement silencieux d'une décision concurrente.
+- `data` dépend de l'opération et doit être validé par liste blanche de champs.
+
+Réponse :
+
+```json
+{
+  "requestId": "UUID",
+  "status": "PENDING | SUCCEEDED | FAILED",
+  "serverTimestamp": "timestamp ISO-8601",
+  "message": "Résultat localisable et non sensible"
+}
+```
+
+Les erreurs utilisent des codes stables : `UNAUTHENTICATED`, `PERMISSION_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `CONFLICT`, `INTERNAL`.
+
+## 5. Modèle du journal central
+
+Collection : `admin_audit_logs/{requestId}`.
+
+Champs minimaux :
+- `schemaVersion` : entier ;
+- `requestId` : UUID idempotent ;
+- `action` : enum autorisée ;
+- `actorUid` : UID extrait du token vérifié ;
+- `targetType` et `targetId` ;
+- `reason` : motif validé ;
+- `before` et `after` : projection minimale des champs modifiés, sans secrets ;
+- `status` : `PENDING`, `SUCCEEDED`, `FAILED` ;
+- `createdAt`, `completedAt` : horodatages serveur ;
+- `failureCode` : code technique non sensible en cas d'échec.
+
+Les clients ADMIN actifs peuvent lire le journal. Aucun client, y compris ADMIN, ne peut créer, modifier ou supprimer une entrée. Seul le backend Admin SDK écrit dans cette collection. Les règles Firestore ne peuvent pas contraindre le code privilégié Admin SDK : les tests unitaires backend et la revue du serveur seront donc indispensables.
+
+## 6. Suspension : séquence récupérable obligatoire
+
+Firebase Auth et Firestore ne partagent pas une transaction distribuée. L'opération doit être traitée comme une saga idempotente :
+
+1. Créer une opération `PENDING` et réserver son `requestId`.
+2. Vérifier que l'acteur est encore ADMIN actif.
+3. Vérifier la cible et interdire les cas dangereux (auto-suspension du dernier ADMIN, cible inexistante, demande contradictoire).
+4. Pour suspendre : marquer `roles/{targetUid}.active = false` afin que les règles Firestore retirent les droits privilégiés, puis désactiver le compte Firebase Auth avec Admin SDK.
+5. Pour réactiver : vérifier la décision et restaurer explicitement les droits précédents autorisés ; ne jamais réactiver automatiquement un rôle supprimé ou révoqué.
+6. Finaliser le journal `SUCCEEDED` ou `FAILED`. Une tâche de reprise doit reprendre les opérations `PENDING` après crash.
+7. Retourner l'état réel au client ; ne jamais afficher « suspendu » avant confirmation serveur.
+
+L'ordre exact des étapes et la politique de reprise doivent être testés avec des pannes simulées. Les opérations d'attribution de rôles suivent le même principe et doivent empêcher la révocation du dernier ADMIN actif.
+
+## 7. Règles Firestore préparées dans LOT10-E
+
+Chemin `admin_audit_logs/{logId}` :
+- lecture individuelle et liste : ADMIN actif uniquement ;
+- création, modification et suppression depuis un client : toujours refusées.
+
+Les documents `roles/{uid}` restent non modifiables par les clients. Les fonctions serveur Admin SDK seront le seul chemin applicatif prévu pour leur évolution après mise en place et validation du backend.
+
+## 8. Migration Android
+
+L'application ne doit pas basculer vers une fausse réussite distante. L'adaptateur à venir doit exposer les états suivants :
+- `LOCAL_ONLY` : décision enregistrée localement, serveur non configuré ;
+- `PENDING_SYNC` : demande en attente d'envoi ;
+- `PENDING_SERVER` : serveur a accepté la demande, résultat final non confirmé ;
+- `SUCCEEDED` : serveur a confirmé et retourné l'opération ;
+- `FAILED` : serveur a refusé ou échoué ; conserver le motif d'erreur sans effacer la trace.
+
+Tant que l'API n'est pas déployée et testée, l'interface doit continuer d'indiquer clairement que les actions sont locales. Ne pas consommer la file d'attente générique pour exécuter des opérations administratives sensibles sans signature, idempotence et validation serveur.
+
+## 9. Conditions avant connexion ou production
+
+- Choisir et financer explicitement un hébergement backend compatible avec le budget ; aucun service payant n'est activé dans LOT10-E.
+- Confirmer le projet Firebase et l'ID de base de données cible ; le dépôt public ne contient ni `google-services.json`, ni compte de service.
+- Implémenter les handlers Admin SDK et leurs tests d'intégration avec Auth/Firestore Emulator.
+- Ajouter tests de refus : token absent/invalide, rôle non ADMIN, rôle inactif, acteur suspendu, dernier ADMIN, UID cible falsifié, champs interdits, double requête, crash à chaque étape.
+- Vérifier la politique de conservation, l'accès, l'export et la sauvegarde des journaux.
+- Faire valider le coût et la sécurité avant tout déploiement.
+- Aucun secret dans GitHub, aucune clé de service dans l'APK, aucune écriture privilégiée depuis Android.
+
+**Statut final LOT10-E :** contrat serveur documenté et collection de journal protégée par règles/test d'émulateur. Le backend Admin SDK, l'API distante, la synchronisation Android et la révocation réelle Firebase Auth ne sont pas encore implémentés ni déployés.
