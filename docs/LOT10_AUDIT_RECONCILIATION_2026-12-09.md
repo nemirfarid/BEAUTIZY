@@ -10,7 +10,7 @@ Branche de travail créée : `audit/lot10-reconciliation-20261209`
 
 Audit en lecture seule du dépôt Android réel : arborescence Git, configuration Gradle, code de réservation B2, ViewModel, passerelle Firestore, règles Firestore, documentation Firebase et workflow CI.
 
-Aucun fichier applicatif existant n'a été modifié. Aucune configuration Firebase, règle distante, donnée de production ou secret n'a été touché. La branche d'audit a été créée à partir du commit source exact pour isoler les travaux futurs.
+Au moment de l'audit initial, aucun fichier applicatif n'avait été modifié. Les modifications applicatives ultérieures sont isolées dans la section LOT10-B ci-dessous. Aucune configuration Firebase, règle distante, donnée de production ou secret n'a été touché. La branche d'audit a été créée à partir du commit source exact pour isoler les travaux.
 
 ## 2. État technique vérifié
 
