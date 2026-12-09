@@ -272,3 +272,16 @@ test("category upsert rejects invalid names, payload fields and missing expected
   assert.equal(missingVersion.status, 400);
   assert.equal(deps.docs.has("admin_categories/cat_test"), false);
 });
+
+test("category upsert is idempotent and rejects request ID reuse with changed data", async (t) => {
+  const deps = moderationFixture();
+  const requestId = "b8e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1";
+  const first = await categoryRequest(t, deps, validCategory(), 0, requestId);
+  assert.equal(first.status, 200);
+  const retry = await categoryRequest(t, deps, validCategory(), 0, requestId);
+  assert.equal(retry.status, 200);
+  assert.equal(deps.docs.get("admin_categories/cat_test").version, 1);
+  const changed = await categoryRequest(t, deps, validCategory({ isActive: false }), 0, requestId);
+  assert.equal(changed.status, 409);
+  assert.equal(deps.docs.get("admin_categories/cat_test").isActive, true);
+});
