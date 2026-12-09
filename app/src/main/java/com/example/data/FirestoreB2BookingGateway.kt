@@ -81,7 +81,7 @@ class FirestoreB2BookingGateway(
             val date = booking.getString("slotDate")?.let { B2Date.parse(it) }
             val start = booking.getString("startTime")?.let { B2Cells.timeToMinutes(it) }
             val duration = booking.getLong("durationMinutes")?.toInt()
-            if (!booking.exists() || booking.getString("customerUid") != uid ||
+            if (!booking.exists() ||
                 booking.getString("status") != "UPCOMING" ||
                 proId == null || date == null || start == null || duration == null
             ) throw NotApplicableSignal()
@@ -97,6 +97,28 @@ class FirestoreB2BookingGateway(
             tx.set(
                 agendaRef,
                 mapOf("cells" to B2Cells.mark(before, first, count, '0'), "lastOp" to "$bookingId:RELEASE")
+            )
+            Unit
+        }.await()
+        B2CommitResult.Committed
+    }
+
+    /**
+     * Mark a B2 booking complete without touching its agenda: completed appointments continue
+     * to occupy their historical cells. Firestore rules authorize only the linked professional
+     * (or an admin); customers are denied by the server.
+     */
+    override suspend fun commitCompletion(establishmentId: String, bookingId: String): B2CommitResult = guarded {
+        if (currentUid == null) return@guarded B2CommitResult.Denied
+        val bookingRef = est(establishmentId).collection("bookings").document(bookingId)
+        db.runTransaction { tx ->
+            val booking = tx.get(bookingRef)
+            if (!booking.exists() || booking.getString("status") != "UPCOMING") {
+                throw NotApplicableSignal()
+            }
+            tx.update(
+                bookingRef,
+                mapOf("status" to "COMPLETED", "updatedAt" to FieldValue.serverTimestamp())
             )
             Unit
         }.await()
