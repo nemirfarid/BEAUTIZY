@@ -1,13 +1,20 @@
 "use strict";
 
-// Local/dev entry point. Never deploy or point this process at production until
-// a reviewed secret-management and hosting decision has been made.
-const { initializeApp, applicationDefault, getApps } = require("firebase-admin/app");
+// Deliberately emulator-only. This executable refuses to start without both
+// emulator endpoints and a demo-* project id. It cannot target production.
+const projectId = process.env.GCLOUD_PROJECT || "demo-beautizy-admin";
+if (!projectId.startsWith("demo-") ||
+    !process.env.FIREBASE_AUTH_EMULATOR_HOST ||
+    !process.env.FIRESTORE_EMULATOR_HOST) {
+  throw new Error("EMULATOR_ONLY: set GCLOUD_PROJECT=demo-* and both Auth/Firestore emulator hosts");
+}
+
+const { initializeApp, getApps } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { createAdminHttpServer } = require("./admin-http");
 
-if (!getApps().length) initializeApp({ credential: applicationDefault() });
+if (!getApps().length) initializeApp({ projectId });
 const server = createAdminHttpServer({
   adminAuth: getAuth(),
   firestore: getFirestore(),
@@ -15,5 +22,5 @@ const server = createAdminHttpServer({
 });
 const port = Number(process.env.PORT || 8787);
 server.listen(port, "127.0.0.1", () => {
-  process.stdout.write("BEAUTIZY admin backend listening on 127.0.0.1:" + port + "\\n");
+  process.stdout.write("BEAUTIZY admin backend (emulator only) on 127.0.0.1:" + port + "\\n");
 });
