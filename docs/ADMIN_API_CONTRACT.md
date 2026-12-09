@@ -255,3 +255,11 @@ LOT10-R ajoute uniquement une fondation de transport ; il ne constitue ni une in
 - Les segments de chemin encodent les espaces en `%20` (et non en `+`, réservé aux formulaires/query strings).
 - Le CI du commit LOT10-R a confirmé `assembleDebug`, compilation Release, et tests unitaires Android réussis. Les tests Node du backend ont échoué : 6 tests de modération d'établissement et 1 test de pagination d'audit présentent des erreurs; correction nécessaire avant validation globale. Les règles Firestore locales ont réussi. Le lint était encore en cours au dernier relevé.
 - Ces corrections de contrat ne branchent toujours pas le client aux ViewModels et n'activent aucun endpoint de production.
+
+
+### LOT10-T — correction du validateur de modération et des tests HTTP
+
+- Cause des réponses HTTP 400 : le normaliseur générique rejetait le champ `status` dans tous les objets `data`, alors que `ESTABLISHMENT_MODERATE` utilise légitimement `data.status`. Le normaliseur ne bloque plus ce champ métier; le handler de modération conserve la validation stricte de l'énumération `PENDING | VERIFIED | SUSPENDED` et refuse les autres clés.
+- Ajout d'un test unitaire couvrant explicitement `data.status: VERIFIED` pour l'action `ESTABLISHMENT_MODERATE`.
+- Correction des tests d'intégration : les assertions de statut utilisent `response.clone().text()` afin de ne pas consommer le corps avant `response.json()`. Cela corrige les échecs « Body is unusable: Body has already been read » dans la pagination et les autres scénarios.
+- Le code et les tests sont commités sur la branche d'audit uniquement. Une nouvelle exécution CI sur le dernier commit reste nécessaire; aucun résultat vert n'est revendiqué à ce stade.
