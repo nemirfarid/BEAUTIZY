@@ -399,3 +399,22 @@ Huit tests HTTP simulés couvrent la validation et la traçabilité, les états/
 Le client Android n'est pas connecté à cette route. Les documents de modération ne sont pas encore intégrés aux lectures publiques ni à l'écran national. Aucun test Auth+Firestore Emulator réel n'a été exécuté. Les contrôles de pièces justificatives et les politiques de recours restent à concevoir.
 
 **Statut LOT10-K : endpoint et tests simulés ajoutés ; validation CI du commit final en attente.**
+
+
+## LOT10-L — Tests d'intégration Firebase Auth + Firestore Emulator
+
+### Ajouts
+
+- Nouveau fichier `admin-backend/test/admin-emulator.integration.test.js`.
+- Démarrage de l'application Admin SDK sur un projet strictement `demo-beautizy-admin`, sans compte de service.
+- Authentification réelle via l'émulateur Auth et vérification des ID tokens par le serveur HTTP.
+- Trois scénarios d'intégration : modération avec transaction et audit, refus d'un utilisateur non ADMIN, suspension puis réactivation avec vérification de l'état Auth et Firestore.
+- Configuration locale de l'émulateur Auth sur `127.0.0.1:9099`.
+- Commande racine `npm run test:admin-emulator`.
+- Job CI séparé `Admin integration (Auth + Firestore emulators)`.
+
+### Limites de validation
+
+Le code des tests et le job CI sont ajoutés. Le premier workflow de cette révision est encore en attente ; aucune réussite d'exécution n'est revendiquée à ce stade. Les tests utilisent uniquement des comptes et documents synthétiques dans les émulateurs. Aucun environnement Firebase de production n'est ciblé.
+
+**Statut LOT10-L : suite d'intégration et automatisation CI ajoutées ; résultat d'exécution en attente.**
