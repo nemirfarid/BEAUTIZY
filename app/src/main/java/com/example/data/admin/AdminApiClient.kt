@@ -66,11 +66,7 @@ class AdminApiClient(
     private val root: String = baseUrl.trimEnd('/')
 
     init {
-        val url = URL(root)
-        require(url.protocol == "https" || (url.protocol == "http" && url.host in setOf("10.0.2.2", "127.0.0.1", "localhost"))) {
-            "Admin API requires HTTPS; cleartext is allowed only for local emulator hosts."
-        }
-        require(url.path.isNullOrEmpty() || url.path == "/") { "baseUrl must not contain an API path." }
+        validateAdminApiBaseUrl(root)
     }
 
     suspend fun suspendUser(uid: String, request: AdminOperationRequest) =
@@ -195,6 +191,14 @@ class AdminApiClient(
     private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 }
 
+/** Only HTTPS endpoints are accepted outside the Android/Firebase local emulator hosts. */
+internal fun validateAdminApiBaseUrl(baseUrl: String) {
+    val url = URL(baseUrl)
+    require(url.protocol == "https" || (url.protocol == "http" && url.host in setOf("10.0.2.2", "127.0.0.1", "localhost"))) {
+        "Admin API requires HTTPS; cleartext is allowed only for local emulator hosts."
+    }
+    require(url.path.isNullOrEmpty() || url.path == "/") { "baseUrl must not contain an API path." }
+}
 
 /** Redirects are rejected so authorization headers cannot be forwarded to another origin. */
 internal fun preventCredentialRedirects(connection: HttpURLConnection) {
