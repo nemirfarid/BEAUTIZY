@@ -141,3 +141,37 @@ Les modifications ont été poussées sur la branche isolée. La validation CI d
 ### Décision de sécurité
 
 Aucun assouplissement des règles Firestore dans LOT10-C. Avant d'ajouter un rôle propriétaire d'établissement, définir le modèle de tenant (propriétaire UID, membres, professionnels, délégations, suspension, transfert et révocation), puis écrire les tests positifs et négatifs correspondants. Aucune règle n'a été déployée en production.
+
+
+## LOT10-D — Audit Administration et opérations sensibles
+
+### Matrice des opérations observées
+
+| Opération | Contrôle applicatif | Persistance observée | Limite |
+|---|---|---|---|
+| Modération établissement | ADMIN + motif d'au moins 4 caractères | Room + journal Room + outbox | Aucun endpoint d'administration distant raccordé |
+| Suspension / réactivation utilisateur | ADMIN ; motif désormais obligatoire | Room + journal Room + outbox | Ne modifie pas le compte Firebase Auth ni le rôle distant |
+| Vérification / révocation du badge utilisateur | ADMIN ; motif désormais obligatoire | Room + journal Room + outbox | Ne prouve pas une vérification d'identité réelle |
+| Ajout / activation de catégorie | ADMIN | Room + journal Room + outbox | Motif de décision pas encore obligatoire ; pas de publication distante |
+| Lecture des journaux admin | ADMIN via contrôle local | Room | Journal modifiable/supprimable par un appareil compromis ; pas de preuve WORM |
+| Restauration de sauvegarde locale | Validation du JSON ; remplacement destructif exige confirmation explicite ; transaction Room si DB fournie | Room local | Fonction de restauration de données locales, pas une action d'administration serveur |
+
+### Corrections réalisées dans LOT10-D
+
+- Les fonctions `adminToggleUserStatus` et `adminToggleUserVerified` exigent maintenant un motif transmis au contrôle `checkAdminModerationAction`.
+- L'écran Admin demande ce motif avant de confirmer la suspension/réactivation ou le changement de badge ; moins de quatre caractères ne permet pas de confirmer.
+- Le motif est enregistré dans la ligne d'audit locale et inclus dans le résumé de l'opération outbox.
+- Les tests Robolectric couvrent : ADMIN autorisé avec motif valide, refus d'un motif vide ou trop court, refus d'un CUSTOMER, et refus d'un rôle ADMIN actif qui n'est pas dans la liste des rôles autorisés.
+- Aucun appel de production Firebase Auth, aucun changement de rôle distant et aucune règle Firestore de production n'ont été ajoutés.
+
+### Limites critiques avant mise en production
+
+1. Les fonctions de modération écrivent actuellement dans Room et dans `sync_outbox`. Le gateway présent est `OfflineLocalSyncGateway` et annonce explicitement qu'aucun serveur distant n'est connecté. L'interface ne doit donc pas présenter ces opérations comme une suspension réelle d'un compte Firebase ou une validation nationale déjà publiée.
+2. Le journal `admin_audit_logs` est local. Il n'est pas immuable, signé par un serveur ou centralisé ; il ne constitue pas une preuve juridique résistante à la compromission du téléphone.
+3. Le changement de statut local d'un utilisateur ne révoque pas ses tokens Firebase Auth et ne désactive pas `roles/{uid}`. Il faut un backend de confiance pour appliquer ces effets de manière atomique et traçable.
+4. L'ajout et l'activation des catégories restent des opérations locales sans motif obligatoire. Leur publication distante et leur contrôle de doublon doivent être conçus avant activation multi-appareils.
+5. Le rôle ADMIN côté Firestore reste accordé hors client ; les écritures des documents `roles/{uid}` sont refusées depuis l'application. Ne pas créer d'écran client permettant de s'auto-attribuer ADMIN.
+
+### Décision LOT10-D
+
+Les actions locales de suspension/vérification sont mieux tracées et protégées par un motif, mais la console nationale ne doit pas être considérée comme opérationnelle en production tant que l'API d'administration, la révocation distante, le journal central append-only et la synchronisation idempotente ne sont pas implémentés et testés. Aucun déploiement ni fusion vers `main`.
