@@ -197,6 +197,15 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Central administrative audit trail.
+    // Trusted server code using the Firebase Admin SDK is the only writer.
+    // Admin clients may read records, but even an ADMIN client cannot forge,
+    // edit or delete a server audit entry.
+    match /admin_audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
     match /establishments/{establishmentId} {
       allow get, list: if true;
       // Only a national admin can create a new establishment.
