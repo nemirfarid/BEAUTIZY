@@ -2237,10 +2237,11 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun adminToggleUserStatus(user: AdminUserEntity) {
+    fun adminToggleUserStatus(user: AdminUserEntity, decisionReason: String) {
         viewModelScope.launch {
             verifyPrivilegedAction(
-                permission = ProtectedPermission.ADMIN_MODERATE_USER_ACCOUNT
+                permission = ProtectedPermission.ADMIN_MODERATE_USER_ACCOUNT,
+                adminDecisionReason = decisionReason
             ) ?: return@launch
             val nextStatus = if (user.status == "ACTIVE") "SUSPENDED" else "ACTIVE"
             dao.updateAdminUserStatus(user.id, nextStatus, user.isVerified)
@@ -2250,7 +2251,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     targetLabel = "${user.fullName} (${user.role})",
                     wilayaCode = user.wilayaCode,
                     actorRole = "ADMIN_NATIONAL",
-                    notes = "Statut compte passé à $nextStatus"
+                    notes = decisionReason.trim()
                 )
             )
             SyncArchitectureManager.enqueueLocalOperation(
@@ -2259,15 +2260,16 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 recordUuid = "user_${user.id}",
                 operationType = "USER_STATUS_$nextStatus",
                 actorRole = "ADMIN",
-                payloadSummary = "${user.fullName} -> $nextStatus"
+                payloadSummary = "${user.fullName} -> $nextStatus (${decisionReason.trim()})"
             )
         }
     }
 
-    fun adminToggleUserVerified(user: AdminUserEntity) {
+    fun adminToggleUserVerified(user: AdminUserEntity, decisionReason: String) {
         viewModelScope.launch {
             verifyPrivilegedAction(
-                permission = ProtectedPermission.ADMIN_MODERATE_USER_ACCOUNT
+                permission = ProtectedPermission.ADMIN_MODERATE_USER_ACCOUNT,
+                adminDecisionReason = decisionReason
             ) ?: return@launch
             val nextVerified = !user.isVerified
             dao.updateAdminUserStatus(user.id, user.status, nextVerified)
@@ -2277,7 +2279,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     targetLabel = "${user.fullName} (${user.role})",
                     wilayaCode = user.wilayaCode,
                     actorRole = "ADMIN_NATIONAL",
-                    notes = if (nextVerified) "Compte vérifié par Admin National" else "Vérification révoquée"
+                    notes = decisionReason.trim()
                 )
             )
             SyncArchitectureManager.enqueueLocalOperation(
@@ -2286,7 +2288,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 recordUuid = "user_${user.id}",
                 operationType = "USER_VERIFY_$nextVerified",
                 actorRole = "ADMIN",
-                payloadSummary = "${user.fullName} verified=$nextVerified"
+                payloadSummary = "${user.fullName} verified=$nextVerified (${decisionReason.trim()})"
             )
         }
     }
