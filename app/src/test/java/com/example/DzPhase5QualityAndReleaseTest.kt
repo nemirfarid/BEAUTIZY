@@ -411,8 +411,8 @@ class DzPhase5QualityAndReleaseTest {
 
         // Admin mutations (5)
         vm.updateEstablishmentModeration(sampleMod.establishmentId, sampleMod.nameFr, 31, "SUSPENDED", "Motif non autorisé")
-        vm.adminToggleUserStatus(sampleAdminUser)
-        vm.adminToggleUserVerified(sampleAdminUser)
+        vm.adminToggleUserStatus(sampleAdminUser, "Test de refus de sécurité")
+        vm.adminToggleUserVerified(sampleAdminUser, "Test de refus de sécurité")
         vm.adminAddCategory("Catégorie Pirate", "فئة", "Pirate Cat")
         vm.adminToggleCategory(sampleAdminCat)
 
