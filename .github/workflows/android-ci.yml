@@ -79,6 +79,14 @@ jobs:
             app/build/test-results/
             thread-dumps/
           retention-days: 14
+      - name: Publish debug APK (unsigned/local debug signing)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beautizy-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
 
   firestore-rules:
     name: Firestore rules (local emulator only)
