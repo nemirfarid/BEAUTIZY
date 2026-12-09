@@ -446,3 +446,16 @@ Cinq tests HTTP simulés couvrent création, modification, versions obsolètes, 
 Le client Android continue d'utiliser Room et la Sync Outbox. La nouvelle collection `admin_categories` n'est pas encore branchée à `BeautizyCatalog`, aux filtres publics ou à l'écran Admin. Aucune publication visible par les clients n'est revendiquée.
 
 **Statut LOT10-M : endpoint serveur, tests simulés et scénario Auth+Firestore Emulator ajoutés ; CI en attente de validation.**
+
+
+## LOT10-N — Consultation paginée des journaux d'audit
+
+- Route `GET /v1/admin/audit`, protégée par vérification du token Firebase et du rôle ADMIN actif.
+- Pagination par curseur opaque, tri chronologique décroissant avec départage par ID.
+- Filtres exacts : action, acteur, type/cible, statut et bornes de date ISO.
+- Limite de page 1–100, balayage plafonné à 1 000 documents par requête.
+- Projection de sortie sur une liste blanche de champs ; aucune mutation d'audit n'est exposée.
+- Test HTTP : un token invalide est rejeté avant toute lecture Firestore.
+- Test Firebase Emulator : pagination, filtre acteur et filtre action sur de vrais documents Firestore synthétiques.
+
+**Limite :** aucun test de charge ni contrôle de débit n'est ajouté ; les index Firestore requis par le tri doivent être vérifiés lors de l'exécution sur l'émulateur et avant tout déploiement.
