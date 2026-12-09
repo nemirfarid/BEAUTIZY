@@ -17,6 +17,7 @@ import com.example.B2FakeServer.Companion.TOMORROW
 import com.example.data.B2BookingOutcome
 import com.example.data.B2BookingSelection
 import com.example.data.B2CancelOutcome
+import com.example.data.B2CompleteOutcome
 import com.example.data.B2CatalogueParser
 import com.example.data.B2Cells
 import com.example.data.B2ConfirmedBooking
@@ -268,6 +269,89 @@ class Lot2dB2BookingTest {
         assertEquals(B2CancelOutcome.NotCancellable, alice.cancel(EST_A, b.bookingId))
         // The freed cells can be booked again.
         assertTrue(server.engine("uid_bob").bookWithProfessional(sel(server, EST_A, "srv_cut", TOMORROW, "09:00"), "pro_a1") is B2BookingOutcome.Confirmed)
+    }
+
+    @Test
+    fun professionalCancellation_requiresLinkedEstablishment_andReleasesOnlyOwnCells() = runBlocking<Unit> {
+        val server = B2FakeServer.standard()
+        val booking = (server.engine("uid_alice").bookWithProfessional(
+            sel(server, EST_A, "srv_cut", TOMORROW, "10:00"), "pro_a1"
+        ) as B2BookingOutcome.Confirmed).booking
+        val before = server.agenda(EST_A, "pro_a1", TOMORROW)
+
+        val unlinked = server.engine(
+            "uid_pro_b1",
+            B2FakeServer.ActorRole.PROFESSIONAL,
+            setOf(EST_B)
+        )
+        assertEquals(B2CancelOutcome.Denied, unlinked.cancel(EST_A, booking.bookingId))
+        assertEquals(before, server.agenda(EST_A, "pro_a1", TOMORROW))
+
+        val establishmentOnly = server.engine(
+            "uid_establishment",
+            B2FakeServer.ActorRole.ESTABLISHMENT,
+            setOf(EST_A)
+        )
+        assertEquals(B2CancelOutcome.Denied, establishmentOnly.cancel(EST_A, booking.bookingId))
+        assertEquals(before, server.agenda(EST_A, "pro_a1", TOMORROW))
+
+        val linked = server.engine(
+            "uid_pro_a1",
+            B2FakeServer.ActorRole.PROFESSIONAL,
+            setOf(EST_A)
+        )
+        assertEquals(B2CancelOutcome.Cancelled, linked.cancel(EST_A, booking.bookingId))
+        assertTrue(B2Cells.allAre(server.agenda(EST_A, "pro_a1", TOMORROW), 120, 9, '0'))
+        assertEquals("CANCELLED", server.bookings.getValue("$EST_A/${booking.bookingId}")["status"])
+    }
+
+    @Test
+    fun professionalCompletion_keepsAgendaOccupied_andCustomerCannotComplete() = runBlocking<Unit> {
+        val server = B2FakeServer.standard()
+        val booking = (server.engine("uid_alice").bookWithProfessional(
+            sel(server, EST_A, "srv_cut", TOMORROW, "11:00"), "pro_a1"
+        ) as B2BookingOutcome.Confirmed).booking
+        val before = server.agenda(EST_A, "pro_a1", TOMORROW)
+
+        assertEquals(
+            B2CompleteOutcome.Denied,
+            server.engine("uid_alice").complete(EST_A, booking.bookingId)
+        )
+        assertEquals(before, server.agenda(EST_A, "pro_a1", TOMORROW))
+
+        val linked = server.engine(
+            "uid_pro_a1",
+            B2FakeServer.ActorRole.PROFESSIONAL,
+            setOf(EST_A)
+        )
+        assertEquals(B2CompleteOutcome.Completed, linked.complete(EST_A, booking.bookingId))
+        assertEquals("COMPLETED", server.bookings.getValue("$EST_A/${booking.bookingId}")["status"])
+        assertEquals(before, server.agenda(EST_A, "pro_a1", TOMORROW))
+        assertEquals(B2CompleteOutcome.NotCompletable, linked.complete(EST_A, booking.bookingId))
+        assertEquals(B2CancelOutcome.NotCancellable, linked.cancel(EST_A, booking.bookingId))
+        assertEquals(before, server.agenda(EST_A, "pro_a1", TOMORROW))
+    }
+
+    @Test
+    fun professionalCompletion_unlinkedAndEstablishmentRoleAreDenied() = runBlocking<Unit> {
+        val server = B2FakeServer.standard()
+        val booking = (server.engine("uid_alice").bookWithProfessional(
+            sel(server, EST_A, "srv_cut", TOMORROW, "12:00"), "pro_a1"
+        ) as B2BookingOutcome.Confirmed).booking
+        val before = server.agenda(EST_A, "pro_a1", TOMORROW)
+
+        assertEquals(
+            B2CompleteOutcome.Denied,
+            server.engine("uid_pro_b1", B2FakeServer.ActorRole.PROFESSIONAL, setOf(EST_B))
+                .complete(EST_A, booking.bookingId)
+        )
+        assertEquals(
+            B2CompleteOutcome.Denied,
+            server.engine("uid_establishment", B2FakeServer.ActorRole.ESTABLISHMENT, setOf(EST_A))
+                .complete(EST_A, booking.bookingId)
+        )
+        assertEquals(before, server.agenda(EST_A, "pro_a1", TOMORROW))
+        assertEquals("UPCOMING", server.bookings.getValue("$EST_A/${booking.bookingId}")["status"])
     }
 
     @Test
