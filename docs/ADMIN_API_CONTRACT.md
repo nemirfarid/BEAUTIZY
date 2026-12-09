@@ -214,3 +214,35 @@ Ne pas brancher les boutons Android sur une URL inventée, ne pas marquer une op
 6. Ajouter un endpoint dédié de vérification de professionnel/établissement si cette action doit être administrative côté serveur ; la modération actuelle n'est pas une vérification documentaire.
 
 Aucune intégration HTTP, aucun changement de schéma Room, aucun déploiement et aucune fusion ne sont réalisés dans LOT10-Q.
+
+## LOT10-R — Transport Android isolé (non activé)
+
+Un premier transport Kotlin typé a été ajouté dans `app/src/main/java/com/example/data/admin/AdminApiClient.kt`.
+
+### Capacités présentes
+- Obtention d'un Firebase ID token frais via Firebase Auth (`getIdToken(true)`) pour chaque requête.
+- Ajout de l'en-tête Bearer ; fournisseur App Check injectable et en-tête `X-Firebase-AppCheck` si fourni.
+- Transport HTTP asynchrone sur Dispatchers.IO, délais de connexion/lecture bornés et fermeture de connexion.
+- Refus des URL HTTP non locales ; HTTPS requis hors émulateur local.
+- Routes exposées : suspension, réactivation, attribution de rôles, modération d'établissement, catégories et lecture paginée des audits.
+- Erreurs structurées pour 401, 403, 404, 409, 429, erreurs réseau et réponse invalide ; lecture de `Retry-After`.
+- Validation locale du motif (4–500 caractères) et de la limite de pagination (1–100).
+- Permission Android INTERNET déclarée.
+
+### Limites explicites
+- Le client n'est injecté dans aucun ViewModel et aucun bouton ne l'appelle.
+- Aucune URL backend n'est configurée ou inventée.
+- Aucun App Check provider concret n'est branché ; le fournisseur est injecté ultérieurement après choix du projet Firebase et validation des builds debug/release.
+- Aucun mapping automatique de la file Room `sync_outbox` vers les opérations administratives n'est réalisé.
+- Les réponses d'erreur serveur sont lues sous forme `code` / `message`; le contrat exact doit être aligné sur les handlers avant activation.
+- Les tests de compilation Android et tests HTTP simulés restent à exécuter en CI ; l'ajout du fichier ne prouve pas la compilation.
+
+### Conditions avant activation
+1. Ajouter des tests unitaires/HTTP simulés couvrant succès, jeton absent/expiré, App Check, 401/403/404/409/429, timeout et corps malformé.
+2. Vérifier le schéma réel des erreurs et des réponses pour chaque route dans `admin-http.js`.
+3. Ajouter une configuration d'endpoint par build, impossible à activer en release sans HTTPS et configuration validée.
+4. Créer un fournisseur App Check Firebase concret et tester le vrai flux de jeton.
+5. Introduire une couche Repository qui conserve explicitement `LOCAL_ONLY` et `PENDING_SERVER`, puis effectuer une réconciliation contrôlée.
+6. Compiler et tester sur CI avant tout raccordement UI.
+
+LOT10-R ajoute uniquement une fondation de transport ; il ne constitue ni une intégration fonctionnelle, ni une validation de production.
