@@ -153,8 +153,10 @@ class FirestoreAppointmentsRepository(
                 val existing = transaction.get(docRef)
                 if (existing.exists()) {
                     // A ticket may be retried, but it must never be rebound to another user.
-                    check(existing.getString("userId") == uid &&
-                        existing.getString("ticketCode") == safeTicketCode) {
+                    val identityFields = listOf(
+                        "userId", "ticketCode", "establishmentId", "serviceId", "dateLabel", "timeSlot"
+                    )
+                    check(identityFields.all { field -> existing.get(field) == payload[field] }) {
                         "Appointment ticket collision"
                     }
                 } else {
