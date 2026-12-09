@@ -145,6 +145,45 @@ test("Authenticated owner: valid Kotlin appointment create, list, and partial st
   );
 });
 
+test("B2 appointment projection: stable ticket document ID makes a retried create idempotent", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const ref = aliceDb.collection("users").doc(ALICE_UID).collection("appointments").doc("BZY-LOT10-IDEMPOTENT");
+  const payload = {
+    userId: ALICE_UID,
+    ticketCode: "BZY-LOT10-IDEMPOTENT",
+    establishmentId: "est_pro_owned",
+    establishmentNameFr: "Institut Test",
+    serviceId: "srv_1",
+    serviceNameFr: "Brushing",
+    dateLabel: "2026-12-10",
+    timeSlot: "14:00",
+    priceDzd: 2500,
+    status: "UPCOMING",
+    createdAt: serverTime(),
+    updatedAt: serverTime(),
+  };
+
+  // Same read-before-create transaction pattern as the Android repository.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assertSucceeds(aliceDb.runTransaction(async (tx) => {
+      const existing = await tx.get(ref);
+      if (!existing.exists) tx.set(ref, payload);
+      else {
+        if (existing.get("userId") !== ALICE_UID || existing.get("ticketCode") !== payload.ticketCode) {
+          throw new Error("ticket collision");
+        }
+      }
+    }));
+  }
+
+  const saved = await ref.get();
+  if (!saved.exists || saved.get("ticketCode") !== payload.ticketCode) {
+    throw new Error("the stable projection document is missing");
+  }
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await assertFails(bobDb.doc(ref.path).get());
+});
+
 test("Cross-user isolation: Bob cannot read or modify Alice's appointments", async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const now = new Date(Date.now() - 5000);
