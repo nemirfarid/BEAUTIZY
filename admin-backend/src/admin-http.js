@@ -256,6 +256,14 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
     const targetRef = rolesRef.doc(targetUid);
     const operationRef = firestore.collection("admin_operations").doc(request.requestId);
     const auditRef = firestore.collection("admin_audit_logs").doc(request.requestId);
+    let authTarget;
+    try {
+      authTarget = await adminAuth.getUser(targetUid);
+    } catch {
+      throw Object.assign(new Error("Target Firebase Auth user not found"), {
+        status: 404, code: "NOT_FOUND",
+      });
+    }
     return firestore.runTransaction(async (tx) => {
       const [actorSnap, targetSnap, operationSnap] = await Promise.all([
         tx.get(actorRef), tx.get(targetRef), tx.get(operationRef),
@@ -272,6 +280,11 @@ function createAdminHttpServer({ adminAuth, firestore, fieldValue }) {
         return { requestId: request.requestId, status: previous.status };
       }
       const before = targetSnap.exists ? targetSnap.data() : null;
+      if (operation === "GRANT" && authTarget.disabled === true) {
+        throw Object.assign(new Error("Cannot grant a role to a disabled Firebase Auth account"), {
+          status: 409, code: "FAILED_PRECONDITION",
+        });
+      }
       if (before && before.pendingAdminOperationId) {
         throw Object.assign(new Error("Target has another pending administrative operation"), { status: 409, code: "CONFLICT" });
       }
