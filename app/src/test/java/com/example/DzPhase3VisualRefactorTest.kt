@@ -466,8 +466,8 @@ class DzPhase3VisualRefactorTest {
                         orders = emptyList(),
                         strings = strings,
                         onUpdateEstablishmentStatus = { _, _, _, _, _ -> },
-                        onToggleUserStatus = {},
-                        onToggleUserVerified = {},
+                        onToggleUserStatus = { _, _ -> },
+                        onToggleUserVerified = { _, _ -> },
                         onAddCategory = { _, _, _ -> },
                         onToggleCategory = {}
                     )
