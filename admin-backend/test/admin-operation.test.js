@@ -31,6 +31,17 @@ test("rejects missing/short reasons, unknown actions and client-owned audit fiel
   assert.throws(() => normalizeAdminRequest({ ...valid(), targetId: "../admin" }), /targetId/);
 });
 
+test("allows action-owned status data for establishment moderation", () => {
+  const request = normalizeAdminRequest({
+    ...valid(),
+    action: "ESTABLISHMENT_MODERATE",
+    targetType: "ESTABLISHMENT",
+    targetId: "establishment-123",
+    data: { status: "VERIFIED" },
+  });
+  assert.equal(request.data.status, "VERIFIED");
+});
+
 test("reserves an operation once and returns the same operation for an identical retry", () => {
   const request = normalizeAdminRequest(valid());
   const first = reserveOperation(null, request);
