@@ -40,6 +40,20 @@ class AdminApiClientPolicyTest {
     }
 
     @Test
+    fun rejectsCredentialsQueryFragmentsAndMissingHosts() {
+        listOf(
+            "https://user:password@admin.example.test",
+            "https://admin.example.test?token=secret",
+            "https://admin.example.test#admin",
+            "https:///missing-host"
+        ).forEach { candidate ->
+            assertThrows(IllegalArgumentException::class.java) {
+                validateAdminApiBaseUrl(candidate)
+            }
+        }
+    }
+
+    @Test
     fun mapsAuthenticationAndAuthorizationErrors() {
         assertEquals("UNAUTHENTICATED", adminApiFailureFromResponse(401, "").code)
         assertEquals("PERMISSION_DENIED", adminApiFailureFromResponse(403, "").code)
