@@ -285,3 +285,24 @@ test("category upsert is idempotent and rejects request ID reuse with changed da
   assert.equal(changed.status, 409);
   assert.equal(deps.docs.get("admin_categories/cat_test").isActive, true);
 });
+
+test("audit endpoint requires an active ADMIN identity before reading logs", async (t) => {
+  let firestoreTouched = false;
+  const server = createAdminHttpServer({
+    adminAuth: { verifyIdToken: async () => { throw new Error("invalid token"); } },
+    firestore: {
+      collection() {
+        firestoreTouched = true;
+        throw new Error("Firestore must not be queried for an invalid token");
+      },
+    },
+    fieldValue: {},
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const response = await fetch("http://127.0.0.1:" + server.address().port + "/v1/admin/audit?limit=10", {
+    headers: { authorization: "Bearer invalid-token" },
+  });
+  assert.equal(response.status, 401);
+  assert.equal(firestoreTouched, false);
+});
