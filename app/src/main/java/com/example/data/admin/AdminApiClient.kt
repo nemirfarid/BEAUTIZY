@@ -150,7 +150,7 @@ class AdminApiClient(
             connection = (URL(root + path).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 // Never forward Firebase/App Check credentials to a redirect target.
-                instanceFollowRedirects = false
+                preventCredentialRedirects(this)
                 connectTimeout = connectTimeoutMs
                 readTimeout = readTimeoutMs
                 setRequestProperty("Accept", "application/json")
@@ -168,11 +168,8 @@ class AdminApiClient(
             val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
             if (status !in 200..299) {
                 val retry = connection.getHeaderField("Retry-After")?.toLongOrNull()
-                return@withContext failure(
-                    status,
-                    json.optString("error").ifBlank { json.optString("code") }.ifBlank { codeFor(status) },
-                    json.optString("message").ifBlank { "Admin API request failed" },
-                    retry
+                return@withContext AdminApiResult.Failure(
+                    adminApiFailureFromResponse(status, text, retry)
                 )
             }
             AdminApiResult.Success(parse(json))
@@ -190,7 +187,24 @@ class AdminApiClient(
     private fun <T> failure(status: Int, code: String, message: String, retry: Long? = null): AdminApiResult<T> =
         AdminApiResult.Failure(AdminApiError(status, code, message, retry))
 
-    private fun codeFor(status: Int) = when (status) {
+    private fun segment(value: String): String {
+        require(value.isNotBlank()) { "Path identifier must not be blank." }
+        return encode(value)
+    }
+
+    private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
+}
+
+
+/** Redirects are rejected so authorization headers cannot be forwarded to another origin. */
+internal fun preventCredentialRedirects(connection: HttpURLConnection) {
+    connection.instanceFollowRedirects = false
+}
+
+/** Converts an HTTP error response into the stable client error contract. */
+internal fun adminApiFailureFromResponse(status: Int, body: String, retryAfterSeconds: Long? = null): AdminApiError {
+    val json = runCatching { JSONObject(body) }.getOrElse { JSONObject() }
+    val fallbackCode = when (status) {
         401 -> "UNAUTHENTICATED"
         403 -> "PERMISSION_DENIED"
         404 -> "NOT_FOUND"
@@ -199,11 +213,10 @@ class AdminApiClient(
         in 500..599 -> "SERVER_ERROR"
         else -> "HTTP_ERROR"
     }
-
-    private fun segment(value: String): String {
-        require(value.isNotBlank()) { "Path identifier must not be blank." }
-        return encode(value)
-    }
-
-    private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
+    return AdminApiError(
+        httpStatus = status,
+        code = json.optString("error").ifBlank { json.optString("code") }.ifBlank { fallbackCode },
+        message = json.optString("message").ifBlank { "Admin API request failed" },
+        retryAfterSeconds = retryAfterSeconds
+    )
 }
