@@ -166,3 +166,7 @@ Tant que l'API n'est pas déployée et testée, l'interface doit continuer d'ind
 - Les curseurs base64url malformés ou non canoniques sont refusés avant toute requête sur la collection d'audit.
 - Ces scénarios sont des tests d'intégration Firebase Auth + Firestore Emulator ; ils ne constituent pas encore une validation de charge ou de production.
 
+
+### Protection du dernier administrateur
+
+Le scénario Emulator lance simultanément deux suspensions réciproques entre deux administrateurs actifs. Une seule doit réussir ; l'autre identité doit rester active, ce qui vérifie la protection contre la révocation simultanée de tous les administrateurs.
