@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.BeautizyPreferencesRepository
 import com.example.data.BusinessRole
 import com.example.data.RemoteRoleGrant
+import com.example.data.ProtectedPermission
 import com.example.data.RoleSecurityManager
 import com.example.data.SecurityCheckResult
 import com.example.data.UserPreferencesState
@@ -98,4 +99,60 @@ class Lot1RoleSecurityTest {
         assertEquals("CUSTOMER", prefs.authorizedRolesCsv)
         assertEquals("CUSTOMER", prefs.activeRole)
     }
+    @Test
+    fun adminModeration_requiresAuthorizedAdminAndNonBlankDecisionReason() {
+        val admin = UserPreferencesState(
+            activeRole = "ADMIN",
+            authorizedRolesCsv = "CUSTOMER,ADMIN"
+        )
+        assertTrue(
+            RoleSecurityManager.checkAdminModerationAction(
+                admin,
+                ProtectedPermission.ADMIN_MODERATE_USER_ACCOUNT,
+                ""
+            ) is SecurityCheckResult.Denied
+        )
+        assertTrue(
+            RoleSecurityManager.checkAdminModerationAction(
+                admin,
+                ProtectedPermission.ADMIN_MODERATE_USER_ACCOUNT,
+                "abc"
+            ) is SecurityCheckResult.Denied
+        )
+        assertTrue(
+            RoleSecurityManager.checkAdminModerationAction(
+                admin,
+                ProtectedPermission.ADMIN_MODERATE_USER_ACCOUNT,
+                "Décision officielle"
+            ) is SecurityCheckResult.Allowed
+        )
+
+        val customer = UserPreferencesState(
+            activeRole = "CUSTOMER",
+            authorizedRolesCsv = "CUSTOMER"
+        )
+        assertTrue(
+            RoleSecurityManager.checkAdminModerationAction(
+                customer,
+                ProtectedPermission.ADMIN_MODERATE_USER_ACCOUNT,
+                "Motif valable"
+            ) is SecurityCheckResult.Denied
+        )
+    }
+
+    @Test
+    fun adminModerationRejectsUnauthorizedActiveRoleEvenWhenAdminIsListed() {
+        val tampered = UserPreferencesState(
+            activeRole = "ADMIN",
+            authorizedRolesCsv = "CUSTOMER"
+        )
+        assertTrue(
+            RoleSecurityManager.checkAdminModerationAction(
+                tampered,
+                ProtectedPermission.ADMIN_MODERATE_ESTABLISHMENT,
+                "Motif valable"
+            ) is SecurityCheckResult.Denied
+        )
+    }
+
 }
