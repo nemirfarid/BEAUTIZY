@@ -186,7 +186,14 @@ fun AdminModerationScreen(
                         "National category saved locally; server synchronization is not available."
                     )
                 },
-                onToggleCategory = onToggleCategory
+                onToggleCategory = { category ->
+                    onToggleCategory(category)
+                    feedbackMsg = strings.pick(
+                        "Statut de catégorie modifié localement uniquement ; synchronisation serveur indisponible.",
+                        "تم تغيير حالة الفئة محليًا فقط؛ المزامنة مع الخادم غير متاحة.",
+                        "Category status changed locally only; server synchronization is unavailable."
+                    )
+                }
             )
 
             4 -> AdminAuditLogTab(
@@ -243,9 +250,9 @@ fun AdminModerationScreen(
                             pendingUserAction = null
                             adminDecisionReason = ""
                             feedbackMsg = strings.pick(
-                                "Demande transmise au traitement administratif local.",
-                                "تم إرسال الطلب إلى المعالجة الإدارية المحلية.",
-                                "Request submitted to local administrative processing."
+                                "Décision enregistrée localement uniquement ; synchronisation serveur indisponible.",
+                                "تم حفظ القرار محليًا فقط؛ المزامنة مع الخادم غير متاحة.",
+                                "Decision saved locally only; server synchronization is unavailable."
                             )
                         }
                     ) {
