@@ -13,7 +13,10 @@ function fixture({ adminCount = 2, authTargetDisabled = false, authTargetMissing
   const refs = new Map();
   function docRef(collection, id) {
     const key = collection + "/" + id;
-    if (!refs.has(key)) refs.set(key, { key });
+    if (!refs.has(key)) refs.set(key, {
+      key,
+      get: async () => ({ exists: docs.has(key), data: () => docs.get(key) }),
+    });
     return refs.get(key);
   }
   const rolesCollection = {
