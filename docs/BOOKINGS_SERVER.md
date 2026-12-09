@@ -54,6 +54,7 @@ L'ancien schéma `establishments/{estId}/slots/{slotId}` et la création histori
 - Room utilise le `ticketCode` pour empêcher l'insertion répétée d'une même réservation B2 dans l'historique local ; les doublons historiques déjà présents ne sont pas supprimés.
 - La projection Firestore historique utilise désormais le ticket comme ID de document et une transaction de lecture-avant-création. Une nouvelle tentative du même ticket ne crée pas un document aléatoire supplémentaire ; un ticket réutilisé pour une autre identité de réservation est refusé.
 - Les points de fidélité, la notification locale et l'entrée de synchronisation locale ne sont générés que lors de la première insertion Room.
+- Lors d'une annulation B2, le serveur libère d'abord les cellules et passe le booking à CANCELLED dans une transaction ; ensuite Room est mis à jour, puis la projection `users/{uid}/appointments/{ticketCode}` est passée à CANCELLED. Un échec de cette dernière mise à jour est signalé à l'utilisateur.
 - Ces opérations Room et Firestore ne forment pas une transaction distribuée. Un outbox durable avec reprise automatique reste nécessaire pour garantir la livraison après arrêt brutal de l'application.
 
 ## Validation encore nécessaire
