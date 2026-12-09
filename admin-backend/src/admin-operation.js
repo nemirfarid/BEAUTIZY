@@ -13,6 +13,15 @@ const ACTIONS = new Set([
 
 const STATES = new Set(["PENDING", "SUCCEEDED", "FAILED"]);
 
+const DATA_KEYS_BY_ACTION = Object.freeze({
+  USER_SUSPEND: new Set(),
+  USER_REACTIVATE: new Set(),
+  ROLE_GRANT: new Set(["operation", "role"]),
+  ROLE_REVOKE: new Set(["operation", "role"]),
+  ESTABLISHMENT_MODERATE: new Set(["status"]),
+  CATEGORY_UPSERT: new Set(["nameFr", "nameAr", "nameEn", "isActive", "sortOrder"]),
+});
+
 function normalizeAdminRequest(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new TypeError("INVALID_ARGUMENT: request must be an object");
@@ -41,12 +50,12 @@ function normalizeAdminRequest(input) {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new TypeError("INVALID_ARGUMENT: data must be an object");
   }
-  // The caller must pass a server-validated allow-listed data shape per action.
-  // Identity, actor, operation result and timestamps are deliberately not accepted here.
-  // "status" is action data for establishment moderation; action handlers validate its enum.
-  for (const forbidden of ["actorUid", "actorRole", "createdAt", "completedAt", "result"]) {
-    if (Object.hasOwn(data, forbidden)) {
-      throw new TypeError("INVALID_ARGUMENT: server-owned field in data: " + forbidden);
+  // Keep the generic envelope action-aware: only fields owned by the selected
+  // operation may enter its fingerprint. Each handler still validates field values.
+  const allowedDataKeys = DATA_KEYS_BY_ACTION[action];
+  for (const key of Object.keys(data)) {
+    if (!allowedDataKeys.has(key)) {
+      throw new TypeError("INVALID_ARGUMENT: unsupported or server-owned field in data: " + key);
     }
   }
   const canonical = {
