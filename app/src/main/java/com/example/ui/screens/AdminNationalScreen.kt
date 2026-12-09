@@ -155,9 +155,9 @@ fun AdminModerationScreen(
                 onUpdateStatus = { id, name, wCode, status, note ->
                     onUpdateEstablishmentStatus(id, name, wCode, status, note)
                     feedbackMsg = strings.pick(
-                        "Décision enregistrée dans le journal d'audit : $status ($name)",
+                        "Décision enregistrée localement ; synchronisation serveur non disponible : $status ($name)",
                         "تم توثيق القرار في سجل التدقيق الإداري: $status",
-                        "Decision logged to Audit Trail: $status ($name)"
+                        "Decision saved locally; server synchronization is not available: $status ($name)"
                     )
                 }
             )
@@ -181,9 +181,9 @@ fun AdminModerationScreen(
                 onAddCategory = { fr, ar, en ->
                     onAddCategory(fr, ar, en)
                     feedbackMsg = strings.pick(
-                        "Catégorie nationale créée et journalisée.",
+                        "Catégorie enregistrée localement ; synchronisation serveur non disponible.",
                         "تمت إضافة الفئة الوطنية بنجاح.",
-                        "National category added and audited."
+                        "National category saved locally; server synchronization is not available."
                     )
                 },
                 onToggleCategory = onToggleCategory
