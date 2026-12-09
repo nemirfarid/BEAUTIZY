@@ -58,14 +58,14 @@ function fixture({ adminCount = 2 } = {}) {
   return { docs, firestore, adminAuth, fieldValue, setAdminQuerySize: (value) => { adminQuerySizeOverride = value; } };
 }
 
-async function roleRequest(t, deps, targetUid, data, requestId = "d7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1") {
+async function roleRequest(t, deps, targetUid, data, requestId = "d7e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1", expectedVersion = 2) {
   const server = createAdminHttpServer(deps);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   return fetch("http://127.0.0.1:" + server.address().port + "/v1/admin/users/" + targetUid + "/roles", {
     method: "PUT",
     headers: { authorization: "Bearer admin-token", "content-type": "application/json" },
-    body: JSON.stringify({ requestId, reason: "Décision administrative validée", expectedVersion: 2, data }),
+    body: JSON.stringify({ requestId, reason: "Décision administrative validée", expectedVersion, data }),
   });
 }
 
@@ -87,7 +87,7 @@ test("refuses a last-admin revocation when the transactional count reaches one",
   const deps = fixture();
   deps.docs.set("roles/admin-2", { active: true, roles: ["ADMIN"], establishmentIds: [], merchantShopIds: [], adminVersion: 0 });
   deps.setAdminQuerySize(1);
-  const response = await roleRequest(t, deps, "admin-2", { operation: "REVOKE", role: "ADMIN" }, "e8e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1");
+  const response = await roleRequest(t, deps, "admin-2", { operation: "REVOKE", role: "ADMIN" }, "e8e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1", 0);
   assert.equal(response.status, 409);
   assert.equal(deps.docs.get("roles/admin-2").roles.includes("ADMIN"), true);
   assert.equal(deps.docs.has("admin_audit_logs/e8e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1"), false);
@@ -123,4 +123,20 @@ test("revokes only the requested role and preserves other role associations", as
   assert.deepEqual(target.roles, []);
   assert.deepEqual(target.establishmentIds, ["salon-1"]);
   assert.equal(target.active, true);
+});
+
+test("rejects stale role document versions", async (t) => {
+  const deps = fixture();
+  const response = await roleRequest(t, deps, "user-1", { operation: "GRANT", role: "MERCHANT" },
+    "f9e9e3e2-ec11-4a7a-8e30-5c4c57d8d5e1", 1);
+  assert.equal(response.status, 409);
+  assert.deepEqual(deps.docs.get("roles/user-1").roles, ["PROFESSIONAL"]);
+});
+
+test("rejects malformed role documents without dropping unknown values", async (t) => {
+  const deps = fixture();
+  deps.docs.set("roles/user-1", { active: true, roles: ["PROFESSIONAL", "OWNER"], establishmentIds: [], merchantShopIds: [], adminVersion: 2 });
+  const response = await roleRequest(t, deps, "user-1", { operation: "GRANT", role: "MERCHANT" });
+  assert.equal(response.status, 409);
+  assert.deepEqual(deps.docs.get("roles/user-1").roles, ["PROFESSIONAL", "OWNER"]);
 });
