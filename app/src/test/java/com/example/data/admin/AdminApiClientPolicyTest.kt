@@ -95,6 +95,23 @@ class AdminApiClientPolicyTest {
         assertEquals("HTTP_ERROR", adminApiFailureFromResponse(418, "").code)
     }
 
+    @Test
+    fun auditFiltersRejectReservedPaginationAndUnknownKeys() {
+        assertFalse(hasOnlyAllowedAdminAuditFilters(setOf("limit")))
+        assertFalse(hasOnlyAllowedAdminAuditFilters(setOf("cursor")))
+        assertFalse(hasOnlyAllowedAdminAuditFilters(setOf("unexpected")))
+    }
+
+    @Test
+    fun auditFiltersAcceptOnlyDocumentedServerFilters() {
+        assertEquals(
+            true,
+            hasOnlyAllowedAdminAuditFilters(
+                setOf("action", "actorUid", "targetType", "targetId", "status", "from", "to")
+            )
+        )
+    }
+
     private class TestConnection(url: URL) : HttpURLConnection(url) {
         override fun connect() = Unit
         override fun disconnect() = Unit
