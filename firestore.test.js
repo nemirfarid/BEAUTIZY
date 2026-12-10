@@ -158,6 +158,9 @@ test("B2 appointment projection: ISO history requires its matching booking in th
     date: DAY,
     time: "14:00",
   });
+  // The fake helper prefixes ticketCode; normalize it to the real B2 invariant:
+  // booking document ID == ticketCode == customer appointment document ID.
+  booking.ticketCode = "BZY-B2-PROJECTION-ATOMIC";
   const appointmentRef = aliceDb.doc(`users/${ALICE_UID}/appointments/BZY-B2-PROJECTION-ATOMIC`);
   const bookingRef = aliceDb.doc(`establishments/${EST_A}/bookings/BZY-B2-PROJECTION-ATOMIC`);
   const agendaRef = aliceDb.doc(`establishments/${EST_A}/agendas/pro_a1_${DAY}`);
