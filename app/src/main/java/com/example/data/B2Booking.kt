@@ -295,6 +295,8 @@ interface B2BookingGateway {
     suspend fun commitCancellation(establishmentId: String, bookingId: String): B2CommitResult
     /** Transaction: booking UPCOMING -> COMPLETED; the agenda remains occupied. */
     suspend fun commitCompletion(establishmentId: String, bookingId: String): B2CommitResult
+    /** Read the authoritative status after an ambiguous transaction result. */
+    suspend fun fetchBookingStatus(establishmentId: String, bookingId: String): String?
 }
 
 sealed interface B2BookingOutcome {
@@ -426,8 +428,15 @@ class B2BookingEngine(
         return when (val r = gateway.commitCancellation(establishmentId, bookingId)) {
             B2CommitResult.Committed -> B2CancelOutcome.Cancelled
             B2CommitResult.Denied -> B2CancelOutcome.Denied
-            B2CommitResult.Network -> B2CancelOutcome.Network
-            B2CommitResult.NotApplicable, B2CommitResult.SlotTaken -> B2CancelOutcome.NotCancellable
+            B2CommitResult.Network, B2CommitResult.NotApplicable ->
+                if (runCatching { gateway.fetchBookingStatus(establishmentId, bookingId) }.getOrNull() == "CANCELLED") {
+                    B2CancelOutcome.Cancelled
+                } else if (r == B2CommitResult.Network) {
+                    B2CancelOutcome.Network
+                } else {
+                    B2CancelOutcome.NotCancellable
+                }
+            B2CommitResult.SlotTaken -> B2CancelOutcome.NotCancellable
             is B2CommitResult.Failure -> B2CancelOutcome.Failure(r.message)
         }
     }
@@ -438,8 +447,15 @@ class B2BookingEngine(
         return when (val r = gateway.commitCompletion(establishmentId, bookingId)) {
             B2CommitResult.Committed -> B2CompleteOutcome.Completed
             B2CommitResult.Denied -> B2CompleteOutcome.Denied
-            B2CommitResult.Network -> B2CompleteOutcome.Network
-            B2CommitResult.NotApplicable, B2CommitResult.SlotTaken -> B2CompleteOutcome.NotCompletable
+            B2CommitResult.Network, B2CommitResult.NotApplicable ->
+                if (runCatching { gateway.fetchBookingStatus(establishmentId, bookingId) }.getOrNull() == "COMPLETED") {
+                    B2CompleteOutcome.Completed
+                } else if (r == B2CommitResult.Network) {
+                    B2CompleteOutcome.Network
+                } else {
+                    B2CompleteOutcome.NotCompletable
+                }
+            B2CommitResult.SlotTaken -> B2CompleteOutcome.NotCompletable
             is B2CommitResult.Failure -> B2CompleteOutcome.Failure(r.message)
         }
     }
