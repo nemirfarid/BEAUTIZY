@@ -129,6 +129,8 @@ class B2FakeServer {
                 agendas[key] = B2Cells.mark(cells, first, count, '0')
                 b["status"] = "CANCELLED"
                 B2CommitResult.Committed
+            }.let { result ->
+                if (result == B2CommitResult.Committed && commitReachesServerThenNetworkFails) B2CommitResult.Network else result
             }
         }
 
@@ -143,7 +145,22 @@ class B2FakeServer {
                 if (b["status"] != "UPCOMING") return@synchronized B2CommitResult.NotApplicable
                 b["status"] = "COMPLETED"
                 B2CommitResult.Committed
+            }.let { result ->
+                if (result == B2CommitResult.Committed && commitReachesServerThenNetworkFails) B2CommitResult.Network else result
             }
+        }
+
+        override suspend fun fetchBookingStatus(establishmentId: String, bookingId: String): String? {
+            if (networkDown) throw IllegalStateException("UNAVAILABLE")
+            val uid = currentUid ?: return null
+            val b = bookings["${establishmentId}/${bookingId}"] ?: return null
+            val authorized = when (role) {
+                ActorRole.CUSTOMER -> b["customerUid"] == uid
+                ActorRole.PROFESSIONAL -> establishmentId in establishmentIds
+                ActorRole.ADMIN -> true
+                ActorRole.ESTABLISHMENT -> false
+            }
+            return if (authorized) b["status"] as? String else null
         }
     }
 
