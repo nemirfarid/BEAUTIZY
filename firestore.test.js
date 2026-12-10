@@ -1312,3 +1312,33 @@ test("LOT10-E: only active admins can read audit records; no client can forge or
   });
   await assertFails(auditRef.get());
 });
+
+
+// LOT13 — Customer history reconciliation: B2 bookings can be queried safely
+// per establishment with an explicit customerUid equality constraint. This
+// deliberately avoids collectionGroup until its recursive-rule behavior is
+// separately proven by the emulator.
+test("LOT13: customer can list only their own B2 bookings within an establishment", async () => {
+  await seedRoles();
+  await seedLegacyBooking(userDb(ALICE_UID), ALICE_UID, "history_alice", "2026-12-20_10-00", EST);
+  await seedLegacyBooking(userDb(BOB_UID), BOB_UID, "history_bob", "2026-12-20_11-00", EST);
+
+  const aliceBookings = estOf(userDb(ALICE_UID)).collection("bookings");
+  const aliceResult = await assertSucceeds(
+    aliceBookings.where("customerUid", "==", ALICE_UID).get()
+  );
+  if (aliceResult.size !== 1 || aliceResult.docs[0].id !== "history_alice") {
+    throw new Error("customer query must return only the customer's own B2 booking");
+  }
+
+  const bobDb = userDb(BOB_UID);
+  await assertFails(
+    estOf(bobDb).collection("bookings").where("customerUid", "==", ALICE_UID).get()
+  );
+  const bobResult = await assertSucceeds(
+    estOf(bobDb).collection("bookings").where("customerUid", "==", BOB_UID).get()
+  );
+  if (bobResult.size !== 1 || bobResult.docs[0].id !== "history_bob") {
+    throw new Error("Bob must receive only his own B2 booking");
+  }
+});
