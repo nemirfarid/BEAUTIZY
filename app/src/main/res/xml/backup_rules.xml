@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    LOT 1 — Android < 12 Auto Backup: personal data (Room database with client phones/e-mails,
+    DataStore session, local JSON backups) must never leave the device through Google cloud backup.
+-->
+<full-backup-content>
+    <exclude domain="database" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>
