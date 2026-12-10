@@ -72,6 +72,7 @@ internal fun reconcileAppointmentStatuses(
 ): List<FirestoreAppointment> =
     appointments.map { appointment ->
         authoritativeStatuses[appointment.establishmentId to appointment.ticketCode]
+            ?.takeIf { it in setOf("UPCOMING", "COMPLETED", "CANCELLED") }
             ?.let { status -> appointment.copy(status = status) }
             ?: appointment
     }.sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
