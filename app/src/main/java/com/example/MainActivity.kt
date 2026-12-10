@@ -139,14 +139,8 @@ fun BeautizyAppRoot(
     val selectedProfessionalId by viewModel.selectedProfessionalId.collectAsStateWithLifecycle()
     val selectedServiceIdForBooking by viewModel.selectedServiceIdForBooking.collectAsStateWithLifecycle()
     val firestoreEstablishments by viewModel.filteredFirestoreEstablishments.collectAsStateWithLifecycle()
-    val firestoreSearchQuery by viewModel.firestoreSearchQuery.collectAsStateWithLifecycle()
-    val selectedFirestoreWilayaCode by viewModel.selectedFirestoreWilayaCode.collectAsStateWithLifecycle()
-    val selectedFirestoreCategoryId by viewModel.selectedFirestoreCategoryId.collectAsStateWithLifecycle()
-    val firestoreAppointmentsState by viewModel.firestoreAppointmentsState.collectAsStateWithLifecycle()
-    val firestoreFavoritesState by viewModel.firestoreFavoritesState.collectAsStateWithLifecycle()
     val favoriteSalonIds by viewModel.favoriteSalonIds.collectAsStateWithLifecycle()
     val effectiveFavorites by viewModel.effectiveFavorites.collectAsStateWithLifecycle()
-    val currentFirebaseEmail by viewModel.currentFirebaseEmail.collectAsStateWithLifecycle()
     val currentFirebaseUid by viewModel.currentFirebaseUid.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -661,7 +655,11 @@ fun BeautizyAppRoot(
                         onMarkAllRead = { viewModel.markAllNotificationsRead() }
                     )
 
-                    BeautizyScreen.PROFILE_SETTINGS -> ProfileSettingsScreen(
+                    BeautizyScreen.PROFILE_SETTINGS -> {
+                        val firestoreAppointmentsState by viewModel.firestoreAppointmentsState.collectAsStateWithLifecycle()
+                        val firestoreFavoritesState by viewModel.firestoreFavoritesState.collectAsStateWithLifecycle()
+                        val currentFirebaseEmail by viewModel.currentFirebaseEmail.collectAsStateWithLifecycle()
+                        ProfileSettingsScreen(
                         userPrefs = userPrefs.copy(isDarkTheme = dzUiPrefs.effectiveDarkTheme),
                         strings = strings,
                         favoritesCount = effectiveFavorites.size,
@@ -722,7 +720,8 @@ fun BeautizyAppRoot(
                         onOpenFirestoreFavoriteSalon = { estId ->
                             viewModel.openEstablishmentDetail(estId)
                         }
-                    )
+                        )
+                    }
 
                     BeautizyScreen.AUTH_ACCOUNT -> AuthAccountScreen(
                         userPrefs = userPrefs,
@@ -856,7 +855,11 @@ fun BeautizyAppRoot(
                         strings = strings
                     )
 
-                    BeautizyScreen.FIRESTORE_SALONS -> FirestoreSalonsScreen(
+                    BeautizyScreen.FIRESTORE_SALONS -> {
+                        val firestoreSearchQuery by viewModel.firestoreSearchQuery.collectAsStateWithLifecycle()
+                        val selectedFirestoreWilayaCode by viewModel.selectedFirestoreWilayaCode.collectAsStateWithLifecycle()
+                        val selectedFirestoreCategoryId by viewModel.selectedFirestoreCategoryId.collectAsStateWithLifecycle()
+                        FirestoreSalonsScreen(
                         strings = strings,
                         onOpenEstablishment = { viewModel.openEstablishmentDetail(it) },
                         establishmentsOverride = firestoreEstablishments,
@@ -869,7 +872,8 @@ fun BeautizyAppRoot(
                         onResetFilters = { viewModel.resetFirestoreFilters() },
                         favoriteSalonIds = favoriteSalonIds,
                         onToggleFavorite = { est -> viewModel.toggleEstablishmentFavorite(est) }
-                    )
+                        )
+                    }
 
                     BeautizyScreen.ONBOARDING -> Unit
                 }
