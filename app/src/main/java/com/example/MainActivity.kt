@@ -125,7 +125,6 @@ fun BeautizyAppRoot(
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val cartItems by viewModel.cartItems.collectAsStateWithLifecycle()
     val customProServices by viewModel.customProServices.collectAsStateWithLifecycle()
-    val moderationList by viewModel.moderationEstablishments.collectAsStateWithLifecycle()
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
 
     // V2 Persistent Flows
@@ -133,13 +132,7 @@ fun BeautizyAppRoot(
     val merchantProducts by viewModel.merchantProducts.collectAsStateWithLifecycle()
     val suppliers by viewModel.suppliers.collectAsStateWithLifecycle()
     val merchantTransactions by viewModel.merchantTransactions.collectAsStateWithLifecycle()
-    val proProfile by viewModel.proProfile.collectAsStateWithLifecycle()
-    val proTeamMembers by viewModel.proTeamMembers.collectAsStateWithLifecycle()
     val proGallery by viewModel.proGallery.collectAsStateWithLifecycle()
-    val proClients by viewModel.proClients.collectAsStateWithLifecycle()
-    val adminUsers by viewModel.adminUsers.collectAsStateWithLifecycle()
-    val adminCategories by viewModel.adminCategories.collectAsStateWithLifecycle()
-    val adminAuditLogs by viewModel.adminAuditLogs.collectAsStateWithLifecycle()
     val syncOutboxItems by viewModel.syncOutboxItems.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val lastExportedReport by viewModel.lastExportedReport.collectAsStateWithLifecycle()
@@ -744,7 +737,11 @@ fun BeautizyAppRoot(
                         }
                     )
 
-                    BeautizyScreen.PRO_DASHBOARD -> ProDashboardScreen(
+                    BeautizyScreen.PRO_DASHBOARD -> {
+                        val proProfile by viewModel.proProfile.collectAsStateWithLifecycle()
+                        val proTeamMembers by viewModel.proTeamMembers.collectAsStateWithLifecycle()
+                        val proClients by viewModel.proClients.collectAsStateWithLifecycle()
+                        ProDashboardScreen(
                         strings = strings,
                         appointments = appointments,
                         customServices = customProServices,
@@ -796,7 +793,8 @@ fun BeautizyAppRoot(
                                 viewModel.setActiveRole("MERCHANT")
                             }
                         } else null
-                    )
+                        )
+                    }
 
                     BeautizyScreen.MERCHANT_DASHBOARD -> MerchantSpaceScreen(
                         strings = strings,
@@ -826,7 +824,12 @@ fun BeautizyAppRoot(
                         onDismissExportPreview = { viewModel.dismissExportPreview() }
                     )
 
-                    BeautizyScreen.ADMIN_MODERATION -> AdminModerationScreen(
+                    BeautizyScreen.ADMIN_MODERATION -> {
+                        val moderationList by viewModel.moderationEstablishments.collectAsStateWithLifecycle()
+                        val adminUsers by viewModel.adminUsers.collectAsStateWithLifecycle()
+                        val adminCategories by viewModel.adminCategories.collectAsStateWithLifecycle()
+                        val adminAuditLogs by viewModel.adminAuditLogs.collectAsStateWithLifecycle()
+                        AdminModerationScreen(
                         establishments = moderationList,
                         adminUsers = adminUsers,
                         adminCategories = adminCategories,
@@ -840,7 +843,8 @@ fun BeautizyAppRoot(
                         onToggleUserVerified = { user, reason -> viewModel.adminToggleUserVerified(user, reason) },
                         onAddCategory = { fr, ar, en -> viewModel.adminAddCategory(fr, ar, en) },
                         onToggleCategory = { viewModel.adminToggleCategory(it) }
-                    )
+                        )
+                    }
 
                     BeautizyScreen.AI_BEAUTY_ASSISTANT -> AiBeautyAssistantScreen(
                         strings = strings
