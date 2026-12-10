@@ -173,20 +173,30 @@ fun BeautizyAppRoot(
     }
 
     val isArabic = userPrefs.languageCode == "ar"
-    val strings = AppStrings.forLang(userPrefs.languageCode)
-    val currentWilaya = AlgeriaGeoData.getWilayaByCode(userPrefs.selectedWilayaCode)
-    val communes = AlgeriaGeoData.getCommunesForWilaya(userPrefs.selectedWilayaCode)
-    val currentCommune = communes.find { it.code == userPrefs.selectedCommuneCode } ?: communes.first()
+    val strings = remember(userPrefs.languageCode) {
+        AppStrings.forLang(userPrefs.languageCode)
+    }
+    val currentWilaya = remember(userPrefs.selectedWilayaCode) {
+        AlgeriaGeoData.getWilayaByCode(userPrefs.selectedWilayaCode)
+    }
+    val communes = remember(userPrefs.selectedWilayaCode) {
+        AlgeriaGeoData.getCommunesForWilaya(userPrefs.selectedWilayaCode)
+    }
+    val currentCommune = remember(communes, userPrefs.selectedCommuneCode) {
+        communes.find { it.code == userPrefs.selectedCommuneCode } ?: communes.first()
+    }
     val unreadNotifs = notifications.count { !it.isRead }
     val cartCount = cartItems.sumOf { it.quantity }
 
-    val topLevelTabs = setOf(
-        BeautizyScreen.HOME,
-        BeautizyScreen.EXPLORE,
-        BeautizyScreen.APPOINTMENTS,
-        BeautizyScreen.MARKETPLACE,
-        BeautizyScreen.PROFILE_SETTINGS
-    )
+    val topLevelTabs = remember {
+        setOf(
+            BeautizyScreen.HOME,
+            BeautizyScreen.EXPLORE,
+            BeautizyScreen.APPOINTMENTS,
+            BeautizyScreen.MARKETPLACE,
+            BeautizyScreen.PROFILE_SETTINGS
+        )
+    }
 
     BackHandler(enabled = currentScreen !in topLevelTabs || currentScreen != BeautizyScreen.HOME) {
         if (!viewModel.navigateBack()) {
