@@ -18,6 +18,9 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -76,16 +79,61 @@ class FirestoreAppointmentsRepository(
     fun observeUserAppointments(userId: String): Flow<List<FirestoreAppointment>> = flow {
         require(userId.isNotBlank()) { "User ID must not be blank." }
         val path = "users/$userId/appointments"
+        val legacyAppointments = db.collection("users")
+            .document(userId)
+            .collection("appointments")
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(
+                    FirestoreAppointment::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+            }
+
         emitAll(
-            db.collection("users")
-                .document(userId)
-                .collection("appointments")
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        FirestoreAppointment::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+            legacyAppointments
+                // Only listen to B2 bookings for establishments already represented in this
+                // customer's history. This avoids a global collectionGroup query and limits reads.
+                .flatMapLatest { appointments ->
+                    val bookingFlows = appointments
+                        .map { it.establishmentId }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .map { establishmentId ->
+                            db.collection("establishments")
+                                .document(establishmentId)
+                                .collection("bookings")
+                                .whereEqualTo("customerUid", userId)
+                                .snapshots()
+                                .map { bookingSnapshot ->
+                                    bookingSnapshot.documents.mapNotNull { booking ->
+                                        val ticket = booking.getString("ticketCode")
+                                        val status = booking.getString("status")
+                                        if (ticket.isNullOrBlank() ||
+                                            status !in setOf("UPCOMING", "COMPLETED", "CANCELLED")
+                                        ) {
+                                            null
+                                        } else {
+                                            ticket to status
+                                        }
+                                    }.toMap()
+                                }
+                        }
+
+                    if (bookingFlows.isEmpty()) {
+                        flowOf(appointments)
+                    } else {
+                        combine(bookingFlows) { perEstablishment ->
+                            val authoritativeStatuses = perEstablishment
+                                .flatMap { it.entries }
+                                .associate { it.key to it.value }
+                            appointments.map { appointment ->
+                                authoritativeStatuses[appointment.ticketCode]
+                                    ?.let { status -> appointment.copy(status = status) }
+                                    ?: appointment
+                            }.sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                        }
+                    }
                 }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
