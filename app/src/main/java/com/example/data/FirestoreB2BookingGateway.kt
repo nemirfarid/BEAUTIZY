@@ -125,6 +125,12 @@ class FirestoreB2BookingGateway(
         B2CommitResult.Committed
     }
 
+    override suspend fun fetchBookingStatus(establishmentId: String, bookingId: String): String? {
+        if (currentUid == null) return null
+        val snap = est(establishmentId).collection("bookings").document(bookingId).get().await()
+        return snap.getString("status")
+    }
+
     private class SlotTakenSignal : RuntimeException("slot taken")
     private class NotApplicableSignal : RuntimeException("not applicable")
 
