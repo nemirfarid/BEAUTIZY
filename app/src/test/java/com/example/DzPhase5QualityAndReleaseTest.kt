@@ -308,6 +308,7 @@ class DzPhase5QualityAndReleaseTest {
         // Lock local profile strictly to CUSTOMER role (no Pro/Merchant/Admin authorization)
         prefsRepo.setAuthorizedRolesCsv("CUSTOMER")
         prefsRepo.setActiveRole("CUSTOMER")
+        prefsRepo.setOfflineDemoMode(true) // Demo fixtures are now explicitly opt-in.
 
         val vm = BeautizyViewModel(app)
         waitForSeedComplete(dao) // Let init seed (up to adminCategories) + preferencesFlow collect settle
@@ -456,6 +457,7 @@ class DzPhase5QualityAndReleaseTest {
 
         prefsRepo.setAuthorizedRolesCsv("CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN")
         prefsRepo.setActiveRole("CUSTOMER")
+        prefsRepo.setOfflineDemoMode(true) // This test exercises seeded demo workspaces.
 
         val vm = BeautizyViewModel(app)
         waitForSeedComplete(dao)
