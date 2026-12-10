@@ -1533,7 +1533,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             // LOT 2d B2: the authoritative booking and its agenda are cancelled atomically first.
-            // Room and the legacy history projection are reconciled only after server acceptance.
+            // Room is updated only after server acceptance; customer history observes the
+            // authoritative booking status and does not need a second client-side write.
             val isB2Upcoming = targetAppt != null &&
                 B2Keys.isB2DateLabel(targetAppt.dateLabel) &&
                 AppointmentStatus.fromCode(targetAppt.status) == AppointmentStatus.UPCOMING
@@ -1552,27 +1553,6 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 showFeedback(invalidTransitionMessage(latestPrefs.languageCode))
             }
 
-            // The user/{uid}/appointments document is only a compatibility projection for
-            // existing history consumers; keep its status aligned with the authoritative B2 row.
-            // The compatibility projection lives under users/{customerUid}/appointments.
-            // A professional/admin must never try to update it under their own UID; B2's
-            // establishment booking is authoritative for those actors.
-            if (
-                isB2Upcoming &&
-                BusinessRole.fromCode(latestPrefs.activeRole) == BusinessRole.CUSTOMER &&
-                firebaseAuth?.currentUser != null
-            ) {
-                val mirrorResult = firestoreApptRepo?.updateAppointmentStatus(targetAppt!!.ticketCode, "CANCELLED")
-                if (mirrorResult?.isFailure == true) {
-                    showFeedback(
-                        when (latestPrefs.languageCode) {
-                            "ar" -> "تم إلغاء الحجز، لكن تعذّرت مزامنة سجل المواعيد السحابي."
-                            "en" -> "Booking cancelled, but the cloud appointment history could not be synchronized."
-                            else -> "Réservation annulée, mais l'historique cloud n'a pas pu être synchronisé."
-                        }
-                    )
-                }
-            }
         }
     }
 
