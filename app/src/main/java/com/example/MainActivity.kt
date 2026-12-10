@@ -584,6 +584,7 @@ fun BeautizyAppRoot(
                     }
 
                     BeautizyScreen.PRODUCT_DETAIL -> {
+                        val selectedProductId by viewModel.selectedProductId.collectAsStateWithLifecycle()
                         val merchantProd = merchantProducts.find { it.productId == selectedProductId }
                         val catalogProd = BeautizyCatalog.marketplaceProducts.find { it.id == selectedProductId }
                         val resolvedProduct = catalogProd ?: if (merchantProd != null) {
