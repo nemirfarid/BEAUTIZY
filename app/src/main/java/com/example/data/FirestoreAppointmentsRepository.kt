@@ -126,6 +126,7 @@ class FirestoreAppointmentsRepository(
                                         val ticket = booking.getString("ticketCode")
                                         val status = booking.getString("status")
                                         if (ticket.isNullOrBlank() ||
+                                            status == null ||
                                             status !in setOf("UPCOMING", "COMPLETED", "CANCELLED")
                                         ) {
                                             null
@@ -218,107 +219,3 @@ class FirestoreAppointmentsRepository(
                     )
                     check(identityFields.all { field -> existing.get(field) == payload[field] }) {
                         "Appointment ticket collision"
-                    }
-                } else {
-                    transaction.set(docRef, payload)
-                }
-                docRef.id
-            }.await()
-            Result.success(docRef.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, docPath)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun updateAppointmentStatus(appointmentId: String, newStatus: String): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/appointments/$appointmentId"
-        return try {
-            val uid = requireUserId()
-            require(appointmentId.isNotBlank()) { "Appointment ID must not be blank" }
-            require(newStatus in setOf("UPCOMING", "COMPLETED", "CANCELLED")) { "Invalid appointment status" }
-            val docRef = db.collection("users").document(uid)
-                .collection("appointments").document(appointmentId)
-            docPath = docRef.path
-            docRef.update(
-                mapOf(
-                    "status" to newStatus,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, docPath)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun seedInitialUserAppointmentsIfEmpty(userId: String): Result<Unit> {
-        val path = "users/$userId/appointments"
-        return try {
-            val uid = requireUserId()
-            check(uid == userId) { "Signed-in user mismatch" }
-            val colRef = db.collection("users").document(uid).collection("appointments")
-            val existing = colRef.limit(1).get().await()
-            if (existing.isEmpty) {
-                val samples = listOf(
-                    mapOf(
-                        "userId" to uid,
-                        "ticketCode" to "VRO-3109",
-                        "establishmentId" to "est_oran_vero_akid",
-                        "establishmentNameFr" to "Maison Vero Luxe — Akid Lotfi [DÉMO]",
-                        "establishmentNameAr" to "ميزون فيرو لوكس — العقيد لطفي [تجريبي]",
-                        "establishmentNameEn" to "Maison Vero Luxe — Akid Lotfi [DEMO]",
-                        "serviceId" to "srv_1",
-                        "serviceNameFr" to "Balayage Signature Or & Brushing Wavy",
-                        "serviceNameAr" to "بالياج ذهبي خاص مع سيشوار مموج",
-                        "serviceNameEn" to "Signature Gold Balayage & Wavy Blowout",
-                        "stylistNameFr" to "Yasmine Khelifi",
-                        "stylistNameAr" to "ياسمين خليفي",
-                        "dateLabel" to "Sam 30 Nov",
-                        "timeSlot" to "14:00",
-                        "priceDzd" to 8500L,
-                        "status" to "UPCOMING",
-                        "notes" to "Nuance miel doré",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    ),
-                    mapOf(
-                        "userId" to uid,
-                        "ticketCode" to "VRO-2841",
-                        "establishmentId" to "est_oran_dar_elhanna",
-                        "establishmentNameFr" to "Dar El Hanna Hammam & Spa [DÉMO]",
-                        "establishmentNameAr" to "دار الحنة حمام وسبا ملكي [تجريبي]",
-                        "establishmentNameEn" to "Dar El Hanna Hammam & Spa [DEMO]",
-                        "serviceId" to "srv_5",
-                        "serviceNameFr" to "Rituel Hammam Sultane d'Oran (90 min)",
-                        "serviceNameAr" to "طقوس حمام سلطانة وهران الملكي (90 دقيقة)",
-                        "serviceNameEn" to "Royal Oran Hammam Ritual (90 min)",
-                        "stylistNameFr" to "Khadidja Mansouri",
-                        "stylistNameAr" to "خديجة منصوري",
-                        "dateLabel" to "Jeu 21 Nov",
-                        "timeSlot" to "11:00",
-                        "priceDzd" to 5500L,
-                        "status" to "COMPLETED",
-                        "notes" to "Savon noir eucalyptus",
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                samples.forEach { data ->
-                    colRef.document().set(data).await()
-                }
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
-}
