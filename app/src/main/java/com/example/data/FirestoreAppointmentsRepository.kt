@@ -61,6 +61,21 @@ sealed interface FirestoreAppointmentsUiState {
     data class Error(val message: String) : FirestoreAppointmentsUiState
 }
 
+/**
+ * Applies authoritative B2 statuses without replacing the descriptive legacy projection.
+ * The composite key prevents a ticket collision across two establishments from cross-updating
+ * another appointment.
+ */
+internal fun reconcileAppointmentStatuses(
+    appointments: List<FirestoreAppointment>,
+    authoritativeStatuses: Map<Pair<String, String>, String>
+): List<FirestoreAppointment> =
+    appointments.map { appointment ->
+        authoritativeStatuses[appointment.establishmentId to appointment.ticketCode]
+            ?.let { status -> appointment.copy(status = status) }
+            ?: appointment
+    }.sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+
 class FirestoreAppointmentsRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
@@ -114,7 +129,7 @@ class FirestoreAppointmentsRepository(
                                         ) {
                                             null
                                         } else {
-                                            ticket to status
+                                            (establishmentId to ticket) to status
                                         }
                                     }.toMap()
                                 }
@@ -127,11 +142,7 @@ class FirestoreAppointmentsRepository(
                             val authoritativeStatuses = perEstablishment
                                 .flatMap { it.entries }
                                 .associate { it.key to it.value }
-                            appointments.map { appointment ->
-                                authoritativeStatuses[appointment.ticketCode]
-                                    ?.let { status -> appointment.copy(status = status) }
-                                    ?: appointment
-                            }.sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                            reconcileAppointmentStatuses(appointments, authoritativeStatuses)
                         }
                     }
                 }
