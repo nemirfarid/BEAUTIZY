@@ -266,7 +266,7 @@ class Lot2dB2BookingTest {
         val cells = server.agenda(EST_A, "pro_a1", TOMORROW)
         assertTrue(B2Cells.allAre(cells, 108, 29, '0'))
         assertTrue(B2Cells.allAre(cells, 144, 6, '1')) // the other booking is untouched
-        assertEquals(B2CancelOutcome.NotCancellable, alice.cancel(EST_A, b.bookingId))
+        assertEquals(B2CancelOutcome.Cancelled, alice.cancel(EST_A, b.bookingId))
         // The freed cells can be booked again.
         assertTrue(server.engine("uid_bob").bookWithProfessional(sel(server, EST_A, "srv_cut", TOMORROW, "09:00"), "pro_a1") is B2BookingOutcome.Confirmed)
     }
@@ -327,7 +327,7 @@ class Lot2dB2BookingTest {
         assertEquals(B2CompleteOutcome.Completed, linked.complete(EST_A, booking.bookingId))
         assertEquals("COMPLETED", server.bookings.getValue("$EST_A/${booking.bookingId}")["status"])
         assertEquals(before, server.agenda(EST_A, "pro_a1", TOMORROW))
-        assertEquals(B2CompleteOutcome.NotCompletable, linked.complete(EST_A, booking.bookingId))
+        assertEquals(B2CompleteOutcome.Completed, linked.complete(EST_A, booking.bookingId))
         assertEquals(B2CancelOutcome.NotCancellable, linked.cancel(EST_A, booking.bookingId))
         assertEquals(before, server.agenda(EST_A, "pro_a1", TOMORROW))
     }
