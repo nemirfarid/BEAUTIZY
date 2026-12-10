@@ -42,18 +42,78 @@ class FirestoreB2BookingGateway(
     }
 
     override suspend fun commitBooking(plan: B2BookingPlan): B2CommitResult = guarded {
-        val bookingRef = est(plan.establishmentId).collection("bookings").document(plan.bookingId)
-        val agendaRef = est(plan.establishmentId).collection("agendas").document(plan.agendaId)
+        val uid = currentUid ?: return@guarded B2CommitResult.Denied
+        val establishmentRef = est(plan.establishmentId)
+        val bookingRef = establishmentRef.collection("bookings").document(plan.bookingId)
+        val agendaRef = establishmentRef.collection("agendas").document(plan.agendaId)
+        val professionalId = plan.bookingFields["professionalId"] as? String
+            ?: throw IllegalArgumentException("missing professionalId")
+        val serviceId = plan.bookingFields["serviceId"] as? String
+            ?: throw IllegalArgumentException("missing serviceId")
+        val professionalRef = establishmentRef.collection("professionals").document(professionalId)
+        val serviceRef = establishmentRef.collection("services").document(serviceId)
+        val appointmentRef = db.collection("users").document(uid)
+            .collection("appointments").document(plan.bookingId)
+
         db.runTransaction { tx ->
+            // Read all source documents and the projection collision target before any write.
             val agenda = tx.get(agendaRef)
+            val establishment = tx.get(establishmentRef)
+            val professional = tx.get(professionalRef)
+            val service = tx.get(serviceRef)
+            val existingAppointment = tx.get(appointmentRef)
+            if (existingAppointment.exists()) throw NotApplicableSignal()
             val before = if (agenda.exists()) agenda.getString("cells") else B2Cells.ZEROS
             if (!B2Cells.isValid(before) || !B2Cells.allAre(before!!, plan.firstCell, plan.cellCount, '0')) {
                 throw SlotTakenSignal()
             }
+
+            val establishmentData = establishment.data ?: throw NotApplicableSignal()
+            val professionalData = professional.data ?: throw NotApplicableSignal()
+            val serviceData = service.data ?: throw NotApplicableSignal()
+            val establishmentNameFr = (establishmentData["nameFr"] as? String)?.takeIf { it.isNotBlank() }
+                ?: throw NotApplicableSignal()
+            val serviceNameFr = (serviceData["nameFr"] as? String)?.takeIf { it.isNotBlank() }
+                ?: throw NotApplicableSignal()
+            val professionalNameFr = (professionalData["nameFr"] as? String)?.takeIf { it.isNotBlank() }
+                ?: throw NotApplicableSignal()
+            if (serviceNameFr != plan.bookingFields["serviceNameFr"]) throw NotApplicableSignal()
+
             val booking = HashMap<String, Any>(plan.bookingFields).apply {
                 put("createdAt", FieldValue.serverTimestamp())
                 put("updatedAt", FieldValue.serverTimestamp())
             }
+            val projection = hashMapOf<String, Any>(
+                "userId" to uid,
+                "ticketCode" to plan.bookingId,
+                "establishmentId" to plan.establishmentId,
+                "establishmentNameFr" to establishmentNameFr,
+                "serviceId" to serviceId,
+                "serviceNameFr" to serviceNameFr,
+                "stylistNameFr" to professionalNameFr,
+                "dateLabel" to (plan.bookingFields["dateLabel"] ?: throw NotApplicableSignal()),
+                "timeSlot" to (plan.bookingFields["timeSlot"] ?: throw NotApplicableSignal()),
+                "priceDzd" to (plan.bookingFields["priceDzd"] ?: throw NotApplicableSignal()),
+                "status" to "UPCOMING",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            listOf("nameAr", "nameEn").forEach { key ->
+                val suffix = key.removePrefix("name")
+                (establishmentData[key] as? String)?.takeIf { it.isNotBlank() }?.let {
+                    projection["establishmentName$suffix"] = it
+                }
+                (serviceData[key] as? String)?.takeIf { it.isNotBlank() }?.let {
+                    projection["serviceName$suffix"] = it
+                }
+            }
+            (professionalData["nameAr"] as? String)?.takeIf { it.isNotBlank() }?.let {
+                projection["stylistNameAr"] = it
+            }
+            (plan.bookingFields["notes"] as? String)?.takeIf { it.isNotBlank() }?.let {
+                projection["notes"] = it
+            }
+
             tx.set(bookingRef, booking)
             tx.set(
                 agendaRef,
@@ -62,6 +122,7 @@ class FirestoreB2BookingGateway(
                     "lastOp" to "${plan.bookingId}:BOOK"
                 )
             )
+            tx.set(appointmentRef, projection)
             Unit
         }.await()
         B2CommitResult.Committed

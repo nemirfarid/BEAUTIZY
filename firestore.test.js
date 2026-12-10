@@ -145,49 +145,77 @@ test("Authenticated owner: valid Kotlin appointment create, list, and partial st
   );
 });
 
-test("B2 appointment projection: stable ticket document ID makes a retried create idempotent", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const ref = aliceDb.collection("users").doc(ALICE_UID).collection("appointments").doc("BZY-LOT10-IDEMPOTENT");
+test("B2 appointment projection: ISO history requires its matching booking in the same batch", async () => {
+  await seedCatalogue();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`establishments/${EST_A}`).set(sampleEstablishment());
+  });
+  const aliceDb = userDb(ALICE_UID);
+  const booking = agendaBooking(ALICE_UID, {
+    id: "BZY-B2-PROJECTION-ATOMIC",
+    pro: "pro_a1",
+    service: "srv_cut",
+    date: DAY,
+    time: "14:00",
+  });
+  const appointmentRef = aliceDb.doc(`users/${ALICE_UID}/appointments/BZY-B2-PROJECTION-ATOMIC`);
+  const bookingRef = aliceDb.doc(`establishments/${EST_A}/bookings/BZY-B2-PROJECTION-ATOMIC`);
+  const agendaRef = aliceDb.doc(`establishments/${EST_A}/agendas/pro_a1_${DAY}`);
+  const before = await currentCells(aliceDb, EST_A, `pro_a1_${DAY}`);
+  const after = markCells(before, "14:00", booking.durationMinutes, "1");
+  const projection = {
+    userId: ALICE_UID,
+    ticketCode: "BZY-B2-PROJECTION-ATOMIC",
+    establishmentId: EST_A,
+    establishmentNameFr: "Institut Test",
+    serviceId: "srv_cut",
+    serviceNameFr: CATALOGUE.srv_cut.nameFr,
+    stylistNameFr: "pro_a1",
+    dateLabel: DAY,
+    timeSlot: "14:00",
+    priceDzd: CATALOGUE.srv_cut.priceDzd,
+    status: "UPCOMING",
+    createdAt: serverTime(),
+    updatedAt: serverTime(),
+  };
+  const batch = aliceDb.batch();
+  batch.set(bookingRef, booking);
+  batch.set(agendaRef, { cells: after, lastOp: "BZY-B2-PROJECTION-ATOMIC:BOOK" });
+  batch.set(appointmentRef, projection);
+  await assertSucceeds(batch.commit());
+
+  const saved = await appointmentRef.get();
+  if (!saved.exists || saved.get("ticketCode") !== projection.ticketCode) {
+    throw new Error("atomic B2 history projection was not written");
+  }
+  await assertFails(appointmentRef.update({ status: "CANCELLED", updatedAt: serverTime() }));
+
+  const forged = aliceDb.doc(`users/${ALICE_UID}/appointments/BZY-FORGED-ISO`);
+  await assertFails(forged.set({ ...projection, ticketCode: "BZY-FORGED-ISO" }));
+});
+
+test("Legacy VRO appointment projection remains creatable and cancellable", async () => {
+  const aliceDb = userDb(ALICE_UID);
+  const ref = aliceDb.doc(`users/${ALICE_UID}/appointments/VRO-LEGACY-COMPAT`);
   const payload = {
     userId: ALICE_UID,
-    ticketCode: "BZY-LOT10-IDEMPOTENT",
+    ticketCode: "VRO-LEGACY-COMPAT",
     establishmentId: "est_pro_owned",
     establishmentNameFr: "Institut Test",
     serviceId: "srv_1",
     serviceNameFr: "Brushing",
-    dateLabel: "2026-12-10",
+    dateLabel: "Sam 30 Nov",
     timeSlot: "14:00",
     priceDzd: 2500,
     status: "UPCOMING",
     createdAt: serverTime(),
     updatedAt: serverTime(),
   };
-
-  // Same read-before-create transaction pattern as the Android repository.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await assertSucceeds(aliceDb.runTransaction(async (tx) => {
-      const existing = await tx.get(ref);
-      if (!existing.exists) tx.set(ref, payload);
-      else {
-        if (existing.get("userId") !== ALICE_UID || existing.get("ticketCode") !== payload.ticketCode) {
-          throw new Error("ticket collision");
-        }
-      }
-    }));
-  }
-
-  const saved = await ref.get();
-  if (!saved.exists || saved.get("ticketCode") !== payload.ticketCode) {
-    throw new Error("the stable projection document is missing");
-  }
-  // A B2 cancellation mirrors only the allowed status transition, with server time.
+  await assertSucceeds(ref.set(payload));
   await assertSucceeds(ref.update({ status: "CANCELLED", updatedAt: serverTime() }));
   const cancelled = await ref.get();
-  if (cancelled.get("status") !== "CANCELLED") {
-    throw new Error("the compatibility projection did not reflect cancellation");
-  }
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  await assertFails(bobDb.doc(ref.path).get());
+  if (cancelled.get("status") !== "CANCELLED") throw new Error("legacy cancellation failed");
+  await assertFails(userDb(BOB_UID).doc(ref.path).get());
 });
 
 test("Cross-user isolation: Bob cannot read or modify Alice's appointments", async () => {

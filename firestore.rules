@@ -142,6 +142,30 @@ service cloud.firestore {
       data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isB2DateLabel(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // B2 history is a projection of the booking created in this same atomic write.
+    function isB2AppointmentProjection(data, userId, establishmentId, appointmentId) {
+      let path = bookingPath(establishmentId, appointmentId);
+      return existsAfter(path) &&
+        data.userId == userId &&
+        data.ticketCode == appointmentId &&
+        data.establishmentId == establishmentId &&
+        data.establishmentNameFr == get(/databases/$(database)/documents/establishments/$(establishmentId)).data.nameFr &&
+        data.serviceId == getAfter(path).data.serviceId &&
+        data.serviceNameFr == getAfter(path).data.serviceNameFr &&
+        data.dateLabel == getAfter(path).data.dateLabel &&
+        data.timeSlot == getAfter(path).data.timeSlot &&
+        data.priceDzd == getAfter(path).data.priceDzd &&
+        data.status == 'UPCOMING' &&
+        getAfter(path).data.customerUid == userId &&
+        getAfter(path).data.ticketCode == appointmentId &&
+        getAfter(path).data.status == 'UPCOMING' &&
+        isB2DateLabel(data.dateLabel);
+    }
+
     function appointmentChangedKeys() {
       return incoming().diff(existing()).affectedKeys();
     }
@@ -541,13 +565,20 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
         isValidId(appointmentId) &&
         isValidAppointment(incoming(), userId) &&
-        incoming().status == 'UPCOMING';
+        incoming().status == 'UPCOMING' &&
+        (
+          (isB2DateLabel(incoming().dateLabel) &&
+            isB2AppointmentProjection(incoming(), userId, incoming().establishmentId, appointmentId)) ||
+          !isB2DateLabel(incoming().dateLabel)
+        );
       // LOT 2d: an UPCOMING appointment can only be cancelled or rescheduled by its owner.
       // Identity, establishment, service, stylist and price fields are frozen; COMPLETED is never
       // reachable from the client; updatedAt must be the server time of the request.
       allow update: if isOwner(userId) &&
         isValidId(appointmentId) &&
         isValidAppointment(incoming(), userId) &&
+        !isB2DateLabel(existing().dateLabel) &&
+        !isB2DateLabel(incoming().dateLabel) &&
         existing().status == 'UPCOMING' &&
         incoming().updatedAt == request.time &&
         (isAppointmentCancellation() || isAppointmentReschedule());
