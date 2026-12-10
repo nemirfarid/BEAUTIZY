@@ -135,13 +135,9 @@ fun BeautizyAppRoot(
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val latestBackupPreview by viewModel.latestBackupPreview.collectAsStateWithLifecycle()
 
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val selectedCategoryId by viewModel.selectedCategoryId.collectAsStateWithLifecycle()
-    val selectedProductCategoryId by viewModel.selectedProductCategoryId.collectAsStateWithLifecycle()
     val selectedEstablishmentId by viewModel.selectedEstablishmentId.collectAsStateWithLifecycle()
     val selectedProfessionalId by viewModel.selectedProfessionalId.collectAsStateWithLifecycle()
     val selectedServiceIdForBooking by viewModel.selectedServiceIdForBooking.collectAsStateWithLifecycle()
-    val selectedProductId by viewModel.selectedProductId.collectAsStateWithLifecycle()
     val firestoreEstablishments by viewModel.filteredFirestoreEstablishments.collectAsStateWithLifecycle()
     val firestoreSearchQuery by viewModel.firestoreSearchQuery.collectAsStateWithLifecycle()
     val selectedFirestoreWilayaCode by viewModel.selectedFirestoreWilayaCode.collectAsStateWithLifecycle()
@@ -466,18 +462,22 @@ fun BeautizyAppRoot(
                         onQuickAddProductToCart = { prodId -> viewModel.addToCart(prodId) }
                     )
 
-                    BeautizyScreen.EXPLORE -> ExploreScreen(
-                        strings = strings,
-                        searchQuery = searchQuery,
-                        selectedCategoryId = selectedCategoryId,
-                        selectedWilayaCode = userPrefs.selectedWilayaCode,
-                        favorites = effectiveFavorites,
-                        onSearchQueryChange = { viewModel.updateSearchQuery(it) },
-                        onSelectCategory = { viewModel.selectCategory(it) },
-                        onOpenEstablishment = { viewModel.openEstablishmentDetail(it) },
-                        onToggleFavorite = { id, type -> viewModel.toggleFavorite(id, type) },
-                        onOpenWilayaPicker = { viewModel.navigateTo(BeautizyScreen.WILAYA_COMMUNE_PICKER) }
-                    )
+                    BeautizyScreen.EXPLORE -> {
+                        val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+                        val selectedCategoryId by viewModel.selectedCategoryId.collectAsStateWithLifecycle()
+                        ExploreScreen(
+                            strings = strings,
+                            searchQuery = searchQuery,
+                            selectedCategoryId = selectedCategoryId,
+                            selectedWilayaCode = userPrefs.selectedWilayaCode,
+                            favorites = effectiveFavorites,
+                            onSearchQueryChange = { viewModel.updateSearchQuery(it) },
+                            onSelectCategory = { viewModel.selectCategory(it) },
+                            onOpenEstablishment = { viewModel.openEstablishmentDetail(it) },
+                            onToggleFavorite = { id, type -> viewModel.toggleFavorite(id, type) },
+                            onOpenWilayaPicker = { viewModel.navigateTo(BeautizyScreen.WILAYA_COMMUNE_PICKER) }
+                        )
+                    }
 
                     BeautizyScreen.WILAYA_COMMUNE_PICKER -> WilayaCommunePickerScreen(
                         strings = strings,
@@ -567,18 +567,21 @@ fun BeautizyAppRoot(
                         }
                     )
 
-                    BeautizyScreen.MARKETPLACE -> MarketplaceScreen(
-                        strings = strings,
-                        selectedCategoryId = selectedProductCategoryId,
-                        merchantProducts = merchantProducts,
-                        cartItems = cartItems,
-                        favorites = favorites,
-                        onSelectCategory = { viewModel.selectProductCategory(it) },
-                        onOpenProductDetail = { viewModel.openProductDetail(it) },
-                        onAddToCart = { viewModel.addToCart(it) },
-                        onToggleFavorite = { viewModel.toggleFavorite(it, "PRODUCT") },
-                        onOpenCart = { viewModel.navigateTo(BeautizyScreen.CART_CHECKOUT) }
-                    )
+                    BeautizyScreen.MARKETPLACE -> {
+                        val selectedProductCategoryId by viewModel.selectedProductCategoryId.collectAsStateWithLifecycle()
+                        MarketplaceScreen(
+                            strings = strings,
+                            selectedCategoryId = selectedProductCategoryId,
+                            merchantProducts = merchantProducts,
+                            cartItems = cartItems,
+                            favorites = favorites,
+                            onSelectCategory = { viewModel.selectProductCategory(it) },
+                            onOpenProductDetail = { viewModel.openProductDetail(it) },
+                            onAddToCart = { viewModel.addToCart(it) },
+                            onToggleFavorite = { viewModel.toggleFavorite(it, "PRODUCT") },
+                            onOpenCart = { viewModel.navigateTo(BeautizyScreen.CART_CHECKOUT) }
+                        )
+                    }
 
                     BeautizyScreen.PRODUCT_DETAIL -> {
                         val merchantProd = merchantProducts.find { it.productId == selectedProductId }
