@@ -526,6 +526,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     }
 
     private var activeRoleInMemory: String = "CUSTOMER"
+    // Accessed only by the single preferences collector in init.
+    private var demoSeedStarted: Boolean = false
     private var latestPersistedPrefs: UserPreferencesState = UserPreferencesState(
         activeRole = "CUSTOMER",
         authorizedRolesCsv = "CUSTOMER"
@@ -537,9 +539,14 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             prefsRepo.preferencesFlow.collect { prefs ->
                 latestPersistedPrefs = prefs
                 activeRoleInMemory = prefs.activeRole
+                // Demo records are opt-in. A normal/production session must never
+                // populate Room with fictitious customers, appointments or admin users.
+                if (prefs.isOfflineDemoMode && !demoSeedStarted) {
+                    demoSeedStarted = true
+                    seedInitialDemoRecordsIfNeeded()
+                }
             }
         }
-        seedInitialDemoRecordsIfNeeded()
     }
 
     override fun onCleared() {
