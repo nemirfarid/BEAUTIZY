@@ -224,7 +224,11 @@ fun BeautizyAppRoot(
         Crossfade(
             targetState = showGoldenIntro,
             animationSpec = tween(
-                durationMillis = if (dzUiPrefs.renderTier == DzRenderTier.LITE) 180 else 360
+                durationMillis = when (dzUiPrefs.renderTier) {
+                    DzRenderTier.LITE -> 120
+                    DzRenderTier.BALANCED -> 220
+                    DzRenderTier.REALISTIC -> 260
+                }
             ),
             label = "beautizy_golden_intro_crossfade"
         ) { isShowingIntro ->
@@ -283,10 +287,12 @@ fun BeautizyAppRoot(
             "${currentWilaya.codeStr} - $wilayaTitle • $communeTitle"
         } else null
 
+        // Fast adaptive navigation: keep screen changes responsive on mid-range devices
+        // while retaining a slightly richer transition on capable hardware.
         val transitionDurationMs = when (dzUiPrefs.renderTier) {
             DzRenderTier.LITE -> 0
-            DzRenderTier.BALANCED -> tokens.motion.transitionDurationMs
-            DzRenderTier.REALISTIC -> 280
+            DzRenderTier.BALANCED -> 120
+            DzRenderTier.REALISTIC -> 180
         }
 
         val topSafeInsets = WindowInsets.statusBars
