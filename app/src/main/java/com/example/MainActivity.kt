@@ -130,12 +130,9 @@ fun BeautizyAppRoot(
     // V2 Persistent Flows
     val orders by viewModel.orders.collectAsStateWithLifecycle()
     val merchantProducts by viewModel.merchantProducts.collectAsStateWithLifecycle()
-    val suppliers by viewModel.suppliers.collectAsStateWithLifecycle()
-    val merchantTransactions by viewModel.merchantTransactions.collectAsStateWithLifecycle()
     val proGallery by viewModel.proGallery.collectAsStateWithLifecycle()
     val syncOutboxItems by viewModel.syncOutboxItems.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
-    val lastExportedReport by viewModel.lastExportedReport.collectAsStateWithLifecycle()
     val latestBackupPreview by viewModel.latestBackupPreview.collectAsStateWithLifecycle()
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -796,7 +793,11 @@ fun BeautizyAppRoot(
                         )
                     }
 
-                    BeautizyScreen.MERCHANT_DASHBOARD -> MerchantSpaceScreen(
+                    BeautizyScreen.MERCHANT_DASHBOARD -> {
+                        val suppliers by viewModel.suppliers.collectAsStateWithLifecycle()
+                        val merchantTransactions by viewModel.merchantTransactions.collectAsStateWithLifecycle()
+                        val lastExportedReport by viewModel.lastExportedReport.collectAsStateWithLifecycle()
+                        MerchantSpaceScreen(
                         strings = strings,
                         products = merchantProducts,
                         orders = orders,
@@ -822,7 +823,8 @@ fun BeautizyAppRoot(
                         },
                         onExportReport = { fmt -> viewModel.exportMerchantReport(fmt) },
                         onDismissExportPreview = { viewModel.dismissExportPreview() }
-                    )
+                        )
+                    }
 
                     BeautizyScreen.ADMIN_MODERATION -> {
                         val moderationList by viewModel.moderationEstablishments.collectAsStateWithLifecycle()
