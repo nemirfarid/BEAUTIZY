@@ -332,6 +332,37 @@ class Lot2dB2BookingTest {
         assertEquals(before, server.agenda(EST_A, "pro_a1", TOMORROW))
     }
 
+
+    @Test
+    fun cancellationAndCompletion_confirmServerCommitWhenResponseIsLost() = runBlocking<Unit> {
+        val server = B2FakeServer.standard()
+        val cancelled = (server.engine("uid_alice").bookWithProfessional(
+            sel(server, EST_A, "srv_cut", TOMORROW, "13:00"), "pro_a1"
+        ) as B2BookingOutcome.Confirmed).booking
+        server.commitReachesServerThenNetworkFails = true
+        assertEquals(
+            B2CancelOutcome.Cancelled,
+            server.engine("uid_pro_a1", B2FakeServer.ActorRole.PROFESSIONAL, setOf(EST_A))
+                .cancel(EST_A, cancelled.bookingId)
+        )
+        assertEquals("CANCELLED", server.bookings.getValue("${EST_A}/${cancelled.bookingId}")["status"])
+        assertTrue(B2Cells.allAre(server.agenda(EST_A, "pro_a1", TOMORROW), 156, 9, '0'))
+
+        server.commitReachesServerThenNetworkFails = false
+        val completed = (server.engine("uid_alice").bookWithProfessional(
+            sel(server, EST_A, "srv_cut", TOMORROW, "14:00"), "pro_a1"
+        ) as B2BookingOutcome.Confirmed).booking
+        val agendaBeforeCompletion = server.agenda(EST_A, "pro_a1", TOMORROW)
+        server.commitReachesServerThenNetworkFails = true
+        assertEquals(
+            B2CompleteOutcome.Completed,
+            server.engine("uid_pro_a1", B2FakeServer.ActorRole.PROFESSIONAL, setOf(EST_A))
+                .complete(EST_A, completed.bookingId)
+        )
+        assertEquals("COMPLETED", server.bookings.getValue("${EST_A}/${completed.bookingId}")["status"])
+        assertEquals(agendaBeforeCompletion, server.agenda(EST_A, "pro_a1", TOMORROW))
+    }
+
     @Test
     fun professionalCompletion_unlinkedAndEstablishmentRoleAreDenied() = runBlocking<Unit> {
         val server = B2FakeServer.standard()
