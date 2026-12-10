@@ -1547,7 +1547,14 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
             // The user/{uid}/appointments document is only a compatibility projection for
             // existing history consumers; keep its status aligned with the authoritative B2 row.
-            if (isB2Upcoming && firebaseAuth?.currentUser != null) {
+            // The compatibility projection lives under users/{customerUid}/appointments.
+            // A professional/admin must never try to update it under their own UID; B2's
+            // establishment booking is authoritative for those actors.
+            if (
+                isB2Upcoming &&
+                BusinessRole.fromCode(latestPrefs.activeRole) == BusinessRole.CUSTOMER &&
+                firebaseAuth?.currentUser != null
+            ) {
                 val mirrorResult = firestoreApptRepo?.updateAppointmentStatus(targetAppt!!.ticketCode, "CANCELLED")
                 if (mirrorResult?.isFailure == true) {
                     showFeedback(
