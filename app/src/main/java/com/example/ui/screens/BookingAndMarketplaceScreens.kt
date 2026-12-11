@@ -2646,9 +2646,10 @@ fun CartCheckoutScreen(
     val wilaya = AlgeriaGeoData.getWilayaByCode(selectedWilayaCode)
     val baseDeliveryFee = if (selectedWilayaCode == 31) 400 else 650
     val deliveryFeeDzd = if (deliveryMode == "STOP_DESK") (baseDeliveryFee - 200).coerceAtLeast(150) else baseDeliveryFee
-    val stockMap = merchantProducts.associateBy { it.productId }
+    val stockMap = remember(merchantProducts) { merchantProducts.associateBy { it.productId } }
 
-    val resolvedLines = cartItems.mapNotNull { item ->
+    val resolvedLines = remember(cartItems, merchantProducts, strings) {
+        cartItems.mapNotNull { item ->
         val mp = stockMap[item.productId]
         val cat = BeautizyCatalog.marketplaceProducts.find { it.id == item.productId }
         when {
@@ -2661,8 +2662,9 @@ fun CartCheckoutScreen(
             }
             else -> null
         }
+        }
     }
-    val subtotalDzd = resolvedLines.sumOf { it.unitPriceDzd * it.quantity }
+    val subtotalDzd = remember(resolvedLines) { resolvedLines.sumOf { it.unitPriceDzd * it.quantity } }
     val promoDiscountDzd = BeautizyCatalog.evaluatePromoDiscount(appliedPromoCode, subtotalDzd)
     val grandTotalDzd = if (subtotalDzd > 0) (subtotalDzd - promoDiscountDzd + deliveryFeeDzd).coerceAtLeast(0) else 0
 
