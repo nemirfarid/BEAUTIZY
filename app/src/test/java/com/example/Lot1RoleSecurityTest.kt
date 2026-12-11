@@ -155,4 +155,57 @@ class Lot1RoleSecurityTest {
         )
     }
 
+    @Test
+    fun customerOwnership_checksFailClosedWhenEitherPhoneIsMissing() {
+        val customer = UserPreferencesState(
+            activeRole = "CUSTOMER",
+            authorizedRolesCsv = "CUSTOMER",
+            userPhone = "0550 12 34 56"
+        )
+        val missingTarget = ""
+        assertTrue(
+            RoleSecurityManager.checkCustomerAppointmentOwnership(customer, missingTarget)
+                is SecurityCheckResult.Denied
+        )
+        assertTrue(
+            RoleSecurityManager.checkCustomerOrderOwnership(customer, missingTarget)
+                is SecurityCheckResult.Denied
+        )
+
+        val missingActivePhone = customer.copy(userPhone = "")
+        assertTrue(
+            RoleSecurityManager.checkCustomerAppointmentOwnership(missingActivePhone, "0550123456")
+                is SecurityCheckResult.Denied
+        )
+        assertTrue(
+            RoleSecurityManager.checkCustomerOrderOwnership(missingActivePhone, "0550123456")
+                is SecurityCheckResult.Denied
+        )
+    }
+
+    @Test
+    fun customerOwnership_allowsOnlyMatchingNormalizedPhones() {
+        val customer = UserPreferencesState(
+            activeRole = "CUSTOMER",
+            authorizedRolesCsv = "CUSTOMER",
+            userPhone = "+213 550 12 34 56"
+        )
+        assertTrue(
+            RoleSecurityManager.checkCustomerAppointmentOwnership(customer, "0550-12-34-56")
+                is SecurityCheckResult.Allowed
+        )
+        assertTrue(
+            RoleSecurityManager.checkCustomerOrderOwnership(customer, "0550-12-34-56")
+                is SecurityCheckResult.Allowed
+        )
+        assertTrue(
+            RoleSecurityManager.checkCustomerAppointmentOwnership(customer, "0660 00 00 00")
+                is SecurityCheckResult.Denied
+        )
+        assertTrue(
+            RoleSecurityManager.checkCustomerOrderOwnership(customer, "0660 00 00 00")
+                is SecurityCheckResult.Denied
+        )
+    }
+
 }

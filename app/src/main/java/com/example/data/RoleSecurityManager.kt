@@ -231,7 +231,7 @@ object RoleSecurityManager {
 
         val activePhone = prefs.userPhone.filter { it.isDigit() }
         val targetPhone = appointmentCustomerPhone.filter { it.isDigit() }
-        return if (targetPhone.isEmpty() || activePhone == targetPhone) {
+        return if (activePhone.isNotEmpty() && targetPhone.isNotEmpty() && activePhone == targetPhone) {
             SecurityCheckResult.Allowed
         } else {
             SecurityCheckResult.Denied(
@@ -254,7 +254,7 @@ object RoleSecurityManager {
 
         val activePhone = prefs.userPhone.filter { it.isDigit() }
         val targetPhone = orderCustomerPhone.filter { it.isDigit() }
-        return if (targetPhone.isEmpty() || activePhone == targetPhone) {
+        return if (activePhone.isNotEmpty() && targetPhone.isNotEmpty() && activePhone == targetPhone) {
             SecurityCheckResult.Allowed
         } else {
             SecurityCheckResult.Denied(
