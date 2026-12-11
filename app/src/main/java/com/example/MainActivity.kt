@@ -131,17 +131,13 @@ fun BeautizyAppRoot(
     val orders by viewModel.orders.collectAsStateWithLifecycle()
     val merchantProducts by viewModel.merchantProducts.collectAsStateWithLifecycle()
     val proGallery by viewModel.proGallery.collectAsStateWithLifecycle()
-    val syncOutboxItems by viewModel.syncOutboxItems.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
-    val latestBackupPreview by viewModel.latestBackupPreview.collectAsStateWithLifecycle()
 
     val selectedEstablishmentId by viewModel.selectedEstablishmentId.collectAsStateWithLifecycle()
     val selectedProfessionalId by viewModel.selectedProfessionalId.collectAsStateWithLifecycle()
-    val selectedServiceIdForBooking by viewModel.selectedServiceIdForBooking.collectAsStateWithLifecycle()
     val firestoreEstablishments by viewModel.filteredFirestoreEstablishments.collectAsStateWithLifecycle()
     val favoriteSalonIds by viewModel.favoriteSalonIds.collectAsStateWithLifecycle()
     val effectiveFavorites by viewModel.effectiveFavorites.collectAsStateWithLifecycle()
-    val currentFirebaseUid by viewModel.currentFirebaseUid.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(snackbarMessage) {
@@ -523,6 +519,8 @@ fun BeautizyAppRoot(
                     )
 
                     BeautizyScreen.BOOKING_WIZARD -> {
+                        val selectedServiceIdForBooking by viewModel.selectedServiceIdForBooking.collectAsStateWithLifecycle()
+                        val currentFirebaseUid by viewModel.currentFirebaseUid.collectAsStateWithLifecycle()
                         val est = viewModel.resolveEstablishment(selectedEstablishmentId)
                         BookingWizardScreen(
                             establishment = est,
@@ -656,6 +654,8 @@ fun BeautizyAppRoot(
                     )
 
                     BeautizyScreen.PROFILE_SETTINGS -> {
+                        val syncOutboxItems by viewModel.syncOutboxItems.collectAsStateWithLifecycle()
+                        val latestBackupPreview by viewModel.latestBackupPreview.collectAsStateWithLifecycle()
                         val firestoreAppointmentsState by viewModel.firestoreAppointmentsState.collectAsStateWithLifecycle()
                         val firestoreFavoritesState by viewModel.firestoreFavoritesState.collectAsStateWithLifecycle()
                         val currentFirebaseEmail by viewModel.currentFirebaseEmail.collectAsStateWithLifecycle()
