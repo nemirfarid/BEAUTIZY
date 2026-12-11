@@ -161,8 +161,8 @@ fun BeautizyAppRoot(
     val currentCommune = remember(communes, userPrefs.selectedCommuneCode) {
         communes.find { it.code == userPrefs.selectedCommuneCode } ?: communes.first()
     }
-    val unreadNotifs = notifications.count { !it.isRead }
-    val cartCount = cartItems.sumOf { it.quantity }
+    val unreadNotifs = remember(notifications) { notifications.count { !it.isRead } }
+    val cartCount = remember(cartItems) { cartItems.sumOf { it.quantity } }
 
     val topLevelTabs = remember {
         setOf(
@@ -500,8 +500,10 @@ fun BeautizyAppRoot(
                     }
 
                     BeautizyScreen.PRO_PROFILE_DETAIL -> {
-                        val pro = BeautizyCatalog.professionals.find { it.id == selectedProfessionalId }
-                            ?: BeautizyCatalog.professionals.first()
+                        val pro = remember(selectedProfessionalId) {
+                            BeautizyCatalog.professionals.find { it.id == selectedProfessionalId }
+                                ?: BeautizyCatalog.professionals.first()
+                        }
                         ProfessionalProfileScreen(
                             professional = pro,
                             strings = strings,
@@ -577,33 +579,36 @@ fun BeautizyAppRoot(
 
                     BeautizyScreen.PRODUCT_DETAIL -> {
                         val selectedProductId by viewModel.selectedProductId.collectAsStateWithLifecycle()
-                        val merchantProd = merchantProducts.find { it.productId == selectedProductId }
-                        val catalogProd = BeautizyCatalog.marketplaceProducts.find { it.id == selectedProductId }
-                        val resolvedProduct = catalogProd ?: if (merchantProd != null) {
-                            BeautyProduct(
-                                id = merchantProd.productId,
-                                categoryId = merchantProd.categoryId,
-                                brandFr = merchantProd.brand,
-                                brandAr = merchantProd.brand,
-                                brandEn = merchantProd.brand,
-                                nameFr = merchantProd.nameFr,
-                                nameAr = merchantProd.nameAr,
-                                nameEn = merchantProd.nameEn,
-                                descriptionFr = "Produit géré par l'Espace Commerçant (${merchantProd.sku}) — Fournisseur : ${merchantProd.supplierName}.",
-                                descriptionAr = "منتج مسير عبر فضاء التاجر (${merchantProd.sku}) — المورد: ${merchantProd.supplierName}.",
-                                descriptionEn = "Merchant-managed product (${merchantProd.sku}) — Supplier: ${merchantProd.supplierName}.",
-                                originFr = "Algérie • Stock local",
-                                originAr = "الجزائر • مخزون محلي",
-                                originEn = "Algeria • Local Stock",
-                                volumeLabel = merchantProd.sku,
-                                priceDzd = merchantProd.salePriceDzd,
-                                rating = 4.9,
-                                stockCount = merchantProd.stockQuantity,
-                                imageRes = BeautizyCatalog.resolveDrawable(merchantProd.drawableKey),
-                                isDemoRecord = merchantProd.isDemoRecord
-                            )
-                        } else {
-                            BeautizyCatalog.marketplaceProducts.first()
+                        val (merchantProd, resolvedProduct) = remember(selectedProductId, merchantProducts) {
+                            val matchedMerchantProduct = merchantProducts.find { it.productId == selectedProductId }
+                            val matchedCatalogProduct = BeautizyCatalog.marketplaceProducts.find { it.id == selectedProductId }
+                            val product = matchedCatalogProduct ?: if (matchedMerchantProduct != null) {
+                                BeautyProduct(
+                                    id = matchedMerchantProduct.productId,
+                                    categoryId = matchedMerchantProduct.categoryId,
+                                    brandFr = matchedMerchantProduct.brand,
+                                    brandAr = matchedMerchantProduct.brand,
+                                    brandEn = matchedMerchantProduct.brand,
+                                    nameFr = matchedMerchantProduct.nameFr,
+                                    nameAr = matchedMerchantProduct.nameAr,
+                                    nameEn = matchedMerchantProduct.nameEn,
+                                    descriptionFr = "Produit géré par l'Espace Commerçant (${matchedMerchantProduct.sku}) — Fournisseur : ${matchedMerchantProduct.supplierName}.",
+                                    descriptionAr = "منتج مسير عبر فضاء التاجر (${matchedMerchantProduct.sku}) — المورد: ${matchedMerchantProduct.supplierName}.",
+                                    descriptionEn = "Merchant-managed product (${matchedMerchantProduct.sku}) — Supplier: ${matchedMerchantProduct.supplierName}.",
+                                    originFr = "Algérie • Stock local",
+                                    originAr = "الجزائر • مخزون محلي",
+                                    originEn = "Algeria • Local Stock",
+                                    volumeLabel = matchedMerchantProduct.sku,
+                                    priceDzd = matchedMerchantProduct.salePriceDzd,
+                                    rating = 4.9,
+                                    stockCount = matchedMerchantProduct.stockQuantity,
+                                    imageRes = BeautizyCatalog.resolveDrawable(matchedMerchantProduct.drawableKey),
+                                    isDemoRecord = matchedMerchantProduct.isDemoRecord
+                                )
+                            } else {
+                                BeautizyCatalog.marketplaceProducts.first()
+                            }
+                            matchedMerchantProduct to product
                         }
                         ProductDetailScreen(
                             product = resolvedProduct,
