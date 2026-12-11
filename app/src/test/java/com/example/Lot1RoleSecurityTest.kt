@@ -188,7 +188,7 @@ class Lot1RoleSecurityTest {
         val customer = UserPreferencesState(
             activeRole = "CUSTOMER",
             authorizedRolesCsv = "CUSTOMER",
-            userPhone = "+213 550 12 34 56"
+            userPhone = "0550 12 34 56"
         )
         assertTrue(
             RoleSecurityManager.checkCustomerAppointmentOwnership(customer, "0550-12-34-56")
