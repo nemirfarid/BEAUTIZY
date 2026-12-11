@@ -358,6 +358,7 @@ fun HomeScreen(
     val plumOverlay = DzPaletteRegistry.BeautyLuxuryDark.canvasBackground
     val lightInk = DzPaletteRegistry.VelvetNightDark.inkPrimary
     val goldAccent = DzPaletteRegistry.BeautyLuxuryLight.accentGoldTrim
+    val favoriteItemIds = remember(favorites) { favorites.mapTo(mutableSetOf()) { it.itemId } }
 
     val currentWilaya = AlgeriaGeoData.getWilayaByCode(userPrefs.selectedWilayaCode)
     val communes = AlgeriaGeoData.getCommunesForWilaya(userPrefs.selectedWilayaCode, verifiedOnly = false)
@@ -944,7 +945,7 @@ fun HomeScreen(
                         HomeCompactLuxuryProductCard(
                             product = prod,
                             strings = strings,
-                            isFavorite = favorites.any { it.itemId == prod.id },
+                            isFavorite = prod.id in favoriteItemIds,
                             testTagName = "home_popular_prod_${prod.id}",
                             onOpenProduct = { onOpenProductDetail(prod.id) },
                             onToggleFavorite = { onToggleFavorite(prod.id, "PRODUCT") },
@@ -978,7 +979,7 @@ fun HomeScreen(
                         HomeCompactLuxuryProductCard(
                             product = prod,
                             strings = strings,
-                            isFavorite = favorites.any { it.itemId == prod.id },
+                            isFavorite = prod.id in favoriteItemIds,
                             badgeOverride = strings.pick("NOUVEAU", "جديد", "NEW"),
                             testTagName = "home_new_prod_${prod.id}",
                             onOpenProduct = { onOpenProductDetail(prod.id) },
@@ -1036,7 +1037,7 @@ fun HomeScreen(
                 EstablishmentWarmLuxeCard(
                     establishment = est,
                     strings = strings,
-                    isFavorite = favorites.any { it.itemId == est.id },
+                    isFavorite = est.id in favoriteItemIds,
                     onCardClick = { onOpenEstablishment(est.id) },
                     onFavoriteToggle = { onToggleFavorite(est.id, "ESTABLISHMENT") }
                 )
@@ -1088,7 +1089,7 @@ fun HomeScreen(
                     EstablishmentWarmLuxeCard(
                         establishment = est,
                         strings = strings,
-                        isFavorite = favorites.any { it.itemId == est.id },
+                        isFavorite = est.id in favoriteItemIds,
                         onCardClick = { onOpenEstablishment(est.id) },
                         onFavoriteToggle = { onToggleFavorite(est.id, "ESTABLISHMENT") }
                     )
@@ -1277,6 +1278,7 @@ fun ExploreScreen(
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
+    val favoriteItemIds = remember(favorites) { favorites.mapTo(mutableSetOf()) { it.itemId } }
     var filterByWilayaCode by remember { mutableStateOf<Int?>(null) }
 
     val filteredEstablishments = remember(searchQuery, selectedCategoryId, filterByWilayaCode) {
@@ -1439,7 +1441,7 @@ fun ExploreScreen(
                                     EstablishmentWarmLuxeCard(
                                         establishment = est,
                                         strings = strings,
-                                        isFavorite = favorites.any { it.itemId == est.id },
+                                        isFavorite = est.id in favoriteItemIds,
                                         onCardClick = { onOpenEstablishment(est.id) },
                                         onFavoriteToggle = { onToggleFavorite(est.id, "ESTABLISHMENT") }
                                     )
@@ -1455,7 +1457,7 @@ fun ExploreScreen(
                         EstablishmentWarmLuxeCard(
                             establishment = est,
                             strings = strings,
-                            isFavorite = favorites.any { it.itemId == est.id },
+                            isFavorite = est.id in favoriteItemIds,
                             onCardClick = { onOpenEstablishment(est.id) },
                             onFavoriteToggle = { onToggleFavorite(est.id, "ESTABLISHMENT") }
                         )
