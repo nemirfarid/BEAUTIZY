@@ -127,9 +127,16 @@ fun ProDashboardScreen(
     )
 
     val wilaya = AlgeriaGeoData.getWilayaByCode(selectedWilayaCode)
-    val totalRevenue = appointments.filter { it.status != "CANCELLED" }.sumOf { it.priceDzd }
-    val activeBookingsCount = appointments.count { it.status == "UPCOMING" }
-    val completedCount = appointments.count { it.status == "COMPLETED" }
+    val appointmentMetrics = remember(appointments) {
+        Triple(
+            appointments.filter { it.status != "CANCELLED" }.sumOf { it.priceDzd },
+            appointments.count { it.status == "UPCOMING" },
+            appointments.count { it.status == "COMPLETED" }
+        )
+    }
+    val totalRevenue = appointmentMetrics.first
+    val activeBookingsCount = appointmentMetrics.second
+    val completedCount = appointmentMetrics.third
     val completionRate = if (appointments.isEmpty()) 0 else ((completedCount * 100) / appointments.size)
 
     Column(

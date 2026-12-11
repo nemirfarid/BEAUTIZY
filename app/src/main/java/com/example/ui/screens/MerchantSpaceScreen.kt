@@ -317,7 +317,7 @@ private fun MerchantPosTab(
     var customerPhone by remember { mutableStateOf("+213 5") }
     var discountInput by remember { mutableStateOf("0") }
 
-    val stockMap = products.associateBy { it.productId }
+    val stockMap = remember(products) { products.associateBy { it.productId } }
     val subtotal = basket.entries.sumOf { (id, qty) -> (stockMap[id]?.salePriceDzd ?: 0) * qty }
     val discount = (discountInput.toIntOrNull() ?: 0).coerceIn(0, subtotal)
     val netTotal = (subtotal - discount).coerceAtLeast(0)
@@ -1134,11 +1134,17 @@ private fun MerchantFinancesTab(
     var txDesc by remember { mutableStateOf("") }
     var txAmount by remember { mutableStateOf("2500") }
 
-    val totalRevenue = transactions.filter { it.type == "REVENUE" }.sumOf { it.amountDzd }
-    val totalExpenses = transactions.filter { it.type == "EXPENSE" }.sumOf { it.amountDzd }
+    val totalRevenue = remember(transactions) {
+        transactions.filter { it.type == "REVENUE" }.sumOf { it.amountDzd }
+    }
+    val totalExpenses = remember(transactions) {
+        transactions.filter { it.type == "EXPENSE" }.sumOf { it.amountDzd }
+    }
     val netBalance = totalRevenue - totalExpenses
-    val validOrders = orders.filter { it.status != "CANCELLED" }
-    val avgOrderDzd = if (validOrders.isEmpty()) 0 else validOrders.sumOf { it.totalDzd } / validOrders.size
+    val validOrders = remember(orders) { orders.filter { it.status != "CANCELLED" } }
+    val avgOrderDzd = remember(validOrders) {
+        if (validOrders.isEmpty()) 0 else validOrders.sumOf { it.totalDzd } / validOrders.size
+    }
 
     LazyColumn(
         modifier = Modifier
