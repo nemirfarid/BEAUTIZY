@@ -1853,33 +1853,35 @@ fun MarketplaceScreen(
     var selectedPriceFilter by rememberSaveable { mutableStateOf(ProductPriceFilter.ALL) }
     var selectedSortMode by rememberSaveable { mutableStateOf(ProductSortMode.POPULAR) }
 
-    val stockById = merchantProducts.associateBy { it.productId }
-    val catalogIds = BeautizyCatalog.marketplaceProducts.map { it.id }.toSet()
-    val customMerchantItems = merchantProducts.filter { !catalogIds.contains(it.productId) && it.isActive }.map { mp ->
-        BeautyProduct(
-            id = mp.productId,
-            categoryId = mp.categoryId,
-            brandFr = mp.brand,
-            brandAr = mp.brand,
-            brandEn = mp.brand,
-            nameFr = mp.nameFr,
-            nameAr = mp.nameAr,
-            nameEn = mp.nameEn,
-            descriptionFr = "${mp.brand} • SKU ${mp.sku}",
-            descriptionAr = "${mp.brand} • SKU ${mp.sku}",
-            descriptionEn = "${mp.brand} • SKU ${mp.sku}",
-            originFr = mp.supplierName,
-            originAr = mp.supplierName,
-            originEn = mp.supplierName,
-            volumeLabel = mp.sku,
-            priceDzd = mp.salePriceDzd,
-            rating = 4.9,
-            stockCount = mp.stockQuantity,
-            imageRes = BeautizyCatalog.resolveDrawable(mp.drawableKey),
-            isDemoRecord = mp.isDemoRecord,
-            isNewArrival = true,
-            createdOrder = 100
-        )
+    val stockById = remember(merchantProducts) { merchantProducts.associateBy { it.productId } }
+    val catalogIds = remember { BeautizyCatalog.marketplaceProducts.map { it.id }.toSet() }
+    val customMerchantItems = remember(merchantProducts, catalogIds) {
+        merchantProducts.filter { !catalogIds.contains(it.productId) && it.isActive }.map { mp ->
+            BeautyProduct(
+                id = mp.productId,
+                categoryId = mp.categoryId,
+                brandFr = mp.brand,
+                brandAr = mp.brand,
+                brandEn = mp.brand,
+                nameFr = mp.nameFr,
+                nameAr = mp.nameAr,
+                nameEn = mp.nameEn,
+                descriptionFr = "${mp.brand} • SKU ${mp.sku}",
+                descriptionAr = "${mp.brand} • SKU ${mp.sku}",
+                descriptionEn = "${mp.brand} • SKU ${mp.sku}",
+                originFr = mp.supplierName,
+                originAr = mp.supplierName,
+                originEn = mp.supplierName,
+                volumeLabel = mp.sku,
+                priceDzd = mp.salePriceDzd,
+                rating = 4.9,
+                stockCount = mp.stockQuantity,
+                imageRes = BeautizyCatalog.resolveDrawable(mp.drawableKey),
+                isDemoRecord = mp.isDemoRecord,
+                isNewArrival = true,
+                createdOrder = 100
+            )
+        }
     }
 
     val allCatalog = remember(customMerchantItems, merchantProducts) {
