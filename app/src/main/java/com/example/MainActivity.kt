@@ -129,6 +129,15 @@ fun BeautizyAppRoot(
 
     // V2 Persistent Flows
     val orders by viewModel.orders.collectAsStateWithLifecycle()
+    // Customer order history must never receive the global local-order stream.
+    val customerOrders = remember(orders, userPrefs.userPhone) {
+        val activePhone = userPrefs.userPhone.filter { it.isDigit() }
+        if (activePhone.isEmpty()) emptyList()
+        else orders.filter { order ->
+            val orderPhone = order.customerPhone.filter { it.isDigit() }
+            orderPhone.isNotEmpty() && orderPhone == activePhone
+        }
+    }
     val merchantProducts by viewModel.merchantProducts.collectAsStateWithLifecycle()
     val proGallery by viewModel.proGallery.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
@@ -630,7 +639,7 @@ fun BeautizyAppRoot(
                     BeautizyScreen.CART_CHECKOUT -> CartCheckoutScreen(
                         cartItems = cartItems,
                         merchantProducts = merchantProducts,
-                        orders = orders,
+                        orders = customerOrders,
                         selectedWilayaCode = userPrefs.selectedWilayaCode,
                         selectedCommuneName = strings.pick(currentCommune.nameFr, currentCommune.nameAr, currentCommune.nameEn),
                         strings = strings,
