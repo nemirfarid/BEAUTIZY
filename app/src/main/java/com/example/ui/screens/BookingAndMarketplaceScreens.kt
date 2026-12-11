@@ -145,27 +145,33 @@ fun EstablishmentDetailScreen(
     val lightInk = DzPaletteRegistry.BeautyLuxuryDark.inkPrimary
 
     var activeTab by remember { mutableIntStateOf(0) }
-    val catalogServices = BeautizyCatalog.services.filter { it.establishmentId == establishment.id }
-        .ifEmpty { BeautizyCatalog.services.take(3) }
-    val extraServices = customProServices.filter { it.isAvailable }.map {
-        ServiceOffering(
-            id = "custom_${it.id}",
-            establishmentId = establishment.id,
-            categoryId = it.categoryId,
-            nameFr = it.nameFr,
-            nameAr = it.nameAr,
-            nameEn = it.nameFr,
-            descriptionFr = "Prestation publiée par le salon",
-            descriptionAr = "خدمة منشورة من طرف الصالون",
-            descriptionEn = "Service published by salon",
-            durationMinutes = it.durationMinutes,
-            priceDzd = it.priceDzd,
-            isPopular = true
-        )
+    val catalogServices = remember(establishment.id) {
+        BeautizyCatalog.services.filter { it.establishmentId == establishment.id }
+            .ifEmpty { BeautizyCatalog.services.take(3) }
     }
-    val allServices = extraServices + catalogServices
+    val extraServices = remember(customProServices) {
+        customProServices.filter { it.isAvailable }.map {
+            ServiceOffering(
+                id = "custom_${it.id}",
+                establishmentId = establishment.id,
+                categoryId = it.categoryId,
+                nameFr = it.nameFr,
+                nameAr = it.nameAr,
+                nameEn = it.nameFr,
+                descriptionFr = "Prestation publiée par le salon",
+                descriptionAr = "خدمة منشورة من طرف الصالون",
+                descriptionEn = "Service published by salon",
+                durationMinutes = it.durationMinutes,
+                priceDzd = it.priceDzd,
+                isPopular = true
+            )
+        }
+    }
+    val allServices = remember(extraServices, catalogServices) { extraServices + catalogServices }
     // LOT 2d B2: only the professionals of THIS establishment, never those of another one.
-    val stylists = BeautizyCatalog.professionals.filter { it.establishmentId == establishment.id }
+    val stylists = remember(establishment.id) {
+        BeautizyCatalog.professionals.filter { it.establishmentId == establishment.id }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -1685,8 +1691,10 @@ fun AppointmentsHistoryScreen(
     var statusFilter by remember { mutableStateOf("ALL") }
     var editingAppointment by remember { mutableStateOf<AppointmentEntity?>(null) }
 
-    val filtered = appointments.filter {
-        statusFilter == "ALL" || it.status == statusFilter
+    val filtered = remember(appointments, statusFilter) {
+        appointments.filter {
+            statusFilter == "ALL" || it.status == statusFilter
+        }
     }
 
     if (editingAppointment != null) {
