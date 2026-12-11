@@ -363,11 +363,15 @@ fun HomeScreen(
     val communes = AlgeriaGeoData.getCommunesForWilaya(userPrefs.selectedWilayaCode, verifiedOnly = false)
     val currentCommune = communes.find { it.code == userPrefs.selectedCommuneCode } ?: communes.first()
 
-    val wilayaEstablishments = BeautizyCatalog.establishments.filter {
-        it.wilayaCode == userPrefs.selectedWilayaCode
+    val wilayaEstablishments = remember(userPrefs.selectedWilayaCode) {
+        BeautizyCatalog.establishments.filter {
+            it.wilayaCode == userPrefs.selectedWilayaCode
+        }
     }
-    val otherEstablishments = BeautizyCatalog.establishments.filter {
-        it.wilayaCode != userPrefs.selectedWilayaCode
+    val otherEstablishments = remember(userPrefs.selectedWilayaCode) {
+        BeautizyCatalog.establishments.filter {
+            it.wilayaCode != userPrefs.selectedWilayaCode
+        }
     }
     val popularProducts = remember { BeautizyCatalog.marketplaceProducts.filter { it.isPopular } }
     val newArrivalProducts = remember {
@@ -1275,24 +1279,26 @@ fun ExploreScreen(
     val colors = tokens.colors
     var filterByWilayaCode by remember { mutableStateOf<Int?>(null) }
 
-    val filteredEstablishments = BeautizyCatalog.establishments.filter { est ->
-        val matchesCategory = selectedCategoryId == null || est.categoryIds.contains(selectedCategoryId)
-        val matchesWilaya = filterByWilayaCode == null || est.wilayaCode == filterByWilayaCode
+    val filteredEstablishments = remember(searchQuery, selectedCategoryId, filterByWilayaCode) {
         val q = searchQuery.trim().lowercase()
-        val wilayaObj = AlgeriaGeoData.getWilayaByCode(est.wilayaCode)
-        val matchesQuery = q.isEmpty() ||
-            est.nameFr.lowercase().contains(q) ||
-            est.nameAr.contains(q) ||
-            est.nameEn.lowercase().contains(q) ||
-            est.taglineFr.lowercase().contains(q) ||
-            est.taglineAr.contains(q) ||
-            est.taglineEn.lowercase().contains(q) ||
-            est.communeNameFr.lowercase().contains(q) ||
-            est.communeNameAr.contains(q) ||
-            wilayaObj.nameFr.lowercase().contains(q) ||
-            wilayaObj.nameAr.contains(q) ||
-            wilayaObj.codeStr.contains(q)
-        matchesCategory && matchesWilaya && matchesQuery
+        BeautizyCatalog.establishments.filter { est ->
+            val matchesCategory = selectedCategoryId == null || est.categoryIds.contains(selectedCategoryId)
+            val matchesWilaya = filterByWilayaCode == null || est.wilayaCode == filterByWilayaCode
+            val wilayaObj = AlgeriaGeoData.getWilayaByCode(est.wilayaCode)
+            val matchesQuery = q.isEmpty() ||
+                est.nameFr.lowercase().contains(q) ||
+                est.nameAr.contains(q) ||
+                est.nameEn.lowercase().contains(q) ||
+                est.taglineFr.lowercase().contains(q) ||
+                est.taglineAr.contains(q) ||
+                est.taglineEn.lowercase().contains(q) ||
+                est.communeNameFr.lowercase().contains(q) ||
+                est.communeNameAr.contains(q) ||
+                wilayaObj.nameFr.lowercase().contains(q) ||
+                wilayaObj.nameAr.contains(q) ||
+                wilayaObj.codeStr.contains(q)
+            matchesCategory && matchesWilaya && matchesQuery
+        }
     }
 
     Column(
@@ -1476,22 +1482,30 @@ fun WilayaCommunePickerScreen(
     var communeQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf("VERIFIED") }
 
-    val filteredWilayas = AlgeriaGeoData.allWilayas.filter { w ->
+    val filteredWilayas = remember(wilayaQuery) {
         val q = wilayaQuery.trim().lowercase()
-        q.isEmpty() || w.codeStr.contains(q) || w.nameFr.lowercase().contains(q) || w.nameAr.contains(q) || w.nameEn.lowercase().contains(q)
+        AlgeriaGeoData.allWilayas.filter { w ->
+            q.isEmpty() || w.codeStr.contains(q) || w.nameFr.lowercase().contains(q) || w.nameAr.contains(q) || w.nameEn.lowercase().contains(q)
+        }
     }
-    val allCommunesForWilaya = AlgeriaGeoData.getCommunesForWilaya(
-        wilayaCode = selectedWilaya,
-        verifiedOnly = filterMode == "VERIFIED"
-    )
-    val stateFilteredCommunes = when (filterMode) {
-        "VERIFIED" -> allCommunesForWilaya.filter { it.isVerifiedOfficial }
-        "UNVERIFIED" -> allCommunesForWilaya.filter { !it.isVerifiedOfficial }
-        else -> allCommunesForWilaya
+    val allCommunesForWilaya = remember(selectedWilaya, filterMode) {
+        AlgeriaGeoData.getCommunesForWilaya(
+            wilayaCode = selectedWilaya,
+            verifiedOnly = filterMode == "VERIFIED"
+        )
     }
-    val filteredCommunes = stateFilteredCommunes.filter { c ->
+    val stateFilteredCommunes = remember(allCommunesForWilaya, filterMode) {
+        when (filterMode) {
+            "VERIFIED" -> allCommunesForWilaya.filter { it.isVerifiedOfficial }
+            "UNVERIFIED" -> allCommunesForWilaya.filter { !it.isVerifiedOfficial }
+            else -> allCommunesForWilaya
+        }
+    }
+    val filteredCommunes = remember(stateFilteredCommunes, communeQuery) {
         val q = communeQuery.trim().lowercase()
-        q.isEmpty() || c.code.contains(q) || c.nameFr.lowercase().contains(q) || c.nameAr.contains(q) || c.nameEn.lowercase().contains(q)
+        stateFilteredCommunes.filter { c ->
+            q.isEmpty() || c.code.contains(q) || c.nameFr.lowercase().contains(q) || c.nameAr.contains(q) || c.nameEn.lowercase().contains(q)
+        }
     }
 
     Column(
