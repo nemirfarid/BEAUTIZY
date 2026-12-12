@@ -139,3 +139,8 @@ dependencies {
   "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }
+
+// Journal des tests en CI : affiche chaque test pour repérer celui qui bloque parfois.
+tasks.withType<Test>().configureEach {
+  testLogging { events("started", "passed", "failed", "skipped") }
+}
