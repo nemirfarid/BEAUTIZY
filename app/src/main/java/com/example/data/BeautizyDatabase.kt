@@ -1,6 +1,8 @@
 package com.example.data
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -24,7 +26,44 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
-val Context.beautizyDataStore by preferencesDataStore(name = "beautizy_dz_prefs")
+val Context.beautizyDataStore by preferencesDataStore(
+    name = "beautizy_dz_prefs",
+    produceMigrations = { listOf(CommuneCodeOnsMigration) }
+)
+
+/**
+ * One-time conversion of the saved commune selection to the ONS 2021 commune codes.
+ * Before the ONS list was embedded, many communes had another code; a selection saved then is
+ * mapped to its ONS code (and wilaya, when the commune now belongs to a new wilaya), so customers
+ * keep the commune they chose. Runs once, then marks the data with [ONS_2021_SCHEME].
+ */
+object CommuneCodeOnsMigration : DataMigration<Preferences> {
+    const val ONS_2021_SCHEME = 2
+    val KEY_SCHEME = intPreferencesKey("commune_code_scheme")
+    private val KEY_WILAYA = intPreferencesKey("selected_wilaya_code")
+    private val KEY_COMMUNE = stringPreferencesKey("selected_commune_code")
+
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+        (currentData[KEY_SCHEME] ?: 1) < ONS_2021_SCHEME
+
+    override suspend fun migrate(currentData: Preferences): Preferences = convert(currentData)
+
+    override suspend fun cleanUp() = Unit
+
+    fun convert(currentData: Preferences): Preferences {
+        val updated = currentData.toMutablePreferences()
+        val oldCode = updated[KEY_COMMUNE]
+        if (oldCode != null) {
+            val newCode = AlgeriaGeoData.onsCommuneCodeForLegacy(oldCode)
+            if (newCode != oldCode) {
+                updated[KEY_COMMUNE] = newCode
+                newCode.take(2).toIntOrNull()?.let { updated[KEY_WILAYA] = it }
+            }
+        }
+        updated[KEY_SCHEME] = ONS_2021_SCHEME
+        return updated.toPreferences()
+    }
+}
 
 // =====================================================================
 // V1 ENTITIES (Preserved intact — ZERO destructive changes)

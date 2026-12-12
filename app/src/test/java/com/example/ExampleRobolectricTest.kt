@@ -19,6 +19,10 @@ import com.example.data.BeautizyDatabase
 import com.example.data.BeautizyPreferencesRepository
 import com.example.data.CommuneVerificationState
 import com.example.data.CommuneInfo
+import com.example.data.CommuneCodeOnsMigration
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.mutablePreferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.example.data.ConflictResolutionOutcome
 import com.example.data.CustomServiceEntity
 import com.example.data.EstablishmentModerationEntity
@@ -49,6 +53,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -173,6 +178,42 @@ class ExampleRobolectricTest {
 
         AlgeriaGeoData.clearImportedOverlay()
         assertEquals(1541, AlgeriaGeoData.auditTerritorialIntegrity().verifiedOfficialCommunesCount)
+    }
+
+    @Test
+    fun savedCommuneCodesFromBeforeOnsListAreConvertedOnce() {
+        runBlocking {
+            val wilayaKey = intPreferencesKey("selected_wilaya_code")
+            val communeKey = stringPreferencesKey("selected_commune_code")
+
+            // Old Boukadir code 0211 is 0212 in the ONS list (0211 is now another commune)
+            val chlef = CommuneCodeOnsMigration.convert(mutablePreferencesOf(wilayaKey to 2, communeKey to "0211"))
+            assertEquals("0212", chlef[communeKey])
+            assertEquals(2, chlef[wilayaKey])
+            assertEquals("Boukadir", AlgeriaGeoData.getCommunesForWilaya(2).first { it.code == "0212" }.nameFr)
+            assertEquals(CommuneCodeOnsMigration.ONS_2021_SCHEME, chlef[CommuneCodeOnsMigration.KEY_SCHEME])
+            assertFalse(CommuneCodeOnsMigration.shouldMigrate(chlef))
+
+            // Old Ouargla code 3009 (Taibet) now belongs to Touggourt (55): commune and wilaya both move
+            val taibet = CommuneCodeOnsMigration.convert(mutablePreferencesOf(wilayaKey to 30, communeKey to "3009"))
+            assertEquals("5508", taibet[communeKey])
+            assertEquals(55, taibet[wilayaKey])
+
+            // Codes that did not change are kept as they are
+            val oran = CommuneCodeOnsMigration.convert(mutablePreferencesOf(wilayaKey to 31, communeKey to "3101"))
+            assertEquals("3101", oran[communeKey])
+            assertEquals(31, oran[wilayaKey])
+
+            // Data never migrated needs the conversion; empty data only gets the marker
+            assertTrue(CommuneCodeOnsMigration.shouldMigrate(mutablePreferencesOf(communeKey to "0211")))
+            val fresh = CommuneCodeOnsMigration.convert(mutablePreferencesOf())
+            assertNull(fresh[communeKey])
+            assertEquals(CommuneCodeOnsMigration.ONS_2021_SCHEME, fresh[CommuneCodeOnsMigration.KEY_SCHEME])
+
+            // Every old code points to a commune that exists in the ONS list, with its wilaya prefix
+            val allCodes = AlgeriaGeoData.allWilayas.flatMap { it.featuredCommunes }.map { it.code }.toSet()
+            assertTrue(AlgeriaGeoData.legacyCommuneCodeToOns.values.all { it in allCodes })
+        }
     }
 
     @Test
