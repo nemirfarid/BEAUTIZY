@@ -697,10 +697,10 @@ fun BeautizyAppRoot(
                     BeautizyScreen.AUTH_ACCOUNT -> AuthAccountScreen(
                         userPrefs = userPrefs,
                         strings = strings,
-                        onSaveAccount = { name, phone, email -> viewModel.saveUserAccount(name, phone, email) },
+                        onSaveAccount = { name, phone, email, requestedRole -> viewModel.saveUserAccount(name, phone, email, requestedRole) },
                         onLogout = { viewModel.logoutUser(context) },
                         isServerMode = viewModel.isServerMode,
-                        onServerSignIn = { email, password, fullName, createAccount ->
+                        onServerSignIn = { email, password, fullName, createAccount, requestedRole ->
                             viewModel.signInToServer(
                                 email = email,
                                 password = password,
@@ -712,7 +712,8 @@ fun BeautizyAppRoot(
                                     )
                                     viewModel.switchBottomTab(BeautizyScreen.PROFILE_SETTINGS)
                                 },
-                                onError = { err -> viewModel.showFeedback(err) }
+                                onError = { err -> viewModel.showFeedback(err) },
+                                requestedRole = requestedRole
                             )
                         }
                     )

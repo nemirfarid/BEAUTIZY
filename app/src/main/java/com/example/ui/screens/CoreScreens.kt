@@ -564,7 +564,11 @@ fun HomeScreen(
                             .padding(horizontal = 20.dp, vertical = 20.dp)
                     ) {
                         Text(
-                            text = "${strings.greetingPrefix} ${userPrefs.userFullName} • ${userPrefs.loyaltyPoints} pts",
+                            text = if (userPrefs.userFullName.isBlank()) {
+                                strings.greetingPrefix.trimEnd(' ', ',', '،')
+                            } else {
+                                "${strings.greetingPrefix} ${userPrefs.userFullName} • ${userPrefs.loyaltyPoints} pts"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = goldAccent,
                             fontWeight = FontWeight.Bold,

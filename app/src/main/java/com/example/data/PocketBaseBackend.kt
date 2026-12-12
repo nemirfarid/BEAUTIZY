@@ -150,13 +150,16 @@ class PocketBaseBackend(
         user
     }
 
-    override suspend fun signUp(email: String, password: String, name: String): Result<DzUser> {
+    override suspend fun signUp(email: String, password: String, name: String, requestedRole: String): Result<DzUser> {
         val created = runCatchingIo {
             val body = JSONObject()
                 .put("email", email.trim())
                 .put("password", password)
                 .put("passwordConfirm", password)
                 .put("name", name.trim().take(120))
+            // Une simple demande : le serveur refuse toute attribution de rôle par l'utilisateur.
+            val wanted = AccountTypeRequest.sanitize(requestedRole)
+            if (wanted.isNotEmpty()) body.put("requestedRole", wanted)
             request("POST", "/api/collections/users/records", body, auth = false)
             Unit
         }
@@ -367,7 +370,11 @@ class PocketBaseBackend(
         fun parseUser(obj: JSONObject): DzUser = DzUser(
             id = obj.getString("id"),
             email = obj.optString("email"),
-            name = obj.optString("name")
+            name = obj.optString("name"),
+            requestedRole = AccountTypeRequest.sanitize(obj.optString("requestedRole")),
+            approvedRoles = obj.optJSONArray("approvedRoles")?.let { arr ->
+                (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+            } ?: emptyList()
         )
 
         fun parseEstablishmentDoc(obj: JSONObject): CloudEstablishmentDoc {

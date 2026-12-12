@@ -809,11 +809,14 @@ data class UserPreferencesState(
     val activeRole: String = "CUSTOMER", // "CUSTOMER", "PROFESSIONAL", "MERCHANT", "ADMIN"
     // Security: "logged in" only reflects a real session on the BEAUTIZY server (hosted in Algeria).
     val isLoggedIn: Boolean = false,
-    val userFullName: String = "Amira Benali",
-    val userPhone: String = "+213 558 42 19 80",
-    val userEmail: String = "amira.benali@beautizy.dz",
+    // Aucun profil de démonstration : un nouvel utilisateur arrive en visiteur, sans compte.
+    val userFullName: String = "",
+    val userPhone: String = "",
+    val userEmail: String = "",
     val isOfflineDemoMode: Boolean = false,
-    val loyaltyPoints: Int = 240,
+    val loyaltyPoints: Int = 0,
+    // Espace demandé à l'inscription (PROFESSIONAL / MERCHANT), en attente d'un administrateur.
+    val requestedRole: String = "",
     val lastBackupLabel: String = "",
     val ownedEstablishmentId: String = "est_oran_vero_akid",
     val ownedMerchantShopId: String = "shop_vero_botanica_dz",
@@ -841,6 +844,7 @@ class BeautizyPreferencesRepository(private val context: Context) {
     private val KEY_OWNED_EST = stringPreferencesKey("owned_establishment_id")
     private val KEY_OWNED_SHOP = stringPreferencesKey("owned_merchant_shop_id")
     private val KEY_AUTHORIZED_ROLES = stringPreferencesKey("authorized_roles_csv")
+    private val KEY_REQUESTED_ROLE = stringPreferencesKey("requested_role")
 
     val preferencesFlow: Flow<UserPreferencesState> = context.beautizyDataStore.data
         .catch { exception ->
@@ -859,15 +863,16 @@ class BeautizyPreferencesRepository(private val context: Context) {
             selectedCommuneCode = prefs[KEY_COMMUNE] ?: "3101",
             activeRole = prefs[KEY_ROLE] ?: "CUSTOMER",
             isLoggedIn = prefs[KEY_LOGGED_IN] ?: false,
-            userFullName = prefs[KEY_USER_NAME] ?: "Amira Benali",
-            userPhone = prefs[KEY_USER_PHONE] ?: "+213 558 42 19 80",
-            userEmail = prefs[KEY_USER_EMAIL] ?: "amira.benali@beautizy.dz",
+            userFullName = prefs[KEY_USER_NAME] ?: "",
+            userPhone = prefs[KEY_USER_PHONE] ?: "",
+            userEmail = prefs[KEY_USER_EMAIL] ?: "",
             isOfflineDemoMode = prefs[KEY_OFFLINE_MODE] ?: false,
-            loyaltyPoints = prefs[KEY_LOYALTY] ?: 240,
+            loyaltyPoints = prefs[KEY_LOYALTY] ?: 0,
             lastBackupLabel = prefs[KEY_LAST_BACKUP] ?: "",
             ownedEstablishmentId = prefs[KEY_OWNED_EST] ?: "est_oran_vero_akid",
             ownedMerchantShopId = prefs[KEY_OWNED_SHOP] ?: "shop_vero_botanica_dz",
-            authorizedRolesCsv = prefs[KEY_AUTHORIZED_ROLES] ?: DEFAULT_AUTHORIZED_ROLES_CSV
+            authorizedRolesCsv = prefs[KEY_AUTHORIZED_ROLES] ?: DEFAULT_AUTHORIZED_ROLES_CSV,
+            requestedRole = prefs[KEY_REQUESTED_ROLE] ?: ""
         )
     }
 
@@ -922,7 +927,7 @@ class BeautizyPreferencesRepository(private val context: Context) {
 
     suspend fun addLoyaltyPoints(points: Int) {
         context.beautizyDataStore.edit { prefs ->
-            val current = prefs[KEY_LOYALTY] ?: 240
+            val current = prefs[KEY_LOYALTY] ?: 0
             prefs[KEY_LOYALTY] = (current + points).coerceAtLeast(0)
         }
     }
@@ -933,5 +938,10 @@ class BeautizyPreferencesRepository(private val context: Context) {
 
     suspend fun setAuthorizedRolesCsv(rolesCsv: String) {
         context.beautizyDataStore.edit { it[KEY_AUTHORIZED_ROLES] = rolesCsv }
+    }
+
+    /** Enregistre une demande d'espace pro/commerçant. N'accorde jamais de rôle. */
+    suspend fun setRequestedRole(role: String) {
+        context.beautizyDataStore.edit { it[KEY_REQUESTED_ROLE] = AccountTypeRequest.sanitize(role) }
     }
 }

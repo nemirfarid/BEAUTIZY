@@ -27,6 +27,10 @@ android {
       ?: System.getenv("BEAUTIZY_BACKEND_URL")
       ?: ""
     buildConfigField("String", "DZ_BACKEND_URL", "\"" + dzBackendUrl.replace("\\", "").replace("\"", "") + "\"")
+    // Données de démonstration ([DÉMO]) dans une version de test : -Pbeautizy.demoData=false les coupe.
+    // Une version publiée (release) n'en a jamais, quelle que soit cette valeur.
+    val dzDemoData = ((project.findProperty("beautizy.demoData") as String?) ?: "true").trim() != "false"
+    buildConfigField("boolean", "DEMO_DATA_ENABLED", dzDemoData.toString())
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

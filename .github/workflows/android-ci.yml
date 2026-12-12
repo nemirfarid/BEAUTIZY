@@ -93,7 +93,8 @@ jobs:
               -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
           fi
-          ./gradlew --no-configuration-cache --stacktrace assembleDebug
+          # Sans données de démonstration : l'APK s'ouvre vide, comme la version publiée.
+          ./gradlew --no-configuration-cache --stacktrace assembleDebug -Pbeautizy.demoData=false
           mkdir -p test-apk
           cp app/build/outputs/apk/debug/*.apk test-apk/BEAUTIZY-test-mode-local.apk
           rm -f debug.keystore

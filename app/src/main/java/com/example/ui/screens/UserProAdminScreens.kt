@@ -80,6 +80,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.AccountTypeRequest
 import com.example.data.AlgeriaGeoData
 import com.example.data.AlgerianValidation
 import com.example.data.BackupPreviewSummary
@@ -627,8 +628,11 @@ fun ProfileSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val displayName = userPrefs.userFullName.ifBlank {
+                        strings.pick("Visiteur", "زائر", "Visitor")
+                    }
                     PremiumAvatar(
-                        contentDescription = userPrefs.userFullName,
+                        contentDescription = displayName,
                         initials = userPrefs.userFullName
                             .split(" ")
                             .mapNotNull { it.firstOrNull()?.toString() }
@@ -642,7 +646,7 @@ fun ProfileSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = userPrefs.userFullName,
+                            text = displayName,
                             style = MaterialTheme.typography.titleLarge,
                             color = colors.inkPrimary,
                             fontWeight = FontWeight.Bold,
@@ -650,11 +654,19 @@ fun ProfileSettingsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = strings.pick(
-                                "Compte local • ${userPrefs.activeRole}",
-                                "حساب محلي • ${userPrefs.activeRole}",
-                                "Local account • ${userPrefs.activeRole}"
-                            ),
+                            text = if (userPrefs.isLoggedIn) {
+                                strings.pick(
+                                    "Connecté • ${userPrefs.activeRole}",
+                                    "متصل • ${userPrefs.activeRole}",
+                                    "Signed in • ${userPrefs.activeRole}"
+                                )
+                            } else {
+                                strings.pick(
+                                    "Non connecté • Créer un compte",
+                                    "غير متصل • إنشاء حساب",
+                                    "Not signed in • Create an account"
+                                )
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.accentGoldInk,
                             fontWeight = FontWeight.Medium,
@@ -695,7 +707,7 @@ fun ProfileSettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Row(
+                    if (userPrefs.userPhone.trim().length > 4) Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -715,7 +727,7 @@ fun ProfileSettingsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Row(
+                    if (userPrefs.userEmail.isNotBlank()) Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -735,6 +747,23 @@ fun ProfileSettingsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    if (userPrefs.requestedRole.isNotBlank()) {
+                        val requestedLabel = if (userPrefs.requestedRole == AccountTypeRequest.MERCHANT) {
+                            strings.pick("marchand", "تاجر", "merchant")
+                        } else {
+                            strings.pick("professionnel", "محترف", "professional")
+                        }
+                        Text(
+                            text = strings.pick(
+                                "Demande d'espace $requestedLabel en attente de validation par un administrateur.",
+                                "طلب فضاء $requestedLabel في انتظار موافقة المسؤول.",
+                                "Request for a $requestedLabel space awaiting administrator approval."
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.accentGoldInk,
+                            modifier = Modifier.testTag("profile_pending_role_request")
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -745,7 +774,6 @@ fun ProfileSettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    DemoRecordBadge(label = strings.demoBadge)
                     PremiumBadge(
                         text = "${userPrefs.loyaltyPoints} ${strings.loyaltyPointsLabel}",
                         tone = PremiumBadgeTone.GOLD,
@@ -1346,22 +1374,25 @@ fun ProfileSettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthAccountScreen(
     userPrefs: UserPreferencesState,
     strings: BilingualStrings,
-    onSaveAccount: (String, String, String) -> Unit,
+    onSaveAccount: (fullName: String, phone: String, email: String, requestedRole: String) -> Unit,
     onLogout: () -> Unit,
     isServerMode: Boolean = false,
-    onServerSignIn: (email: String, password: String, fullName: String, createAccount: Boolean) -> Unit = { _, _, _, _ -> }
+    onServerSignIn: (email: String, password: String, fullName: String, createAccount: Boolean, requestedRole: String) -> Unit = { _, _, _, _, _ -> }
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
 
     var fullName by remember { mutableStateOf(userPrefs.userFullName) }
-    var phone by remember { mutableStateOf(userPrefs.userPhone) }
+    var phone by remember { mutableStateOf(userPrefs.userPhone.ifBlank { "+213 " }) }
     var email by remember { mutableStateOf(userPrefs.userEmail) }
     var password by remember { mutableStateOf("") }
+    // Type de compte : Client, Marchand ou Professionnel. Jamais administrateur.
+    var requestedRole by remember { mutableStateOf(AccountTypeRequest.sanitize(userPrefs.requestedRole)) }
     var validationMessage by remember { mutableStateOf<String?>(null) }
     var isSuccess by remember { mutableStateOf(false) }
 
@@ -1374,8 +1405,6 @@ fun AuthAccountScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            DemoRecordBadge(label = strings.demoBannerNotice)
-            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = strings.pick("ESPACE PRIVÉ BEAUTIZY", "الفضاء الشخصي", "PRIVATE ACCOUNT"),
                 style = MaterialTheme.typography.labelSmall,
@@ -1433,12 +1462,69 @@ fun AuthAccountScreen(
                         label = strings.emailLabel,
                         modifier = Modifier.testTag("auth_email_input")
                     )
-                    PremiumTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = strings.passwordLabel,
-                        modifier = Modifier.testTag("auth_password_input")
-                    )
+                    // Le mot de passe ne sert qu'avec le serveur ; il est toujours masqué.
+                    if (isServerMode) {
+                        PremiumTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            label = strings.passwordLabel,
+                            isPassword = true,
+                            modifier = Modifier.testTag("auth_password_input")
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!userPrefs.isLoggedIn) {
+            item {
+                PremiumCard(
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("auth_account_type_card")
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = strings.pick("Je suis…", "أنا…", "I am…"),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.inkPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                AccountTypeRequest.CUSTOMER to strings.pick("Client", "زبون", "Customer"),
+                                AccountTypeRequest.MERCHANT to strings.pick("Marchand", "تاجر", "Merchant"),
+                                AccountTypeRequest.PROFESSIONAL to strings.pick("Professionnel", "محترف", "Professional")
+                            ).forEach { (code, label) ->
+                                PremiumFilterChip(
+                                    selected = requestedRole == code,
+                                    onClick = { requestedRole = code },
+                                    label = label,
+                                    modifier = Modifier.testTag("auth_type_${code.ifBlank { "CUSTOMER" }.lowercase()}")
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (requestedRole == AccountTypeRequest.CUSTOMER) {
+                                strings.pick(
+                                    "Votre compte client est actif tout de suite.",
+                                    "حساب الزبون يعمل فوراً.",
+                                    "Your customer account is active right away."
+                                )
+                            } else {
+                                strings.pick(
+                                    "Votre espace s'ouvre après validation par un administrateur BEAUTIZY. En attendant, vous utilisez l'application comme client.",
+                                    "يُفتح فضاؤك بعد موافقة مسؤول BEAUTIZY. في الأثناء تستعمل التطبيق كزبون.",
+                                    "Your space opens once a BEAUTIZY administrator approves it. Meanwhile you use the app as a customer."
+                                )
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.inkSecondary,
+                            modifier = Modifier.testTag("auth_type_notice")
+                        )
+                    }
                 }
             }
         }
@@ -1482,7 +1568,7 @@ fun AuthAccountScreen(
                         }
                         else -> {
                             phone = formattedPhone
-                            onSaveAccount(fullName, formattedPhone, email)
+                            onSaveAccount(fullName, formattedPhone, email, requestedRole)
                             isSuccess = true
                             validationMessage = strings.authSuccessSaved
                         }
@@ -1508,7 +1594,7 @@ fun AuthAccountScreen(
                                 "Enter your email and a password of at least 8 characters."
                             )
                         } else {
-                            onServerSignIn(email.trim(), password, fullName, false)
+                            onServerSignIn(email.trim(), password, fullName, false, requestedRole)
                         }
                     },
                     style = PremiumButtonStyle.OUTLINED,
@@ -1529,7 +1615,7 @@ fun AuthAccountScreen(
                                 "Enter your name, email and a password of at least 8 characters."
                             )
                         } else {
-                            onServerSignIn(email.trim(), password, fullName, true)
+                            onServerSignIn(email.trim(), password, fullName, true, requestedRole)
                         }
                     },
                     style = PremiumButtonStyle.OUTLINED,

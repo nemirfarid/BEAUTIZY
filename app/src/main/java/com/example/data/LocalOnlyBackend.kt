@@ -21,7 +21,7 @@ class LocalOnlyBackend : DzBackend {
     override suspend fun signIn(email: String, password: String): Result<DzUser> =
         Result.failure(DzBackendNotConfiguredException())
 
-    override suspend fun signUp(email: String, password: String, name: String): Result<DzUser> =
+    override suspend fun signUp(email: String, password: String, name: String, requestedRole: String): Result<DzUser> =
         Result.failure(DzBackendNotConfiguredException())
 
     override suspend fun signOut() {

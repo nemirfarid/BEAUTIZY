@@ -1481,15 +1481,22 @@ class BeautizyViewModel @JvmOverloads constructor(
     }
 
     // --- Account & Auth ---
-    fun saveUserAccount(fullName: String, phone: String, email: String) {
+    fun saveUserAccount(
+        fullName: String,
+        phone: String,
+        email: String,
+        requestedRole: String = com.example.data.AccountTypeRequest.CUSTOMER
+    ) {
         viewModelScope.launch {
-            // Security: typing an e-mail no longer signs the user in. Only Google
-            // (Firebase Auth) sign-in sets isLoggedIn.
+            // Security: typing an e-mail no longer signs the user in. Only a server
+            // sign-in sets isLoggedIn.
             prefsRepo.updateProfile(
                 fullName = fullName.trim(),
                 phone = phone.trim(),
                 email = email.trim()
             )
+            // Une demande pro/marchand reste une demande : aucun rôle n'est accordé ici.
+            prefsRepo.setRequestedRole(requestedRole)
         }
     }
 
@@ -1498,10 +1505,13 @@ class BeautizyViewModel @JvmOverloads constructor(
             backend.signOut()
             prefsRepo.updateAccount(
                 isLoggedIn = false,
-                fullName = "Invité BEAUTIZY DZ",
-                phone = "+213 ",
+                fullName = "",
+                phone = "",
                 email = ""
             )
+            // Déconnecté = simple client : les espaces accordés reviennent à la prochaine connexion.
+            prefsRepo.setAuthorizedRolesCsv("CUSTOMER")
+            prefsRepo.setRequestedRole("")
         }
     }
 
@@ -1515,11 +1525,12 @@ class BeautizyViewModel @JvmOverloads constructor(
         fullName: String,
         createAccount: Boolean,
         onSuccess: () -> Unit,
-        onError: (String) -> Unit
+        onError: (String) -> Unit,
+        requestedRole: String = com.example.data.AccountTypeRequest.CUSTOMER
     ) {
         viewModelScope.launch {
             val result = if (createAccount) {
-                backend.signUp(email, password, fullName)
+                backend.signUp(email, password, fullName, requestedRole)
             } else {
                 backend.signIn(email, password)
             }
@@ -1530,6 +1541,13 @@ class BeautizyViewModel @JvmOverloads constructor(
                     fullName = user.name.ifBlank { fullName.ifBlank { "Membre BEAUTIZY" } },
                     phone = userPrefs.value.userPhone,
                     email = user.email.ifBlank { email }
+                )
+                // Seuls les rôles accordés par un administrateur du serveur sont utilisables.
+                prefsRepo.setAuthorizedRolesCsv(
+                    com.example.data.AccountTypeRequest.authorizedRolesCsv(user.approvedRoles)
+                )
+                prefsRepo.setRequestedRole(
+                    if (user.approvedRoles.any { it.equals(user.requestedRole, ignoreCase = true) }) "" else user.requestedRole
                 )
                 withContext(Dispatchers.Main) { onSuccess() }
             } else {

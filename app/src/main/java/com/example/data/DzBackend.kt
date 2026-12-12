@@ -10,8 +10,33 @@ import java.net.URI
 data class DzUser(
     val id: String,
     val email: String,
-    val name: String
+    val name: String,
+    /** Espace demandé à l'inscription (PROFESSIONAL ou MERCHANT), "" pour un client. */
+    val requestedRole: String = "",
+    /** Espaces accordés par un administrateur du serveur. Jamais choisis par l'utilisateur. */
+    val approvedRoles: List<String> = emptyList()
 )
+
+/** Types de compte qu'on peut demander à l'inscription. « ADMIN » ne se demande jamais. */
+object AccountTypeRequest {
+    const val CUSTOMER = ""
+    const val PROFESSIONAL = "PROFESSIONAL"
+    const val MERCHANT = "MERCHANT"
+
+    /** Garde seulement une demande permise ; tout le reste (dont ADMIN) devient client. */
+    fun sanitize(raw: String?): String = when (raw?.trim()?.uppercase()) {
+        PROFESSIONAL -> PROFESSIONAL
+        MERCHANT -> MERCHANT
+        else -> CUSTOMER
+    }
+
+    /** Rôles utilisables : toujours CUSTOMER, plus ceux qu'un administrateur a accordés. */
+    fun authorizedRolesCsv(approvedRoles: List<String>): String {
+        val known = setOf("PROFESSIONAL", "MERCHANT", "ADMIN")
+        val granted = approvedRoles.map { it.trim().uppercase() }.filter { it in known }.distinct()
+        return (listOf("CUSTOMER") + granted).joinToString(",")
+    }
+}
 
 /**
  * Accès aux données « cloud » de BEAUTIZY.
@@ -30,7 +55,7 @@ interface DzBackend {
     val currentUser: StateFlow<DzUser?>
 
     suspend fun signIn(email: String, password: String): Result<DzUser>
-    suspend fun signUp(email: String, password: String, name: String): Result<DzUser>
+    suspend fun signUp(email: String, password: String, name: String, requestedRole: String = ""): Result<DzUser>
     suspend fun signOut()
 
     fun observeEstablishments(wilayaCode: Int?, categoryId: String?): Flow<List<Establishment>>

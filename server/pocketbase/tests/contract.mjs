@@ -122,5 +122,29 @@ check("favoris : suppression par Alice permise", ok(aDel), String(aDel.status));
 const bReadsA = await call("GET", `/api/collections/users/records/${a.id}`, { token: b.token });
 check("comptes : un utilisateur ne lit pas le compte d'un autre", !ok(bReadsA), String(bReadsA.status));
 
+// --- Type de compte : on demande, seul l'administrateur accorde ---
+const pwd = "Motdepasse-Test-" + stamp;
+const proReq = await call("POST", "/api/collections/users/records", {
+  body: { email: `pro.${stamp}@example.test`, password: pwd, passwordConfirm: pwd, name: "pro", requestedRole: "PROFESSIONAL" },
+});
+check("type de compte : demande professionnel acceptée", ok(proReq) && proReq.json.requestedRole === "PROFESSIONAL", JSON.stringify(proReq.json));
+check("type de compte : la demande n'accorde aucun rôle", ok(proReq) && (proReq.json.approvedRoles || []).length === 0, JSON.stringify(proReq.json));
+const selfGrant = await call("POST", "/api/collections/users/records", {
+  body: { email: `hack.${stamp}@example.test`, password: pwd, passwordConfirm: pwd, name: "hack", approvedRoles: ["ADMIN"] },
+});
+check("type de compte : s'accorder un rôle à l'inscription est refusé", !ok(selfGrant), String(selfGrant.status));
+const adminReq = await call("POST", "/api/collections/users/records", {
+  body: { email: `adm.${stamp}@example.test`, password: pwd, passwordConfirm: pwd, name: "adm", requestedRole: "ADMIN" },
+});
+check("type de compte : demander « administrateur » est refusé", !ok(adminReq), String(adminReq.status));
+const selfUpgrade = await call("PATCH", `/api/collections/users/records/${a.id}`, { token: a.token, body: { approvedRoles: ["PROFESSIONAL"] } });
+check("type de compte : s'accorder un rôle plus tard est refusé", !ok(selfUpgrade), String(selfUpgrade.status));
+const nameChange = await call("PATCH", `/api/collections/users/records/${a.id}`, { token: a.token, body: { name: "Alice B" } });
+check("comptes : changer son propre nom reste permis", ok(nameChange), JSON.stringify(nameChange.json));
+if (ok(proReq)) {
+  const grant = await call("PATCH", `/api/collections/users/records/${proReq.json.id}`, { token: admin.json.token, body: { approvedRoles: ["PROFESSIONAL"] } });
+  check("type de compte : l'administrateur valide la demande", ok(grant) && grant.json.approvedRoles.includes("PROFESSIONAL"), JSON.stringify(grant.json));
+}
+
 console.log(`\n${passed} ok, ${failures} échec(s)`);
 process.exit(failures ? 1 : 0);
