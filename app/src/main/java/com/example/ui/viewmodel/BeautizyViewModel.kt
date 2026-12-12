@@ -184,6 +184,13 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    /** (account, establishment) pair the professional's team, gallery and clients are filtered by. */
+    private val proScope by lazy {
+        combine(_currentFirebaseUid, prefsRepo.preferencesFlow) { uid, prefs ->
+            uid.orEmpty() to prefs.ownedEstablishmentId
+        }
+    }
+
     /** (account, shop) pair the merchant lists are filtered by. */
     private val merchantScope by lazy {
         combine(_currentFirebaseUid, prefsRepo.preferencesFlow) { uid, prefs ->
@@ -284,23 +291,32 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         initialValue = null
     )
 
-    val proTeamMembers: StateFlow<List<ProTeamMemberEntity>> = dao.getAllProTeamMembers().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val proTeamMembers: StateFlow<List<ProTeamMemberEntity>> by lazy {
+        proScope.flatMapLatest { (uid, est) -> dao.getProTeamForEstablishment(uid, est) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
 
-    val proGallery: StateFlow<List<ProGalleryEntity>> = dao.getAllProGallery().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val proGallery: StateFlow<List<ProGalleryEntity>> by lazy {
+        proScope.flatMapLatest { (uid, est) -> dao.getProGalleryForEstablishment(uid, est) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
 
-    val proClients: StateFlow<List<ProClientEntity>> = dao.getAllProClients().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val proClients: StateFlow<List<ProClientEntity>> by lazy {
+        proScope.flatMapLatest { (uid, est) -> dao.getProClientsForEstablishment(uid, est) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
 
     val adminUsers: StateFlow<List<AdminUserEntity>> = dao.getAllAdminUsers().stateIn(
         scope = viewModelScope,
@@ -1649,6 +1665,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             is CommerceOperations.CommerceError.MixedShops ->
                 "Votre panier contient des produits de plusieurs boutiques : passez une commande par boutique."
             is CommerceOperations.CommerceError.OrderNotFound -> "Commande introuvable pour votre boutique."
+            is CommerceOperations.CommerceError.OrderAlreadyCancelled -> "Cette commande est annulée : elle ne peut plus changer de statut."
             else -> "Opération annulée : rien n'a été enregistré."
         }
         _snackbarMessage.value = text
@@ -1801,7 +1818,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     roleTitle = roleTitle.trim(),
                     phone = phone.trim(),
                     specialties = specialties.trim(),
-                    isAvailable = true
+                    isAvailable = true,
+                    ownerUid = currentOwnerUid(),
+                    establishmentId = latestPrefs.ownedEstablishmentId
                 )
             )
         }
@@ -1814,7 +1833,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.PRO_MANAGE_OWN_CLIENTS_AND_TEAM,
                 targetEstablishmentId = latestPrefs.ownedEstablishmentId
             ) ?: return@launch
-            dao.updateProTeamAvailability(member.id, !member.isAvailable)
+            dao.updateOwnProTeamAvailability(
+                member.id, !member.isAvailable, currentOwnerUid(), latestPrefs.ownedEstablishmentId
+            )
         }
     }
 
@@ -1825,7 +1846,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.PRO_MANAGE_OWN_CLIENTS_AND_TEAM,
                 targetEstablishmentId = latestPrefs.ownedEstablishmentId
             ) ?: return@launch
-            dao.deleteProTeamMember(id)
+            dao.deleteOwnProTeamMember(id, currentOwnerUid(), latestPrefs.ownedEstablishmentId)
         }
     }
 
@@ -1842,7 +1863,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     captionAr = captionAr.ifBlank { "أجواء الصالون" },
                     captionEn = captionFr.ifBlank { "Salon Ambience" },
                     tag = tag.ifBlank { "Portfolio" },
-                    drawableKey = drawableKey
+                    drawableKey = drawableKey,
+                    ownerUid = currentOwnerUid(),
+                    establishmentId = latestPrefs.ownedEstablishmentId
                 )
             )
         }
@@ -1855,7 +1878,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.PRO_EDIT_OWN_ESTABLISHMENT,
                 targetEstablishmentId = latestPrefs.ownedEstablishmentId
             ) ?: return@launch
-            dao.deleteProGalleryPhoto(id)
+            dao.deleteOwnProGalleryPhoto(id, currentOwnerUid(), latestPrefs.ownedEstablishmentId)
         }
     }
 
@@ -1874,7 +1897,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     visitsCount = 1,
                     totalSpentDzd = 0,
                     loyaltyPoints = 20,
-                    lastVisitLabel = "Aujourd'hui"
+                    lastVisitLabel = "Aujourd'hui",
+                    ownerUid = currentOwnerUid(),
+                    establishmentId = latestPrefs.ownedEstablishmentId
                 )
             )
         }
@@ -1887,11 +1912,13 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.PRO_MANAGE_OWN_CLIENTS_AND_TEAM,
                 targetEstablishmentId = latestPrefs.ownedEstablishmentId
             ) ?: return@launch
-            dao.logClientVisit(
+            dao.logOwnClientVisit(
                 id = clientId,
                 amountDzd = amountDzd.coerceAtLeast(500),
                 points = (amountDzd / 100).coerceAtLeast(10),
-                visitLabel = "Aujourd'hui"
+                visitLabel = "Aujourd'hui",
+                ownerUid = currentOwnerUid(),
+                establishmentId = latestPrefs.ownedEstablishmentId
             )
         }
     }
@@ -2313,6 +2340,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     // --- Phase O3 & O4: Local Backup, Confirmed Restore & Sync Outbox Inspection ---
     fun createLocalJsonBackup(isPreMigration: Boolean = false) {
         viewModelScope.launch {
+            verifyPrivilegedAction(ProtectedPermission.ADMIN_MANAGE_DEVICE_BACKUPS) ?: return@launch
             val summary = withContext(Dispatchers.IO) {
                 BackupRestoreManager.createFullJsonBackup(
                     context = appContext,
@@ -2339,6 +2367,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         userConfirmedDestructiveReplace: Boolean
     ) {
         viewModelScope.launch {
+            verifyPrivilegedAction(ProtectedPermission.ADMIN_MANAGE_DEVICE_BACKUPS) ?: return@launch
             val result = withContext(Dispatchers.IO) {
                 BackupRestoreManager.restoreFromBackup(
                     dao = dao,

@@ -44,7 +44,9 @@ enum class ProtectedPermission {
     ADMIN_MODERATE_ESTABLISHMENT,
     ADMIN_MODERATE_USER_ACCOUNT,
     ADMIN_MANAGE_NATIONAL_CATEGORIES,
-    ADMIN_VIEW_AUDIT_TRAIL
+    ADMIN_VIEW_AUDIT_TRAIL,
+    // A device backup holds every account's data on this phone, so only the administrator makes or restores one.
+    ADMIN_MANAGE_DEVICE_BACKUPS
 }
 
 sealed class SecurityCheckResult {
@@ -85,7 +87,8 @@ object RoleSecurityManager {
             ProtectedPermission.ADMIN_MODERATE_ESTABLISHMENT,
             ProtectedPermission.ADMIN_MODERATE_USER_ACCOUNT,
             ProtectedPermission.ADMIN_MANAGE_NATIONAL_CATEGORIES,
-            ProtectedPermission.ADMIN_VIEW_AUDIT_TRAIL
+            ProtectedPermission.ADMIN_VIEW_AUDIT_TRAIL,
+            ProtectedPermission.ADMIN_MANAGE_DEVICE_BACKUPS
         )
     )
 

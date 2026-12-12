@@ -190,7 +190,10 @@ data class OrderEntity(
     // V5: account that placed it (customer for the Marketplace, merchant for the till)
     // and the shop it was placed with.
     @ColumnInfo(defaultValue = "") val ownerUid: String = "",
-    @ColumnInfo(defaultValue = "") val shopId: String = ""
+    @ColumnInfo(defaultValue = "") val shopId: String = "",
+    // V6: what left the stock, as "productId=qty;productId=qty", so a cancellation can put it back.
+    // Orders placed before V6 have "" and are not restocked automatically.
+    @ColumnInfo(defaultValue = "") val stockLines: String = ""
 )
 
 @Entity(tableName = "merchant_products")
@@ -264,7 +267,10 @@ data class ProTeamMemberEntity(
     val roleTitle: String,
     val phone: String,
     val specialties: String,
-    val isAvailable: Boolean = true
+    val isAvailable: Boolean = true,
+    // V6: professional account and establishment the row belongs to.
+    @ColumnInfo(defaultValue = "") val ownerUid: String = "",
+    @ColumnInfo(defaultValue = "") val establishmentId: String = ""
 )
 
 @Entity(tableName = "pro_gallery")
@@ -275,7 +281,10 @@ data class ProGalleryEntity(
     val captionEn: String,
     val tag: String,
     val drawableKey: String,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    // V6: professional account and establishment the row belongs to.
+    @ColumnInfo(defaultValue = "") val ownerUid: String = "",
+    @ColumnInfo(defaultValue = "") val establishmentId: String = ""
 )
 
 @Entity(tableName = "pro_clients")
@@ -287,7 +296,10 @@ data class ProClientEntity(
     val visitsCount: Int,
     val totalSpentDzd: Int,
     val loyaltyPoints: Int,
-    val lastVisitLabel: String
+    val lastVisitLabel: String,
+    // V6: professional account and establishment the row belongs to.
+    @ColumnInfo(defaultValue = "") val ownerUid: String = "",
+    @ColumnInfo(defaultValue = "") val establishmentId: String = ""
 )
 
 @Entity(tableName = "admin_users")
@@ -552,6 +564,15 @@ interface BeautizyDao {
     @Query("SELECT * FROM pro_team ORDER BY id DESC")
     fun getAllProTeamMembers(): Flow<List<ProTeamMemberEntity>>
 
+    @Query("SELECT * FROM pro_team WHERE ownerUid = :ownerUid AND (establishmentId = :establishmentId OR establishmentId = '') ORDER BY id DESC")
+    fun getProTeamForEstablishment(ownerUid: String, establishmentId: String): Flow<List<ProTeamMemberEntity>>
+
+    @Query("UPDATE pro_team SET isAvailable = :isAvailable WHERE id = :id AND ownerUid = :ownerUid AND (establishmentId = :establishmentId OR establishmentId = '')")
+    suspend fun updateOwnProTeamAvailability(id: Int, isAvailable: Boolean, ownerUid: String, establishmentId: String): Int
+
+    @Query("DELETE FROM pro_team WHERE id = :id AND ownerUid = :ownerUid AND (establishmentId = :establishmentId OR establishmentId = '')")
+    suspend fun deleteOwnProTeamMember(id: Int, ownerUid: String, establishmentId: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProTeamMember(member: ProTeamMemberEntity)
 
@@ -564,6 +585,12 @@ interface BeautizyDao {
     @Query("SELECT * FROM pro_gallery ORDER BY addedAt DESC")
     fun getAllProGallery(): Flow<List<ProGalleryEntity>>
 
+    @Query("SELECT * FROM pro_gallery WHERE ownerUid = :ownerUid AND (establishmentId = :establishmentId OR establishmentId = '') ORDER BY addedAt DESC")
+    fun getProGalleryForEstablishment(ownerUid: String, establishmentId: String): Flow<List<ProGalleryEntity>>
+
+    @Query("DELETE FROM pro_gallery WHERE id = :id AND ownerUid = :ownerUid AND (establishmentId = :establishmentId OR establishmentId = '')")
+    suspend fun deleteOwnProGalleryPhoto(id: Int, ownerUid: String, establishmentId: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProGalleryPhoto(photo: ProGalleryEntity)
 
@@ -572,6 +599,12 @@ interface BeautizyDao {
 
     @Query("SELECT * FROM pro_clients ORDER BY totalSpentDzd DESC")
     fun getAllProClients(): Flow<List<ProClientEntity>>
+
+    @Query("SELECT * FROM pro_clients WHERE ownerUid = :ownerUid AND (establishmentId = :establishmentId OR establishmentId = '') ORDER BY totalSpentDzd DESC")
+    fun getProClientsForEstablishment(ownerUid: String, establishmentId: String): Flow<List<ProClientEntity>>
+
+    @Query("UPDATE pro_clients SET visitsCount = visitsCount + 1, totalSpentDzd = totalSpentDzd + :amountDzd, loyaltyPoints = loyaltyPoints + :points, lastVisitLabel = :visitLabel WHERE id = :id AND ownerUid = :ownerUid AND (establishmentId = :establishmentId OR establishmentId = '')")
+    suspend fun logOwnClientVisit(id: Int, amountDzd: Int, points: Int, visitLabel: String, ownerUid: String, establishmentId: String): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertProClient(client: ProClientEntity)
@@ -982,6 +1015,20 @@ abstract class BeautizyDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * V6: orders remember what left the stock, and the professional's team, gallery and
+         * clients belong to one account and establishment. Existing rows keep "" (unchanged).
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `orders` ADD COLUMN `stockLines` TEXT NOT NULL DEFAULT ''")
+                for (table in listOf("pro_team", "pro_gallery", "pro_clients")) {
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `ownerUid` TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `establishmentId` TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+
         fun getInstance(context: Context): BeautizyDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -989,7 +1036,7 @@ abstract class BeautizyDatabase : RoomDatabase() {
                     BeautizyDatabase::class.java,
                     "beautizy_dz_room.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                 INSTANCE = instance
                 instance

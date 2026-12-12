@@ -24,6 +24,7 @@ class CommerceOperations(private val database: BeautizyDatabase) {
         object NothingDue : CommerceError("Aucun solde dû à ce fournisseur")
         object MixedShops : CommerceError("Le panier contient des produits de plusieurs boutiques")
         object OrderNotFound : CommerceError("Commande introuvable pour cette boutique")
+        object OrderAlreadyCancelled : CommerceError("Commande déjà annulée")
     }
 
     data class MarketplaceOrderRequest(
@@ -100,7 +101,8 @@ class CommerceOperations(private val database: BeautizyDatabase) {
                     status = "PENDING",
                     loyaltyPointsEarned = points,
                     ownerUid = request.ownerUid,
-                    shopId = shopId
+                    shopId = shopId,
+                    stockLines = encodeStockLines(lines)
                 )
             )
             // Cash on delivery: no income is recorded yet. It is recorded when the shop
@@ -184,7 +186,8 @@ class CommerceOperations(private val database: BeautizyDatabase) {
                     status = "DELIVERED",
                     loyaltyPointsEarned = points,
                     ownerUid = ownerUid,
-                    shopId = shopId
+                    shopId = shopId,
+                    stockLines = encodeStockLines(lines)
                 )
             )
             dao.insertMerchantTransaction(
@@ -249,6 +252,8 @@ class CommerceOperations(private val database: BeautizyDatabase) {
      * Changes an order's status for the shop that handles it.
      * DELIVERED records the income once (a cash-on-delivery order is only paid then).
      * CANCELLED after delivery records the refund once, so the cash book stays right.
+     * CANCELLED before delivery puts the ordered quantities back in stock (goods never left).
+     * A cancelled order stays cancelled: reopening it would sell stock that was put back.
      */
     suspend fun updateOrderStatus(
         orderId: Int,
@@ -262,7 +267,14 @@ class CommerceOperations(private val database: BeautizyDatabase) {
                 ?.takeIf { it.source == "MARKETPLACE" || it.ownerUid == ownerUid }
                 ?: throw CommerceError.OrderNotFound
             if (order.status == newStatus) return@withTransaction
+            if (order.status == "CANCELLED") throw CommerceError.OrderAlreadyCancelled
             dao.updateOrderStatus(order.id, newStatus)
+            if (newStatus == "CANCELLED" && order.status != "DELIVERED") {
+                decodeStockLines(order.stockLines).forEach { (productId, qty) ->
+                    val product = dao.getMerchantProductById(productId) ?: return@forEach
+                    dao.updateProductStock(product.productId, product.stockQuantity + qty)
+                }
+            }
             val incomeRecorded = dao.countTransactions(order.orderCode, "REVENUE") > 0
             when {
                 newStatus == "DELIVERED" && !incomeRecorded -> dao.insertMerchantTransaction(
@@ -291,6 +303,16 @@ class CommerceOperations(private val database: BeautizyDatabase) {
             }
         }
     }
+
+    private fun encodeStockLines(lines: List<Pair<MerchantProductEntity, Int>>): String =
+        lines.joinToString(";") { (product, qty) -> "${product.productId}=$qty" }
+
+    private fun decodeStockLines(encoded: String): List<Pair<String, Int>> =
+        encoded.split(";").mapNotNull { part ->
+            val productId = part.substringBeforeLast("=", "")
+            val qty = part.substringAfterLast("=", "").toIntOrNull()
+            if (productId.isEmpty() || qty == null || qty <= 0) null else productId to qty
+        }
 
     private fun MerchantProductEntity.belongsTo(ownerUid: String, shopId: String): Boolean =
         this.ownerUid == ownerUid && (this.shopId == shopId || this.shopId.isEmpty())

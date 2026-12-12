@@ -183,5 +183,5 @@ object RoomTechnicalAuditor {
 
 /** Room schema version of [BeautizyDatabase] (keep in sync with its @Database version). */
 object BeautizyDatabaseVersion {
-    const val CURRENT = 5
+    const val CURRENT = 6
 }

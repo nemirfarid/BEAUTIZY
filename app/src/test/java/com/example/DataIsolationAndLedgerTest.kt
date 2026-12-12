@@ -13,6 +13,13 @@ import com.example.data.CommerceOperations
 import com.example.data.CustomServiceEntity
 import com.example.data.FavoriteEntity
 import com.example.data.MerchantProductEntity
+import com.example.data.ProClientEntity
+import com.example.data.ProtectedPermission
+import com.example.data.RoleSecurityManager
+import com.example.data.SecurityCheckResult
+import com.example.data.UserPreferencesState
+import com.example.data.ProGalleryEntity
+import com.example.data.ProTeamMemberEntity
 import com.example.data.SalonOffer
 import com.example.data.SupplierEntity
 import java.io.File
@@ -29,7 +36,8 @@ import org.robolectric.annotation.Config
 
 /**
  * Per-account and per-shop data, cash-on-delivery bookkeeping, POS refusal over stock,
- * salons that show only their own offer, and the 4 -> 5 migration.
+ * salons that show only their own offer, stock put back on cancellation, the professional's
+ * team, gallery and clients per account, and the 4 -> 5 and 5 -> 6 migrations.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -124,6 +132,70 @@ class DataIsolationAndLedgerTest {
         val order = dao.getAllOrders().first().single()
         commerce.updateOrderStatus(order.id, "CANCELLED", "uid_m", "shop_1").getOrThrow()
         assertTrue(dao.getAllMerchantTransactions().first().isEmpty())
+    }
+
+    @Test
+    fun cancellingBeforeDeliveryPutsTheStockBackOnceAndTheOrderStaysCancelled() = runBlocking {
+        val dao = db.dao()
+        dao.upsertMerchantProduct(product("p1", 10, owner = "uid_m", shop = "shop_1"))
+        dao.upsertMerchantProduct(product("p2", 5, owner = "uid_m", shop = "shop_1"))
+        dao.upsertCartItem(CartItemEntity("p1", 3, ownerUid = "uid_a"))
+        dao.upsertCartItem(CartItemEntity("p2", 2, ownerUid = "uid_a"))
+        commerce.placeMarketplaceOrder(orderRequest("uid_a")).getOrThrow()
+        assertEquals(7, dao.getMerchantProductById("p1")!!.stockQuantity)
+        assertEquals(3, dao.getMerchantProductById("p2")!!.stockQuantity)
+
+        val order = dao.getAllOrders().first().single()
+        commerce.updateOrderStatus(order.id, "CANCELLED", "uid_m", "shop_1").getOrThrow()
+        commerce.updateOrderStatus(order.id, "CANCELLED", "uid_m", "shop_1").getOrThrow()
+        assertEquals(10, dao.getMerchantProductById("p1")!!.stockQuantity)
+        assertEquals(5, dao.getMerchantProductById("p2")!!.stockQuantity)
+
+        val reopened = commerce.updateOrderStatus(order.id, "PENDING", "uid_m", "shop_1").exceptionOrNull()
+        assertTrue(reopened is CommerceOperations.CommerceError.OrderAlreadyCancelled)
+        assertEquals("CANCELLED", dao.getAllOrders().first().single().status)
+        assertEquals(10, dao.getMerchantProductById("p1")!!.stockQuantity)
+    }
+
+    @Test
+    fun cancellingAfterDeliveryRefundsWithoutTouchingTheStock() = runBlocking {
+        val dao = db.dao()
+        dao.upsertMerchantProduct(product("p1", 10, owner = "uid_m", shop = "shop_1"))
+        commerce.recordPosSale(mapOf("p1" to 4), "", "", 0, 31, "Oran", "uid_m", "shop_1").getOrThrow()
+        val sale = dao.getAllOrders().first().single()
+        commerce.updateOrderStatus(sale.id, "CANCELLED", "uid_m", "shop_1").getOrThrow()
+        assertEquals(6, dao.getMerchantProductById("p1")!!.stockQuantity)
+        assertEquals(1, dao.getAllMerchantTransactions().first().count { it.type == "EXPENSE" })
+    }
+
+    @Test
+    fun eachProfessionalSeesAndChangesOnlyTheirOwnTeamGalleryAndClients() = runBlocking {
+        val dao = db.dao()
+        dao.insertProTeamMember(ProTeamMemberEntity(name = "A", roleTitle = "r", phone = "", specialties = "", ownerUid = "uid_p1", establishmentId = "est_1"))
+        dao.insertProTeamMember(ProTeamMemberEntity(name = "B", roleTitle = "r", phone = "", specialties = "", ownerUid = "uid_p2", establishmentId = "est_2"))
+        dao.insertProGalleryPhoto(ProGalleryEntity(captionFr = "A", captionAr = "", captionEn = "", tag = "", drawableKey = "d", ownerUid = "uid_p1", establishmentId = "est_1"))
+        dao.insertProGalleryPhoto(ProGalleryEntity(captionFr = "B", captionAr = "", captionEn = "", tag = "", drawableKey = "d", ownerUid = "uid_p2", establishmentId = "est_2"))
+        dao.insertProClient(ProClientEntity(fullName = "A", phone = "1", notes = "", visitsCount = 1, totalSpentDzd = 0, loyaltyPoints = 0, lastVisitLabel = "", ownerUid = "uid_p1", establishmentId = "est_1"))
+        dao.insertProClient(ProClientEntity(fullName = "B", phone = "2", notes = "", visitsCount = 1, totalSpentDzd = 0, loyaltyPoints = 0, lastVisitLabel = "", ownerUid = "uid_p2", establishmentId = "est_2"))
+
+        assertEquals(listOf("A"), dao.getProTeamForEstablishment("uid_p1", "est_1").first().map { it.name })
+        assertEquals(listOf("A"), dao.getProGalleryForEstablishment("uid_p1", "est_1").first().map { it.captionFr })
+        assertEquals(listOf("A"), dao.getProClientsForEstablishment("uid_p1", "est_1").first().map { it.fullName })
+        assertTrue(dao.getProTeamForEstablishment("uid_p1", "est_2").first().isEmpty())
+
+        val otherMember = dao.getProTeamForEstablishment("uid_p2", "est_2").first().single()
+        val otherPhoto = dao.getProGalleryForEstablishment("uid_p2", "est_2").first().single()
+        val otherClient = dao.getProClientsForEstablishment("uid_p2", "est_2").first().single()
+        assertEquals(0, dao.deleteOwnProTeamMember(otherMember.id, "uid_p1", "est_1"))
+        assertEquals(0, dao.updateOwnProTeamAvailability(otherMember.id, false, "uid_p1", "est_1"))
+        assertEquals(0, dao.deleteOwnProGalleryPhoto(otherPhoto.id, "uid_p1", "est_1"))
+        assertEquals(0, dao.logOwnClientVisit(otherClient.id, 1000, 10, "x", "uid_p1", "est_1"))
+        assertEquals(2, dao.getAllProTeamMembers().first().size)
+        assertTrue(dao.getAllProTeamMembers().first().all { it.isAvailable })
+        assertEquals(2, dao.getAllProGallery().first().size)
+        assertEquals(1, dao.getProClientsForEstablishment("uid_p2", "est_2").first().single().visitsCount)
+
+        assertEquals(1, dao.deleteOwnProTeamMember(otherMember.id, "uid_p2", "est_2"))
     }
 
     @Test
@@ -273,6 +345,56 @@ class DataIsolationAndLedgerTest {
         assertEquals(listOf("p1|3|"), strings("SELECT productId || '|' || quantity || '|' || ownerUid FROM cart_items"))
         assertEquals(listOf("VRO-1|"), strings("SELECT ticketCode || '|' || ownerUid FROM appointments"))
         assertEquals(3, strings("SELECT shopId FROM orders").size)
+        helper.close()
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun onlyTheAdministratorMakesOrRestoresADeviceBackup() {
+        val customer = UserPreferencesState(activeRole = "CUSTOMER", authorizedRolesCsv = "CUSTOMER")
+        val pro = UserPreferencesState(activeRole = "PROFESSIONAL", authorizedRolesCsv = "CUSTOMER,PROFESSIONAL")
+        val admin = UserPreferencesState(activeRole = "ADMIN", authorizedRolesCsv = "CUSTOMER,ADMIN")
+        val permission = ProtectedPermission.ADMIN_MANAGE_DEVICE_BACKUPS
+        assertTrue(RoleSecurityManager.checkPermission(customer, permission) is SecurityCheckResult.Denied)
+        assertTrue(RoleSecurityManager.checkPermission(pro, permission) is SecurityCheckResult.Denied)
+        assertTrue(RoleSecurityManager.checkPermission(admin, permission) is SecurityCheckResult.Allowed)
+    }
+
+    @Test
+    fun migrationFrom5AddsStockLinesAndProfessionalScopeWithoutLosingRows() {
+        val dbName = "migration_5_6_test.db"
+        context.deleteDatabase(dbName)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(5) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, orderCode TEXT NOT NULL)")
+                        db.execSQL("CREATE TABLE pro_team (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL)")
+                        db.execSQL("CREATE TABLE pro_gallery (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, captionFr TEXT NOT NULL)")
+                        db.execSQL("CREATE TABLE pro_clients (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, fullName TEXT NOT NULL)")
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        val raw = helper.writableDatabase
+        raw.execSQL("INSERT INTO orders (orderCode) VALUES ('ORD-OLD')")
+        raw.execSQL("INSERT INTO pro_team (name) VALUES ('Yasmine')")
+        raw.execSQL("INSERT INTO pro_gallery (captionFr) VALUES ('Salon')")
+        raw.execSQL("INSERT INTO pro_clients (fullName) VALUES ('Amira')")
+
+        BeautizyDatabase.MIGRATION_5_6.migrate(raw)
+
+        fun strings(sql: String): List<String> {
+            val out = mutableListOf<String>()
+            raw.query(sql).use { c -> while (c.moveToNext()) out.add(c.getString(0)) }
+            return out
+        }
+        assertEquals(listOf("ORD-OLD|"), strings("SELECT orderCode || '|' || stockLines FROM orders"))
+        assertEquals(listOf("Yasmine||"), strings("SELECT name || '|' || ownerUid || '|' || establishmentId FROM pro_team"))
+        assertEquals(listOf("Salon||"), strings("SELECT captionFr || '|' || ownerUid || '|' || establishmentId FROM pro_gallery"))
+        assertEquals(listOf("Amira||"), strings("SELECT fullName || '|' || ownerUid || '|' || establishmentId FROM pro_clients"))
         helper.close()
         context.deleteDatabase(dbName)
     }

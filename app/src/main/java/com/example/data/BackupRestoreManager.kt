@@ -266,6 +266,7 @@ object BackupRestoreManager {
                         put("createdAt", o.createdAt)
                         put("ownerUid", o.ownerUid)
                         put("shopId", o.shopId)
+                        put("stockLines", o.stockLines)
                     })
                 }
             })
@@ -337,6 +338,8 @@ object BackupRestoreManager {
                         put("totalSpentDzd", c.totalSpentDzd)
                         put("loyaltyPoints", c.loyaltyPoints)
                         put("lastVisitLabel", c.lastVisitLabel)
+                        put("ownerUid", c.ownerUid)
+                        put("establishmentId", c.establishmentId)
                     })
                 }
             })
@@ -424,6 +427,8 @@ object BackupRestoreManager {
                         put("phone", m.phone)
                         put("specialties", m.specialties)
                         put("isAvailable", m.isAvailable)
+                        put("ownerUid", m.ownerUid)
+                        put("establishmentId", m.establishmentId)
                     })
                 }
             })
@@ -438,6 +443,8 @@ object BackupRestoreManager {
                         put("tag", g.tag)
                         put("drawableKey", g.drawableKey)
                         put("addedAt", g.addedAt)
+                        put("ownerUid", g.ownerUid)
+                        put("establishmentId", g.establishmentId)
                     })
                 }
             })
@@ -836,7 +843,8 @@ object BackupRestoreManager {
                                 loyaltyPointsEarned = o.optInt("loyaltyPointsEarned", 0),
                                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                                 ownerUid = o.optString("ownerUid", ""),
-                                shopId = o.optString("shopId", "")
+                                shopId = o.optString("shopId", ""),
+                                stockLines = o.optString("stockLines", "")
                             )
                         )
                         restoredCount++
@@ -939,7 +947,9 @@ object BackupRestoreManager {
                                 visitsCount = o.optInt("visitsCount", 1),
                                 totalSpentDzd = o.optInt("totalSpentDzd", 0),
                                 loyaltyPoints = o.optInt("loyaltyPoints", 0),
-                                lastVisitLabel = o.optString("lastVisitLabel", "")
+                                lastVisitLabel = o.optString("lastVisitLabel", ""),
+                                ownerUid = o.optString("ownerUid", ""),
+                                establishmentId = o.optString("establishmentId", "")
                             )
                         )
                         restoredCount++
@@ -1043,7 +1053,9 @@ object BackupRestoreManager {
                             roleTitle = o.optString("roleTitle", ""),
                             phone = o.optString("phone", ""),
                             specialties = o.optString("specialties", ""),
-                            isAvailable = o.optBoolean("isAvailable", true)
+                            isAvailable = o.optBoolean("isAvailable", true),
+                            ownerUid = o.optString("ownerUid", ""),
+                            establishmentId = o.optString("establishmentId", "")
                         )
                     )
                 }
@@ -1057,7 +1069,9 @@ object BackupRestoreManager {
                             captionEn = o.optString("captionEn", ""),
                             tag = o.optString("tag", ""),
                             drawableKey = o.optString("drawableKey", ""),
-                            addedAt = o.optLong("addedAt", System.currentTimeMillis())
+                            addedAt = o.optLong("addedAt", System.currentTimeMillis()),
+                            ownerUid = o.optString("ownerUid", ""),
+                            establishmentId = o.optString("establishmentId", "")
                         )
                     )
                 }
