@@ -31,13 +31,13 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)
-            put("email", provider.email)
         }
     } ?: emptyList()
 
     val authInfoJson = JSONObject().apply {
+        // The e-mail address is deliberately left out: this JSON is written to Logcat,
+        // including in release builds. The Firebase UID is enough to investigate.
         put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
         put("emailVerified", currentUser?.isEmailVerified)
         put("tenantId", currentUser?.tenantId)
         put("providerInfo", JSONArray(providerInfoList))

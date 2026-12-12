@@ -17,3 +17,12 @@ local.properties
 .env
 debug.keystore
 *-debug.log
+
+# Secrets and signing material must never be committed (public repository).
+.env.*
+!.env.example
+google-services.json
+*.jks
+*.keystore
+*.p12
+*.pem
