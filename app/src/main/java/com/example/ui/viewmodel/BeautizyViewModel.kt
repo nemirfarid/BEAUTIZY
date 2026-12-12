@@ -59,6 +59,13 @@ import com.example.data.filterEstablishments
 import com.example.data.AppointmentDraft
 import com.example.data.DzBackend
 import com.example.data.DzBackendConfig
+import com.example.data.AccountTypeRequest
+import com.example.data.DzBackendNotConfiguredException
+import com.example.data.DzManagedUser
+import com.example.data.DzSalonInput
+import com.example.data.DzServerException
+import com.example.data.DzServerSalon
+import com.example.data.ServerAdminUiState
 import com.example.data.EstablishmentFallback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1555,6 +1562,68 @@ class BeautizyViewModel @JvmOverloads constructor(
                 withContext(Dispatchers.Main) { onError(err) }
             }
         }
+    }
+
+    // --- Administration du serveur (rôle ADMIN accordé sur le serveur) ---
+    private val _serverAdmin = MutableStateFlow(ServerAdminUiState(isServerMode = backend.isServerMode))
+    val serverAdmin: StateFlow<ServerAdminUiState> = _serverAdmin.asStateFlow()
+
+    private fun serverAdminError(e: Throwable?): String = when {
+        e is DzBackendNotConfiguredException ->
+            "Mode local : cet onglet fonctionnera quand l'app sera reliée au serveur BEAUTIZY."
+        e is DzServerException && e.httpStatus in setOf(400, 403, 404) ->
+            "Le serveur a refusé : seul un compte administrateur peut faire cela."
+        e is IllegalArgumentException -> e.message ?: "Saisie invalide."
+        else -> e?.message ?: "Le serveur ne répond pas. Réessayez."
+    }
+
+    fun refreshServerAdmin() {
+        if (!backend.isServerMode) {
+            _serverAdmin.value = ServerAdminUiState(isServerMode = false, message = serverAdminError(DzBackendNotConfiguredException()))
+            return
+        }
+        viewModelScope.launch {
+            _serverAdmin.value = _serverAdmin.value.copy(loading = true, message = null, isError = false)
+            val requests = backend.listAccountRequests()
+            val salons = backend.listServerSalons()
+            val failure = requests.exceptionOrNull() ?: salons.exceptionOrNull()
+            _serverAdmin.value = _serverAdmin.value.copy(
+                loading = false,
+                requests = requests.getOrDefault(_serverAdmin.value.requests),
+                salons = salons.getOrDefault(_serverAdmin.value.salons),
+                message = failure?.let(::serverAdminError),
+                isError = failure != null
+            )
+        }
+    }
+
+    private fun runServerAdminAction(success: String, action: suspend () -> Result<*>) {
+        viewModelScope.launch {
+            _serverAdmin.value = _serverAdmin.value.copy(loading = true, message = null, isError = false)
+            val result = action()
+            _serverAdmin.value = _serverAdmin.value.copy(
+                loading = false,
+                message = if (result.isSuccess) success else serverAdminError(result.exceptionOrNull()),
+                isError = result.isFailure
+            )
+            if (result.isSuccess) refreshServerAdmin()
+        }
+    }
+
+    fun decideServerAccountRequest(user: DzManagedUser, approve: Boolean) {
+        val space = if (user.requestedRole == AccountTypeRequest.MERCHANT) "Marchand" else "Professionnel"
+        runServerAdminAction(
+            if (approve) "Espace $space accordé à ${user.name}. Il s'ouvre à sa prochaine connexion."
+            else "Demande de ${user.name} refusée. Le compte reste client."
+        ) { backend.decideAccountRequest(user, approve) }
+    }
+
+    fun addServerSalon(input: DzSalonInput) {
+        runServerAdminAction("Salon « ${input.nameFr.trim()} » ajouté sur le serveur.") { backend.addServerSalon(input) }
+    }
+
+    fun deleteServerSalon(salon: DzServerSalon) {
+        runServerAdminAction("Salon « ${salon.nameFr} » supprimé du serveur.") { backend.deleteServerSalon(salon.recordId) }
     }
 
     // --- Professional Space ---

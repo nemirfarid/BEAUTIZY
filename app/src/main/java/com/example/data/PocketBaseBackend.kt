@@ -277,6 +277,59 @@ class PocketBaseBackend(
         Unit
     }
 
+    // ---------- Administration ----------
+    // Les règles du serveur (1765590000_beautizy_app_admin.js) n'autorisent ces
+    // appels qu'à un compte ayant le rôle ADMIN ; sinon le serveur refuse.
+
+    override suspend fun listAccountRequests(): Result<List<DzManagedUser>> = runCatchingIo {
+        requireUser()
+        listRecords("users", filter = "requestedRole != \"\"", sort = "created", auth = true)
+            .map(::parseManagedUser)
+            .filter { it.requestedRole.isNotEmpty() }
+    }
+
+    override suspend fun decideAccountRequest(user: DzManagedUser, approve: Boolean): Result<Unit> = runCatchingIo {
+        requireUser()
+        val role = AccountTypeRequest.sanitize(user.requestedRole)
+        val body = JSONObject().put("requestedRole", "")
+        if (approve) {
+            require(role.isNotEmpty()) { "Cette demande n'est plus valable." }
+            val roles = (user.approvedRoles.filter { it == "PROFESSIONAL" || it == "MERCHANT" } + role).distinct()
+            body.put("approvedRoles", JSONArray(roles))
+        }
+        request("PATCH", "/api/collections/users/records/${encode(user.id)}", body, auth = true)
+        Unit
+    }
+
+    override suspend fun listServerSalons(): Result<List<DzServerSalon>> = runCatchingIo {
+        listRecords("establishments", filter = null, sort = "nameFr", auth = false).map(::parseServerSalon)
+    }
+
+    override suspend fun addServerSalon(input: DzSalonInput): Result<DzServerSalon> = runCatchingIo {
+        requireUser()
+        input.validationError()?.let { throw IllegalArgumentException(it) }
+        val phone = input.phone.trim().takeIf { it.isNotEmpty() }?.let { AlgerianValidation.formatAlgerianPhone(it) }.orEmpty()
+        val body = JSONObject()
+            .put("slug", input.slug(java.util.UUID.randomUUID().toString()))
+            .put("nameFr", input.nameFr.trim())
+            .put("nameAr", input.nameAr.trim())
+            .put("wilayaCode", input.wilayaCode)
+            .put("communeNameFr", input.communeNameFr.trim().take(120))
+            .put("addressFr", input.addressFr.trim())
+            .put("phone", phone)
+            .put("categoryIds", JSONArray(listOf(input.categoryId.ifBlank { "cat_coiffure" })))
+        val created = request("POST", "/api/collections/establishments/records", body, auth = true)
+        refreshTick.value = refreshTick.value + 1
+        parseServerSalon(created)
+    }
+
+    override suspend fun deleteServerSalon(recordId: String): Result<Unit> = runCatchingIo {
+        requireUser()
+        request("DELETE", "/api/collections/establishments/records/${encode(recordId)}", null, auth = true)
+        refreshTick.value = refreshTick.value + 1
+        Unit
+    }
+
     // ---------- Outils ----------
 
     private fun requireUser(): DzUser =
@@ -375,6 +428,26 @@ class PocketBaseBackend(
             approvedRoles = obj.optJSONArray("approvedRoles")?.let { arr ->
                 (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
             } ?: emptyList()
+        )
+
+        fun parseManagedUser(obj: JSONObject): DzManagedUser = DzManagedUser(
+            id = obj.getString("id"),
+            name = obj.optString("name").ifBlank { "Sans nom" },
+            requestedRole = AccountTypeRequest.sanitize(obj.optString("requestedRole")),
+            approvedRoles = obj.optJSONArray("approvedRoles")?.let { arr ->
+                (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+            } ?: emptyList(),
+            createdLabel = obj.optString("created").take(10)
+        )
+
+        fun parseServerSalon(obj: JSONObject): DzServerSalon = DzServerSalon(
+            recordId = obj.getString("id"),
+            slug = obj.optString("slug"),
+            nameFr = obj.optString("nameFr"),
+            wilayaCode = obj.optInt("wilayaCode", 0),
+            communeNameFr = obj.optString("communeNameFr"),
+            addressFr = obj.optString("addressFr"),
+            phone = obj.optString("phone")
         )
 
         fun parseEstablishmentDoc(obj: JSONObject): CloudEstablishmentDoc {

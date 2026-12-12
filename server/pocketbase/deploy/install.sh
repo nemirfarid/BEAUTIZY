@@ -9,7 +9,16 @@ PB_VERSION="0.40.6"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 apt-get update -y
-apt-get install -y unzip curl caddy sqlite3 ufw
+apt-get install -y unzip curl caddy sqlite3 ufw unattended-upgrades
+
+# Mises à jour de sécurité automatiques du système (Debian/Ubuntu).
+# Elles s'installent chaque jour sans redémarrer le serveur ; PocketBase, lui, se met à jour à la main.
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+EOF
+systemctl enable --now unattended-upgrades
 
 # Utilisateur système dédié, sans connexion possible.
 id beautizy >/dev/null 2>&1 || useradd --system --home /opt/beautizy --shell /usr/sbin/nologin beautizy
@@ -49,4 +58,5 @@ ufw allow 80/tcp
 ufw allow 443/tcp
 ufw --force enable
 
-echo "Terminé. Ouvrez https://${DOMAIN}/_/ pour créer le compte administrateur."
+echo "Terminé. Mises à jour de sécurité automatiques : activées."
+echo "Ouvrez https://${DOMAIN}/_/ pour créer le compte administrateur."

@@ -146,5 +146,56 @@ if (ok(proReq)) {
   check("type de compte : l'administrateur valide la demande", ok(grant) && grant.json.approvedRoles.includes("PROFESSIONAL"), JSON.stringify(grant.json));
 }
 
+// --- Administrateur dans l'application (rôle ADMIN accordé par le superuser) ---
+const boss = await register("boss");
+const makeBoss = await call("PATCH", `/api/collections/users/records/${boss.id}`, { token: admin.json.token, body: { approvedRoles: ["ADMIN"] } });
+check("admin app : le superuser accorde ADMIN", ok(makeBoss), JSON.stringify(makeBoss.json));
+const aliceSeesOthers = await call("GET", "/api/collections/users/records?perPage=200", { token: a.token });
+check("comptes : un utilisateur normal ne voit que lui-même",
+  ok(aliceSeesOthers) && aliceSeesOthers.json.items.every((u) => u.id === a.id), JSON.stringify(aliceSeesOthers.json));
+const pending = await call("GET", "/api/collections/users/records?perPage=200&filter=" + encodeURIComponent('requestedRole != ""'), { token: boss.token });
+check("admin app : voit les demandes en attente",
+  ok(pending) && ok(proReq) && pending.json.items.some((u) => u.id === proReq.json.id), JSON.stringify(pending.json));
+const merchReq = await call("POST", "/api/collections/users/records", {
+  body: { email: `shop.${stamp}@example.test`, password: pwd, passwordConfirm: pwd, name: "shop", requestedRole: "MERCHANT" },
+});
+if (ok(merchReq)) {
+  const grantMerchant = await call("PATCH", `/api/collections/users/records/${merchReq.json.id}`, {
+    token: boss.token, body: { approvedRoles: ["MERCHANT"], requestedRole: "" },
+  });
+  check("admin app : valide une demande Marchand",
+    ok(grantMerchant) && grantMerchant.json.approvedRoles.includes("MERCHANT") && !grantMerchant.json.requestedRole,
+    JSON.stringify(grantMerchant.json));
+  const grantAdmin = await call("PATCH", `/api/collections/users/records/${merchReq.json.id}`, { token: boss.token, body: { approvedRoles: ["MERCHANT", "ADMIN"] } });
+  check("admin app : ne peut pas accorder ADMIN", !ok(grantAdmin), String(grantAdmin.status));
+  const renameOther = await call("PATCH", `/api/collections/users/records/${merchReq.json.id}`, { token: boss.token, body: { name: "Piraté" } });
+  check("admin app : ne peut pas renommer un autre compte", !ok(renameOther), String(renameOther.status));
+  const normalGrants = await call("PATCH", `/api/collections/users/records/${merchReq.json.id}`, { token: a.token, body: { approvedRoles: ["PROFESSIONAL"] } });
+  check("comptes : un utilisateur normal ne valide rien", !ok(normalGrants), String(normalGrants.status));
+}
+const boss2 = await register("boss2");
+await call("PATCH", `/api/collections/users/records/${boss2.id}`, { token: admin.json.token, body: { approvedRoles: ["ADMIN"] } });
+const demote = await call("PATCH", `/api/collections/users/records/${boss2.id}`, { token: boss.token, body: { approvedRoles: [] } });
+check("admin app : ne peut pas retirer le rôle d'un autre administrateur", !ok(demote), String(demote.status));
+const selfPromote = await call("PATCH", `/api/collections/users/records/${boss.id}`, { token: boss.token, body: { approvedRoles: ["ADMIN", "MERCHANT"] } });
+check("admin app : ne change pas ses propres rôles", !ok(selfPromote), String(selfPromote.status));
+const bossEst = await call("POST", "/api/collections/establishments/records", {
+  token: boss.token, body: { slug: "est_boss_" + stamp, nameFr: "Salon admin", wilayaCode: 16, categoryIds: ["cat_coiffure"] },
+});
+check("admin app : ajoute un salon", ok(bossEst), JSON.stringify(bossEst.json));
+if (ok(bossEst)) {
+  const bossEdit = await call("PATCH", `/api/collections/establishments/records/${bossEst.json.id}`, { token: boss.token, body: { phone: "+213 21 00 00 00" } });
+  check("admin app : modifie un salon", ok(bossEdit), JSON.stringify(bossEdit.json));
+  const aliceDel = await call("DELETE", `/api/collections/establishments/records/${bossEst.json.id}`, { token: a.token });
+  check("salons : suppression refusée à un utilisateur normal", !ok(aliceDel), String(aliceDel.status));
+  const bossDel = await call("DELETE", `/api/collections/establishments/records/${bossEst.json.id}`, { token: boss.token });
+  check("admin app : supprime un salon", ok(bossDel), String(bossDel.status));
+}
+const unBoss = await call("PATCH", `/api/collections/users/records/${boss.id}`, { token: admin.json.token, body: { approvedRoles: [] } });
+const afterRevoke = await call("POST", "/api/collections/establishments/records", {
+  token: boss.token, body: { slug: "est_revoked_" + stamp, nameFr: "Trop tard", wilayaCode: 16 },
+});
+check("admin app : un rôle retiré cesse aussitôt de compter", ok(unBoss) && !ok(afterRevoke), String(afterRevoke.status));
+
 console.log(`\n${passed} ok, ${failures} échec(s)`);
 process.exit(failures ? 1 : 0);

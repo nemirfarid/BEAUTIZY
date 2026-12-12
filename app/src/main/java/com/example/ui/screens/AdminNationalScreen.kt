@@ -44,6 +44,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.input.KeyboardType
+import com.example.data.AccountTypeRequest
+import com.example.data.DzManagedUser
+import com.example.data.DzSalonInput
+import com.example.data.DzServerSalon
+import com.example.data.ServerAdminUiState
 import com.example.data.AdminAuditLogEntity
 import com.example.data.AdminCategoryEntity
 import com.example.data.AdminUserEntity
@@ -84,7 +92,12 @@ fun AdminModerationScreen(
     onToggleUserStatus: (AdminUserEntity) -> Unit,
     onToggleUserVerified: (AdminUserEntity) -> Unit,
     onAddCategory: (String, String, String) -> Unit,
-    onToggleCategory: (AdminCategoryEntity) -> Unit
+    onToggleCategory: (AdminCategoryEntity) -> Unit,
+    serverAdmin: ServerAdminUiState = ServerAdminUiState(),
+    onRefreshServerAdmin: () -> Unit = {},
+    onDecideAccountRequest: (DzManagedUser, Boolean) -> Unit = { _, _ -> },
+    onAddServerSalon: (DzSalonInput) -> Unit = {},
+    onDeleteServerSalon: (DzServerSalon) -> Unit = {}
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -97,7 +110,8 @@ fun AdminModerationScreen(
         strings.adminTabEstablishments,
         strings.adminTabUsers,
         strings.adminTabCategories,
-        strings.adminTabAudit
+        strings.adminTabAudit,
+        strings.pick("Serveur", "الخادم", "Server")
     )
 
     Column(
@@ -196,6 +210,304 @@ fun AdminModerationScreen(
                 strings = strings,
                 logs = adminAuditLogs
             )
+
+            5 -> AdminServerTab(
+                strings = strings,
+                state = serverAdmin,
+                onRefresh = onRefreshServerAdmin,
+                onDecide = onDecideAccountRequest,
+                onAddSalon = onAddServerSalon,
+                onDeleteSalon = onDeleteServerSalon
+            )
+        }
+    }
+}
+
+/**
+ * Onglet « Serveur » : les vraies données du serveur BEAUTIZY hébergé en Algérie.
+ * Valider les demandes Marchand / Professionnel et gérer les salons.
+ * Le serveur vérifie le rôle ADMIN à chaque action ; cet écran ne fait qu'afficher.
+ */
+@Composable
+private fun AdminServerTab(
+    strings: BilingualStrings,
+    state: ServerAdminUiState,
+    onRefresh: () -> Unit,
+    onDecide: (DzManagedUser, Boolean) -> Unit,
+    onAddSalon: (DzSalonInput) -> Unit,
+    onDeleteSalon: (DzServerSalon) -> Unit
+) {
+    val tokens = LocalDzDesignTokens.current
+    val colors = tokens.colors
+
+    LaunchedEffect(Unit) { onRefresh() }
+
+    var salonName by remember { mutableStateOf("") }
+    var salonNameAr by remember { mutableStateOf("") }
+    var salonWilaya by remember { mutableStateOf("") }
+    var salonCommune by remember { mutableStateOf("") }
+    var salonAddress by remember { mutableStateOf("") }
+    var salonPhone by remember { mutableStateOf("") }
+    var formError by remember { mutableStateOf<String?>(null) }
+    var salonToDelete by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("admin_server_tab"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        val message = state.message
+        if (message != null) {
+            item {
+                val tone = if (state.isError) colors.statusError else colors.statusSuccess
+                Surface(
+                    shape = RoundedCornerShape(tokens.radius.input),
+                    color = tone.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, tone.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_server_message")
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tone,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        }
+
+        if (state.isServerMode) {
+            item {
+                PremiumSectionHeader(
+                    title = strings.pick("Demandes d'espace", "طلبات الفضاءات", "Space requests"),
+                    actionLabel = if (state.loading) strings.pick("Chargement…", "جارٍ التحميل…", "Loading…")
+                    else strings.pick("Actualiser", "تحديث", "Refresh"),
+                    actionTestTag = "admin_server_refresh_btn",
+                    onActionClick = onRefresh
+                )
+            }
+
+            if (state.requests.isEmpty() && !state.loading) {
+                item {
+                    Text(
+                        text = strings.pick("Aucune demande en attente.", "لا توجد طلبات معلقة.", "No pending request."),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkSecondary,
+                        modifier = Modifier.testTag("admin_server_no_requests")
+                    )
+                }
+            }
+
+            items(state.requests, key = { "req_" + it.id }) { user ->
+                val space = if (user.requestedRole == AccountTypeRequest.MERCHANT) {
+                    strings.pick("Marchand", "تاجر", "Merchant")
+                } else {
+                    strings.pick("Professionnel", "محترف", "Professional")
+                }
+                PremiumCard(
+                    contentPadding = PaddingValues(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_request_${user.id}")
+                ) {
+                    Text(
+                        user.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.inkPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = strings.pick("Demande : espace $space", "الطلب: فضاء $space", "Request: $space space") +
+                            if (user.createdLabel.isNotBlank()) " • ${user.createdLabel}" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.accentGoldInk
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PremiumButton(
+                            text = strings.pick("Valider", "قبول", "Approve"),
+                            onClick = { onDecide(user, true) },
+                            style = PremiumButtonStyle.PRIMARY,
+                            enabled = !state.loading,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("admin_request_approve_${user.id}")
+                        )
+                        PremiumButton(
+                            text = strings.pick("Refuser", "رفض", "Refuse"),
+                            onClick = { onDecide(user, false) },
+                            style = PremiumButtonStyle.OUTLINED,
+                            enabled = !state.loading,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("admin_request_refuse_${user.id}")
+                        )
+                    }
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                PremiumSectionHeader(
+                    title = strings.pick("Salons sur le serveur", "الصالونات على الخادم", "Salons on the server")
+                )
+            }
+
+            item {
+                PremiumCard(
+                    contentPadding = PaddingValues(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_server_salon_form")
+                ) {
+                    Text(
+                        strings.pick("Ajouter un salon", "إضافة صالون", "Add a salon"),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.inkPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PremiumTextField(
+                        value = salonName,
+                        onValueChange = { salonName = it },
+                        label = strings.pick("Nom du salon", "اسم الصالون", "Salon name"),
+                        modifier = Modifier.testTag("admin_salon_name_input")
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PremiumTextField(
+                        value = salonNameAr,
+                        onValueChange = { salonNameAr = it },
+                        label = strings.pick("Nom en arabe (facultatif)", "الاسم بالعربية (اختياري)", "Arabic name (optional)")
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PremiumTextField(
+                        value = salonWilaya,
+                        onValueChange = { v -> salonWilaya = v.filter { it.isDigit() }.take(2) },
+                        label = strings.pick("Wilaya (numéro de 1 à 58)", "الولاية (من 1 إلى 58)", "Wilaya (1 to 58)"),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.testTag("admin_salon_wilaya_input")
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PremiumTextField(
+                        value = salonCommune,
+                        onValueChange = { salonCommune = it },
+                        label = strings.pick("Commune", "البلدية", "Commune"),
+                        modifier = Modifier.testTag("admin_salon_commune_input")
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PremiumTextField(
+                        value = salonAddress,
+                        onValueChange = { salonAddress = it },
+                        label = strings.pick("Adresse", "العنوان", "Address"),
+                        modifier = Modifier.testTag("admin_salon_address_input")
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    PremiumTextField(
+                        value = salonPhone,
+                        onValueChange = { salonPhone = it },
+                        label = strings.pick("Téléphone (facultatif)", "الهاتف (اختياري)", "Phone (optional)"),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+                    )
+                    formError?.let {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(it, color = colors.statusError, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    PremiumButton(
+                        text = strings.pick("Ajouter sur le serveur", "إضافة إلى الخادم", "Add to the server"),
+                        leadingIcon = Icons.Default.Add,
+                        enabled = !state.loading,
+                        onClick = {
+                            val input = DzSalonInput(
+                                nameFr = salonName,
+                                nameAr = salonNameAr,
+                                wilayaCode = salonWilaya.toIntOrNull() ?: 0,
+                                communeNameFr = salonCommune,
+                                addressFr = salonAddress,
+                                phone = salonPhone,
+                                categoryId = "cat_coiffure"
+                            )
+                            formError = input.validationError()
+                            if (formError == null) {
+                                onAddSalon(input)
+                                salonName = ""
+                                salonNameAr = ""
+                                salonWilaya = ""
+                                salonCommune = ""
+                                salonAddress = ""
+                                salonPhone = ""
+                            }
+                        },
+                        style = PremiumButtonStyle.PRIMARY,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_salon_add_btn")
+                    )
+                }
+            }
+
+            if (state.salons.isEmpty() && !state.loading) {
+                item {
+                    Text(
+                        text = strings.pick(
+                            "Aucun salon enregistré sur le serveur pour l'instant.",
+                            "لا يوجد صالون مسجل على الخادم حالياً.",
+                            "No salon on the server yet."
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkSecondary
+                    )
+                }
+            }
+
+            items(state.salons, key = { "salon_" + it.recordId }) { salon ->
+                val wilayaName = AlgeriaGeoData.allWilayas.firstOrNull { it.code == salon.wilayaCode }?.nameFr
+                    ?: "Wilaya ${salon.wilayaCode}"
+                val confirming = salonToDelete == salon.recordId
+                PremiumCard(
+                    contentPadding = PaddingValues(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_server_salon_${salon.recordId}")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                salon.nameFr,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.inkPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                listOf(salon.communeNameFr, wilayaName).filter { it.isNotBlank() }.joinToString(", "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.inkSecondary
+                            )
+                        }
+                        PremiumButton(
+                            text = if (confirming) strings.pick("Confirmer", "تأكيد", "Confirm")
+                            else strings.pick("Supprimer", "حذف", "Delete"),
+                            style = PremiumButtonStyle.DESTRUCTIVE,
+                            enabled = !state.loading,
+                            onClick = {
+                                if (confirming) {
+                                    onDeleteSalon(salon)
+                                    salonToDelete = null
+                                } else {
+                                    salonToDelete = salon.recordId
+                                }
+                            },
+                            modifier = Modifier.testTag("admin_server_salon_delete_${salon.recordId}")
+                        )
+                    }
+                }
+            }
         }
     }
 }

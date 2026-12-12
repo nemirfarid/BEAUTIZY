@@ -67,6 +67,90 @@ interface DzBackend {
     fun observeFavorites(userId: String): Flow<List<CloudFavoriteSalon>>
     suspend fun addFavorite(establishment: Establishment): Result<Unit>
     suspend fun removeFavorite(establishmentId: String): Result<Unit>
+
+    // ---------- Administration (compte avec le rôle ADMIN accordé par le serveur) ----------
+    // Le serveur vérifie le rôle à chaque requête : l'app ne fait qu'afficher.
+
+    /** Comptes qui attendent la validation d'un espace Marchand ou Professionnel. */
+    suspend fun listAccountRequests(): Result<List<DzManagedUser>> =
+        Result.failure(DzBackendNotConfiguredException())
+
+    /** Accorde l'espace demandé (approve = true) ou refuse la demande. */
+    suspend fun decideAccountRequest(user: DzManagedUser, approve: Boolean): Result<Unit> =
+        Result.failure(DzBackendNotConfiguredException())
+
+    /** Salons réellement enregistrés sur le serveur (sans le catalogue intégré). */
+    suspend fun listServerSalons(): Result<List<DzServerSalon>> =
+        Result.failure(DzBackendNotConfiguredException())
+
+    suspend fun addServerSalon(input: DzSalonInput): Result<DzServerSalon> =
+        Result.failure(DzBackendNotConfiguredException())
+
+    suspend fun deleteServerSalon(recordId: String): Result<Unit> =
+        Result.failure(DzBackendNotConfiguredException())
+}
+
+/** État de l'onglet « Serveur » de l'espace administrateur. */
+data class ServerAdminUiState(
+    val isServerMode: Boolean = false,
+    val loading: Boolean = false,
+    val requests: List<DzManagedUser> = emptyList(),
+    val salons: List<DzServerSalon> = emptyList(),
+    val message: String? = null,
+    val isError: Boolean = false
+)
+
+/** Un compte vu par l'administrateur : jamais l'e-mail ni le mot de passe. */
+data class DzManagedUser(
+    val id: String,
+    val name: String,
+    val requestedRole: String,
+    val approvedRoles: List<String>,
+    val createdLabel: String
+)
+
+/** Un salon tel qu'enregistré sur le serveur. */
+data class DzServerSalon(
+    val recordId: String,
+    val slug: String,
+    val nameFr: String,
+    val wilayaCode: Int,
+    val communeNameFr: String,
+    val addressFr: String,
+    val phone: String
+)
+
+/** Saisie d'un nouveau salon par l'administrateur. */
+data class DzSalonInput(
+    val nameFr: String,
+    val nameAr: String,
+    val wilayaCode: Int,
+    val communeNameFr: String,
+    val addressFr: String,
+    val phone: String,
+    val categoryId: String
+) {
+    /** Texte d'erreur à afficher, ou null si la saisie est valide. */
+    fun validationError(): String? = when {
+        nameFr.isBlank() -> "Le nom du salon est obligatoire."
+        nameFr.trim().length > 160 || nameAr.trim().length > 160 -> "Nom trop long (160 caractères au plus)."
+        wilayaCode !in 1..58 -> "Choisissez une wilaya (1 à 58)."
+        addressFr.trim().length > 240 -> "Adresse trop longue (240 caractères au plus)."
+        phone.isNotBlank() && !AlgerianValidation.isValidAlgerianPhone(AlgerianValidation.formatAlgerianPhone(phone)) ->
+            "Numéro de téléphone algérien invalide."
+        else -> null
+    }
+
+    /** Identifiant lisible et unique, tiré du nom (ex. « salon-yasmine-oran-k3f9 »). */
+    fun slug(suffix: String): String {
+        val base = java.text.Normalizer.normalize(nameFr.trim().lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .take(60)
+            .ifBlank { "salon" }
+        return "$base-${suffix.lowercase().filter { it.isLetterOrDigit() }.take(8)}"
+    }
 }
 
 /** Données d'un rendez-vous à créer (le propriétaire est toujours l'utilisateur connecté). */

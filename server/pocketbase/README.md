@@ -25,9 +25,9 @@ Installation, une fois connecté en root au VPS :
 1. Copier ce dossier `server/pocketbase` sur le VPS.
 2. Lancer `bash deploy/install.sh api.<votre-nom>.dz`.
    Le script installe PocketBase 0.40.6 (empreinte vérifiée), le service système,
-   le HTTPS avec Caddy, une sauvegarde quotidienne et le pare-feu (SSH et HTTPS seulement).
-3. Ouvrir `https://api.<votre-nom>.dz/_/` pour créer le compte administrateur
-   et ajouter les salons.
+   le HTTPS avec Caddy, une sauvegarde quotidienne, le pare-feu (SSH et HTTPS seulement)
+   et les mises à jour de sécurité automatiques du système (`unattended-upgrades`).
+3. Ouvrir `https://api.<votre-nom>.dz/_/` pour créer le compte administrateur du serveur.
 4. Construire l'app avec cette adresse :
    `./gradlew assembleRelease -Pbeautizy.backendUrl=https://api.<votre-nom>.dz`
    ou, dans GitHub, la variable `BEAUTIZY_BACKEND_URL` pour le workflow « Android release build ».
@@ -35,6 +35,25 @@ Installation, une fois connecté en root au VPS :
 Sans adresse, l'app fonctionne en **mode local** : tout reste sur le téléphone.
 Le certificat HTTPS est délivré par une autorité publique (Let's Encrypt) : aucune donnée
 des utilisatrices ne lui est envoyée.
+
+## Gérer BEAUTIZY depuis le téléphone
+
+1. Créer son propre compte dans l'app (comme une cliente).
+2. Dans `https://api.<votre-nom>.dz/_/`, collection `users`, ouvrir ce compte et ajouter
+   `ADMIN` dans le champ `approvedRoles`. C'est le seul endroit où ce rôle se donne.
+3. Se reconnecter dans l'app : l'écran Admin a un onglet **Serveur** qui permet de
+   valider ou refuser les demandes d'espace Marchand / Professionnel, et d'ajouter ou
+   supprimer des salons.
+
+Le serveur vérifie chaque action (migration `1765590000_beautizy_app_admin.js`) :
+un administrateur de l'app ne peut ni donner le rôle ADMIN, ni changer ses propres rôles,
+ni modifier le nom ou l'e-mail d'un compte. Retirer `ADMIN` d'un compte l'arrête tout de suite.
+
+## Mises à jour
+
+- Système (Debian/Ubuntu) : correctifs de sécurité installés automatiquement chaque jour.
+- PocketBase : mise à jour manuelle, après lecture des notes de version, en changeant
+  `PB_VERSION` et en relançant l'installation (faire une sauvegarde avant).
 
 ## Sauvegardes
 

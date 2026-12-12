@@ -4,6 +4,8 @@ import com.example.data.AppointmentDraft
 import com.example.data.BeautizyCatalog
 import com.example.data.DzBackendConfig
 import com.example.data.DzBackendNotConfiguredException
+import com.example.data.DzManagedUser
+import com.example.data.DzSalonInput
 import com.example.data.DzServerException
 import com.example.data.DzUser
 import com.example.data.HttpResponse
@@ -264,5 +266,77 @@ class DzBackendTest {
         assertEquals(0L, PocketBaseBackend.parseDateMillis("1970-01-01 00:00:00.000Z"))
         assertNull(PocketBaseBackend.parseDateMillis("pas une date"))
         assertNull(PocketBaseBackend.parseDateMillis(null))
+    }
+
+    // ---------- Administration ----------
+
+    private fun adminBackend(handler: (Call) -> HttpResponse): Pair<PocketBaseBackend, FakeTransport> {
+        val store = InMemorySessionStore().apply { save("tok-admin", DzUser("adm", "", "Admin", approvedRoles = listOf("ADMIN"))) }
+        val transport = FakeTransport(handler)
+        return PocketBaseBackend(base, store, transport = transport) to transport
+    }
+
+    @Test
+    fun accountRequests_areListedWithFilter_andNeverExposeEmail() = runBlocking {
+        val (backend, transport) = adminBackend {
+            HttpResponse(200, """{"items":[{"id":"u7","name":"Salon Yasmine","email":"y@x.dz","requestedRole":"PROFESSIONAL","approvedRoles":[],"created":"2026-12-12 10:00:00.000Z"}]}""")
+        }
+        val list = backend.listAccountRequests().getOrThrow()
+        assertEquals(1, list.size)
+        assertEquals("PROFESSIONAL", list[0].requestedRole)
+        assertEquals("2026-12-12", list[0].createdLabel)
+        val url = URLDecoder.decode(transport.calls.single().url, "UTF-8")
+        assertTrue(url.contains("filter=requestedRole != \"\""))
+        assertEquals("tok-admin", transport.calls.single().headers["Authorization"])
+    }
+
+    @Test
+    fun approvingRequest_grantsOnlyTheRequestedRole_andClearsRequest() = runBlocking {
+        val (backend, transport) = adminBackend { HttpResponse(200, "{}") }
+        val user = DzManagedUser("u7", "Shop", "MERCHANT", listOf("PROFESSIONAL", "ADMIN"), "2026-12-12")
+        backend.decideAccountRequest(user, approve = true).getOrThrow()
+        val call = transport.calls.single()
+        assertEquals("PATCH", call.method)
+        assertEquals("$base/api/collections/users/records/u7", call.url)
+        val body = JSONObject(call.body!!)
+        assertEquals("", body.getString("requestedRole"))
+        val roles = body.getJSONArray("approvedRoles")
+        assertEquals(listOf("PROFESSIONAL", "MERCHANT"), (0 until roles.length()).map { roles.getString(it) })
+    }
+
+    @Test
+    fun refusingRequest_onlyClearsRequest() = runBlocking {
+        val (backend, transport) = adminBackend { HttpResponse(200, "{}") }
+        backend.decideAccountRequest(DzManagedUser("u7", "Pro", "PROFESSIONAL", emptyList(), ""), approve = false).getOrThrow()
+        val body = JSONObject(transport.calls.single().body!!)
+        assertEquals("", body.getString("requestedRole"))
+        assertFalse(body.has("approvedRoles"))
+    }
+
+    @Test
+    fun addingSalon_validatesInput_beforeAnyNetworkCall() = runBlocking {
+        val (backend, transport) = adminBackend { HttpResponse(200, """{"id":"r1","slug":"s","nameFr":"N","wilayaCode":16}""") }
+        val bad = DzSalonInput("", "", 16, "", "", "", "cat_coiffure")
+        assertTrue(backend.addServerSalon(bad).isFailure)
+        assertTrue(backend.addServerSalon(bad.copy(nameFr = "Salon", wilayaCode = 99)).isFailure)
+        assertTrue(transport.calls.isEmpty())
+
+        val salon = backend.addServerSalon(
+            DzSalonInput("Salon Élégance Oran", "", 31, "Oran", "Rue Larbi Ben M'hidi", "", "cat_coiffure")
+        ).getOrThrow()
+        assertEquals("r1", salon.recordId)
+        val body = JSONObject(transport.calls.single().body!!)
+        assertTrue(body.getString("slug").startsWith("salon-elegance-oran-"))
+        assertEquals(31, body.getInt("wilayaCode"))
+    }
+
+    @Test
+    fun adminCalls_needASession_andLocalModeRefuses() = runBlocking {
+        val transport = FakeTransport { HttpResponse(200, "{}") }
+        val backend = PocketBaseBackend(base, InMemorySessionStore(), transport = transport)
+        assertTrue(backend.listAccountRequests().isFailure)
+        assertTrue(backend.deleteServerSalon("r1").isFailure)
+        assertTrue(transport.calls.isEmpty())
+        assertTrue(LocalOnlyBackend().listAccountRequests().exceptionOrNull() is DzBackendNotConfiguredException)
     }
 }

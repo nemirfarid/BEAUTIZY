@@ -139,6 +139,7 @@ fun BeautizyAppRoot(
     val adminUsers by viewModel.adminUsers.collectAsStateWithLifecycle()
     val adminCategories by viewModel.adminCategories.collectAsStateWithLifecycle()
     val adminAuditLogs by viewModel.adminAuditLogs.collectAsStateWithLifecycle()
+    val serverAdmin by viewModel.serverAdmin.collectAsStateWithLifecycle()
     val syncOutboxItems by viewModel.syncOutboxItems.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val lastExportedReport by viewModel.lastExportedReport.collectAsStateWithLifecycle()
@@ -813,7 +814,12 @@ fun BeautizyAppRoot(
                         onToggleUserStatus = { viewModel.adminToggleUserStatus(it) },
                         onToggleUserVerified = { viewModel.adminToggleUserVerified(it) },
                         onAddCategory = { fr, ar, en -> viewModel.adminAddCategory(fr, ar, en) },
-                        onToggleCategory = { viewModel.adminToggleCategory(it) }
+                        onToggleCategory = { viewModel.adminToggleCategory(it) },
+                        serverAdmin = serverAdmin,
+                        onRefreshServerAdmin = { viewModel.refreshServerAdmin() },
+                        onDecideAccountRequest = { user, approve -> viewModel.decideServerAccountRequest(user, approve) },
+                        onAddServerSalon = { viewModel.addServerSalon(it) },
+                        onDeleteServerSalon = { viewModel.deleteServerSalon(it) }
                     )
 
                     BeautizyScreen.AI_BEAUTY_ASSISTANT -> AiBeautyAssistantScreen(
