@@ -15,6 +15,7 @@ import com.example.data.AppointmentEntity
 import com.example.data.BackupInspectionResult
 import com.example.data.BackupRestoreManager
 import com.example.data.BeautizyDatabase
+import com.example.data.BeautizyPreferencesRepository
 import com.example.data.CommuneVerificationState
 import com.example.data.ConflictResolutionOutcome
 import com.example.data.CustomServiceEntity
@@ -866,6 +867,13 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("language_switcher_pill").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("language_switcher_pill").performClick()
+        composeTestRule.waitForIdle()
+
+        // New accounts are customer-only by default; grant the demo workspaces explicitly
+        runBlocking {
+            BeautizyPreferencesRepository(ApplicationProvider.getApplicationContext<Context>())
+                .setAuthorizedRolesCsv("CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN")
+        }
         composeTestRule.waitForIdle()
 
         // Navigate across 4 business workspaces from Home RoleSwitcherBar
