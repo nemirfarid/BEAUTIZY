@@ -736,7 +736,8 @@ data class UserPreferencesState(
     val selectedWilayaCode: Int = 31, // Oran default launch market
     val selectedCommuneCode: String = "3101", // Oran Centre
     val activeRole: String = "CUSTOMER", // "CUSTOMER", "PROFESSIONAL", "MERCHANT", "ADMIN"
-    val isLoggedIn: Boolean = true,
+    // Security: "logged in" only reflects a real Firebase (Google) session.
+    val isLoggedIn: Boolean = false,
     val userFullName: String = "Amira Benali",
     val userPhone: String = "+213 558 42 19 80",
     val userEmail: String = "amira.benali@beautizy.dz",
@@ -786,7 +787,7 @@ class BeautizyPreferencesRepository(private val context: Context) {
             selectedWilayaCode = prefs[KEY_WILAYA] ?: 31,
             selectedCommuneCode = prefs[KEY_COMMUNE] ?: "3101",
             activeRole = prefs[KEY_ROLE] ?: "CUSTOMER",
-            isLoggedIn = prefs[KEY_LOGGED_IN] ?: true,
+            isLoggedIn = prefs[KEY_LOGGED_IN] ?: false,
             userFullName = prefs[KEY_USER_NAME] ?: "Amira Benali",
             userPhone = prefs[KEY_USER_PHONE] ?: "+213 558 42 19 80",
             userEmail = prefs[KEY_USER_EMAIL] ?: "amira.benali@beautizy.dz",
@@ -829,6 +830,19 @@ class BeautizyPreferencesRepository(private val context: Context) {
             it[KEY_USER_PHONE] = phone
             it[KEY_USER_EMAIL] = email
         }
+    }
+
+    /** Saves profile details without signing the user in (no password-less email login). */
+    suspend fun updateProfile(fullName: String, phone: String, email: String) {
+        context.beautizyDataStore.edit {
+            it[KEY_USER_NAME] = fullName
+            it[KEY_USER_PHONE] = phone
+            it[KEY_USER_EMAIL] = email
+        }
+    }
+
+    suspend fun setLoggedIn(loggedIn: Boolean) {
+        context.beautizyDataStore.edit { it[KEY_LOGGED_IN] = loggedIn }
     }
 
     suspend fun setOfflineDemoMode(offline: Boolean) {

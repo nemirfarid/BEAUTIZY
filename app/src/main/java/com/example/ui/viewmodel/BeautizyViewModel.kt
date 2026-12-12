@@ -483,6 +483,10 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         val user = auth.currentUser
         _currentFirebaseUid.value = user?.uid
         _currentFirebaseEmail.value = user?.email
+        if (user == null) {
+            // The local "logged in" flag ends with the Firebase session.
+            viewModelScope.launch { prefsRepo.setLoggedIn(false) }
+        }
         if (user != null) {
             viewModelScope.launch {
                 firestoreEstRepo?.seedSampleEstablishmentsIfNeeded()
@@ -1550,8 +1554,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     // --- Account & Auth ---
     fun saveUserAccount(fullName: String, phone: String, email: String) {
         viewModelScope.launch {
-            prefsRepo.updateAccount(
-                isLoggedIn = true,
+            // Security: typing an e-mail no longer signs the user in. Only Google
+            // (Firebase Auth) sign-in sets isLoggedIn.
+            prefsRepo.updateProfile(
                 fullName = fullName.trim(),
                 phone = phone.trim(),
                 email = email.trim()
@@ -1593,24 +1598,6 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 val err = result.exceptionOrNull()?.localizedMessage ?: "Échec de l'authentification Google"
                 withContext(Dispatchers.Main) { onError(err) }
             }
-        }
-    }
-
-    fun signInWithEmail(emailInput: String, nameInput: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
-        viewModelScope.launch {
-            val email = emailInput.trim()
-            val name = nameInput.trim()
-            if (!AlgerianValidation.isValidEmail(email)) {
-                onError("Adresse e-mail invalide.")
-                return@launch
-            }
-            prefsRepo.updateAccount(
-                isLoggedIn = true,
-                fullName = name.ifBlank { "Client BEAUTIZY" },
-                phone = "+213 555 00 00 00",
-                email = email
-            )
-            withContext(Dispatchers.Main) { onSuccess() }
         }
     }
 
