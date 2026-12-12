@@ -44,7 +44,7 @@ jobs:
           ./gradlew --no-configuration-cache testDebugUnitTest --tests 'com.example.AppCheckDebugProviderTest'
       - name: Full debug unit tests (JVM + Robolectric)
         if: always()
-        timeout-minutes: 30
+        timeout-minutes: 8
         run: ./gradlew --no-configuration-cache --continue testDebugUnitTest
       - name: Test summary
         if: always()

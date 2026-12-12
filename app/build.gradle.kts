@@ -139,3 +139,8 @@ dependencies {
   "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }
+
+// Diagnostic temporaire : affiche chaque test au démarrage pour trouver celui qui bloque.
+tasks.withType<Test>().configureEach {
+  testLogging { events("started", "passed", "failed", "skipped") }
+}
