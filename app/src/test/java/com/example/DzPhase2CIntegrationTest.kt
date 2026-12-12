@@ -189,7 +189,7 @@ class DzPhase2CIntegrationTest {
         // Assert all 16 legacy DataStore keys are 100% preserved
         val afterPrefs = runBlocking { existingPrefsRepo.preferencesFlow.first() }
         assertEquals(baselinePrefs, afterPrefs)
-        assertEquals(3, db.openHelper.readableDatabase.version)
+        assertEquals(com.example.data.BeautizyDatabaseVersion.CURRENT, db.openHelper.readableDatabase.version)
     }
 
     @Test
