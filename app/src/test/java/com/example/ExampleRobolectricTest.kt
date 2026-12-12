@@ -879,7 +879,12 @@ class ExampleRobolectricTest {
                     .setAuthorizedRolesCsv("CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN")
             }
         }.apply { start() }
-        composeTestRule.waitUntil(timeoutMillis = 20_000) { !grantRoles.isAlive }
+        // DataStore runs earlier language edits back on the main looper, which is paused under
+        // Robolectric: keep draining it while waiting, or the role write queues behind them forever.
+        composeTestRule.waitUntil(timeoutMillis = 60_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            !grantRoles.isAlive
+        }
         composeTestRule.waitUntil(timeoutMillis = 20_000) {
             composeTestRule.onAllNodesWithTag("role_tab_PROFESSIONAL").fetchSemanticsNodes().isNotEmpty()
         }
