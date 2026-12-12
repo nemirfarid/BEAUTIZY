@@ -40,7 +40,7 @@ jobs:
       - name: App Check unit tests (release and debug)
         if: always()
         run: |
-          ./gradlew --no-configuration-cache testReleaseUnitTest --tests 'com.example.AppCheckReleaseProviderTest'
+          ./gradlew --no-configuration-cache testReleaseUnitTest --tests 'com.example.AppCheckReleaseProviderTest' --tests 'com.example.DemoDataPolicyTest'
           ./gradlew --no-configuration-cache testDebugUnitTest --tests 'com.example.AppCheckDebugProviderTest'
       - name: Full debug unit tests (JVM + Robolectric)
         if: always()

@@ -181,6 +181,7 @@ class FirestoreAppointmentsRepository(
     }
 
     suspend fun seedInitialUserAppointmentsIfEmpty(userId: String): Result<Unit> {
+        if (!DemoDataPolicy.seedingAllowed) return Result.success(Unit)
         val path = "users/$userId/appointments"
         return try {
             val uid = requireUserId()

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AdminAuditLogEntity
 import com.example.data.AdminUserEntity
@@ -870,11 +871,18 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
 
         // New accounts are customer-only by default; grant the demo workspaces explicitly
-        runBlocking {
-            BeautizyPreferencesRepository(ApplicationProvider.getApplicationContext<Context>())
-                .setAuthorizedRolesCsv("CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN")
+        // Written off the main thread (blocking the main looper can deadlock DataStore and Compose),
+        // then wait with a time limit so a problem fails the test instead of hanging the build.
+        val grantRoles = Thread {
+            runBlocking {
+                BeautizyPreferencesRepository(ApplicationProvider.getApplicationContext<Context>())
+                    .setAuthorizedRolesCsv("CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN")
+            }
+        }.apply { start() }
+        composeTestRule.waitUntil(timeoutMillis = 20_000) { !grantRoles.isAlive }
+        composeTestRule.waitUntil(timeoutMillis = 20_000) {
+            composeTestRule.onAllNodesWithTag("role_tab_PROFESSIONAL").fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.waitForIdle()
 
         // Navigate across 4 business workspaces from Home RoleSwitcherBar
         composeTestRule.onNodeWithTag("role_tab_PROFESSIONAL").performClick()

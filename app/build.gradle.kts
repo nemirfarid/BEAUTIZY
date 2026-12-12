@@ -143,4 +143,6 @@ dependencies {
 // Journal des tests en CI : affiche chaque test pour repérer celui qui bloque parfois.
 tasks.withType<Test>().configureEach {
   testLogging { events("started", "passed", "failed", "skipped") }
+  // Un test bloqué fait échouer la tâche au lieu de geler le CI pendant 30 minutes.
+  timeout.set(java.time.Duration.ofMinutes(12))
 }

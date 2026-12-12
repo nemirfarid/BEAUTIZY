@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.AuthManager
 import com.example.data.AdminAuditLogEntity
+import com.example.data.DemoDataPolicy
 import com.example.data.AdminCategoryEntity
 import com.example.data.AdminUserEntity
 import com.example.data.AlgeriaGeoData
@@ -518,6 +519,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun seedInitialDemoRecordsIfNeeded() {
+        if (!DemoDataPolicy.seedingAllowed) return
         viewModelScope.launch {
             try {
             if (dao.getAllAppointments().first().isEmpty()) {

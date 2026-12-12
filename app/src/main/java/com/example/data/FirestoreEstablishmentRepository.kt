@@ -155,6 +155,7 @@ class FirestoreEstablishmentRepository(
     }
 
     suspend fun seedSampleEstablishmentsIfNeeded(): Result<Unit> {
+        if (!DemoDataPolicy.seedingAllowed) return Result.success(Unit)
         return try {
             if (auth.currentUser == null) {
                 return Result.success(Unit)
