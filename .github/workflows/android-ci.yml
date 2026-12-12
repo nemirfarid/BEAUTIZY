@@ -85,9 +85,27 @@ jobs:
           if grep -nE "com\.google\.firebase|com\.google\.android\.gms|googleid|credentials-play-services" release-deps.txt; then
             echo "::error::Google/Firebase library on the release classpath"; exit 1
           fi
+      - name: Build test APK (local mode, no server)
+        run: |
+          # Throwaway debug key made on the runner: it signs a test build only.
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
+          fi
+          ./gradlew --no-configuration-cache --stacktrace assembleDebug
+          mkdir -p test-apk
+          cp app/build/outputs/apk/debug/*.apk test-apk/BEAUTIZY-test-mode-local.apk
+          rm -f debug.keystore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BEAUTIZY-APK-test
+          path: test-apk/BEAUTIZY-test-mode-local.apk
+          if-no-files-found: error
+          retention-days: 30
       - name: Full debug unit tests (JVM + Robolectric)
         if: always()
-        timeout-minutes: 30
+        timeout-minutes: 20
         run: |
           # Watchdog: if tests still run after 12 minutes, print the test JVM threads.
           ( sleep 720; for pid in $(jps -l | awk '/GradleWorkerMain/ {print $1}'); do jstack "$pid" | head -400; done ) &
@@ -108,24 +126,6 @@ jobs:
                           print(f"FAILED {tc.get('classname')}.{tc.get('name')}: {(x.get('message') or '')[:300]}")
           print(f"TESTS total={t} failures={f} errors={e} skipped={s}")
           PY
-      - name: Build test APK (local mode, no server)
-        run: |
-          # Throwaway debug key made on the runner: it signs a test build only.
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey \
-              -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
-          fi
-          ./gradlew --no-configuration-cache --stacktrace assembleDebug
-          mkdir -p test-apk
-          cp app/build/outputs/apk/debug/*.apk test-apk/BEAUTIZY-test-mode-local.apk
-          rm -f debug.keystore
-      - uses: actions/upload-artifact@v4
-        with:
-          name: BEAUTIZY-APK-test
-          path: test-apk/BEAUTIZY-test-mode-local.apk
-          if-no-files-found: error
-          retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
