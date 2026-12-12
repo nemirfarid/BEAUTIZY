@@ -5,7 +5,6 @@ import android.content.Context
 import android.os.Build
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.example.ui.factory.DzRenderTier
 import com.example.ui.factory.DzThemePreset
@@ -108,7 +107,7 @@ class DzUiPreferencesRepository(
         }
     }
 
-    val uiPreferencesFlow: Flow<DzUiPreferencesState> = context.beautizyDataStore.data
+    val uiPreferencesFlow: Flow<DzUiPreferencesState> = context.beautizyPrefsData
         .catch { exception ->
             if (exception is IOException) {
                 emit(emptyPreferences())
@@ -135,19 +134,19 @@ class DzUiPreferencesRepository(
     fun detectSafeAutoTier(): DzRenderTier = sanitizeAutoTier(autoTierProvider())
 
     suspend fun setThemePreset(preset: DzThemePreset) {
-        context.beautizyDataStore.edit { prefs ->
+        context.editBeautizyPrefs { prefs ->
             prefs[KEY_THEME_PRESET] = preset.key
         }
     }
 
     suspend fun setRenderTier(tier: DzRenderTier) {
-        context.beautizyDataStore.edit { prefs ->
+        context.editBeautizyPrefs { prefs ->
             prefs[KEY_RENDER_TIER] = tier.key
         }
     }
 
     suspend fun resetRenderTierToAuto() {
-        context.beautizyDataStore.edit { prefs ->
+        context.editBeautizyPrefs { prefs ->
             prefs.remove(KEY_RENDER_TIER)
         }
     }

@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import androidx.datastore.core.DataMigration
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -22,14 +23,27 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 val Context.beautizyDataStore by preferencesDataStore(
     name = "beautizy_dz_prefs",
     produceMigrations = { listOf(CommuneCodeOnsMigration) }
 )
+
+/**
+ * Reads and writes of the shared preferences run on the IO dispatcher, never on the caller's
+ * thread: a read or write started from the main thread can then never wait on the main thread.
+ */
+val Context.beautizyPrefsData: Flow<Preferences>
+    get() = beautizyDataStore.data.flowOn(Dispatchers.IO)
+
+suspend fun Context.editBeautizyPrefs(transform: suspend (MutablePreferences) -> Unit): Preferences =
+    withContext(Dispatchers.IO) { beautizyDataStore.edit(transform) }
 
 /**
  * One-time conversion of the saved commune selection to the ONS 2021 commune codes.
@@ -1027,7 +1041,7 @@ class BeautizyPreferencesRepository(private val context: Context) {
     private val KEY_AUTHORIZED_ROLES = stringPreferencesKey("authorized_roles_csv")
     private val KEY_LEGACY_ROWS_CLAIMED = booleanPreferencesKey("legacy_rows_claimed_v5")
 
-    val preferencesFlow: Flow<UserPreferencesState> = context.beautizyDataStore.data
+    val preferencesFlow: Flow<UserPreferencesState> = context.beautizyPrefsData
         .catch { exception ->
             if (exception is IOException) {
                 emit(emptyPreferences())
@@ -1057,30 +1071,30 @@ class BeautizyPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setLanguage(code: String) {
-        context.beautizyDataStore.edit { it[KEY_LANG] = code }
+        context.editBeautizyPrefs { it[KEY_LANG] = code }
     }
 
     suspend fun setDarkTheme(isDark: Boolean) {
-        context.beautizyDataStore.edit { it[KEY_DARK] = isDark }
+        context.editBeautizyPrefs { it[KEY_DARK] = isDark }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
-        context.beautizyDataStore.edit { it[KEY_ONBOARDED] = completed }
+        context.editBeautizyPrefs { it[KEY_ONBOARDED] = completed }
     }
 
     suspend fun setLocation(wilayaCode: Int, communeCode: String) {
-        context.beautizyDataStore.edit {
+        context.editBeautizyPrefs {
             it[KEY_WILAYA] = wilayaCode
             it[KEY_COMMUNE] = communeCode
         }
     }
 
     suspend fun setActiveRole(role: String) {
-        context.beautizyDataStore.edit { it[KEY_ROLE] = role }
+        context.editBeautizyPrefs { it[KEY_ROLE] = role }
     }
 
     suspend fun updateAccount(isLoggedIn: Boolean, fullName: String, phone: String, email: String) {
-        context.beautizyDataStore.edit {
+        context.editBeautizyPrefs {
             it[KEY_LOGGED_IN] = isLoggedIn
             it[KEY_USER_NAME] = fullName
             it[KEY_USER_PHONE] = phone
@@ -1090,7 +1104,7 @@ class BeautizyPreferencesRepository(private val context: Context) {
 
     /** Saves profile details without signing the user in (no password-less email login). */
     suspend fun updateProfile(fullName: String, phone: String, email: String) {
-        context.beautizyDataStore.edit {
+        context.editBeautizyPrefs {
             it[KEY_USER_NAME] = fullName
             it[KEY_USER_PHONE] = phone
             it[KEY_USER_EMAIL] = email
@@ -1103,7 +1117,7 @@ class BeautizyPreferencesRepository(private val context: Context) {
      */
     suspend fun claimLegacyRowsOnce(): Boolean {
         var claimedNow = false
-        context.beautizyDataStore.edit { prefs ->
+        context.editBeautizyPrefs { prefs ->
             if (prefs[KEY_LEGACY_ROWS_CLAIMED] != true) {
                 prefs[KEY_LEGACY_ROWS_CLAIMED] = true
                 claimedNow = true
@@ -1113,25 +1127,25 @@ class BeautizyPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setLoggedIn(loggedIn: Boolean) {
-        context.beautizyDataStore.edit { it[KEY_LOGGED_IN] = loggedIn }
+        context.editBeautizyPrefs { it[KEY_LOGGED_IN] = loggedIn }
     }
 
     suspend fun setOfflineDemoMode(offline: Boolean) {
-        context.beautizyDataStore.edit { it[KEY_OFFLINE_MODE] = offline }
+        context.editBeautizyPrefs { it[KEY_OFFLINE_MODE] = offline }
     }
 
     suspend fun addLoyaltyPoints(points: Int) {
-        context.beautizyDataStore.edit { prefs ->
+        context.editBeautizyPrefs { prefs ->
             val current = prefs[KEY_LOYALTY] ?: 240
             prefs[KEY_LOYALTY] = (current + points).coerceAtLeast(0)
         }
     }
 
     suspend fun setLastBackupLabel(label: String) {
-        context.beautizyDataStore.edit { it[KEY_LAST_BACKUP] = label }
+        context.editBeautizyPrefs { it[KEY_LAST_BACKUP] = label }
     }
 
     suspend fun setAuthorizedRolesCsv(rolesCsv: String) {
-        context.beautizyDataStore.edit { it[KEY_AUTHORIZED_ROLES] = rolesCsv }
+        context.editBeautizyPrefs { it[KEY_AUTHORIZED_ROLES] = rolesCsv }
     }
 }
