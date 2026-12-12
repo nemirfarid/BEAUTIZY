@@ -170,7 +170,7 @@ class DzPhase2CIntegrationTest {
         // Verify Room database opens cleanly at version 3 with all existing tables untouched
         val db = BeautizyDatabase.getInstance(context)
         val sqliteDb = db.openHelper.readableDatabase
-        assertEquals(3, sqliteDb.version)
+        assertEquals(com.example.data.BeautizyDatabaseVersion.CURRENT, sqliteDb.version)
 
         // Perform Phase 2C operations through ViewModel
         val viewModel = BeautizyViewModel(application)
