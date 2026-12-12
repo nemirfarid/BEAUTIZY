@@ -18,6 +18,11 @@ import com.example.data.BackupRestoreManager
 import com.example.data.BeautizyDatabase
 import com.example.data.BeautizyPreferencesRepository
 import com.example.data.CommuneVerificationState
+import com.example.data.CommuneInfo
+import com.example.data.CommuneCodeOnsMigration
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.mutablePreferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.example.data.ConflictResolutionOutcome
 import com.example.data.CustomServiceEntity
 import com.example.data.EstablishmentModerationEntity
@@ -48,6 +53,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -80,25 +86,34 @@ class ExampleRobolectricTest {
         assertEquals(58, AlgeriaGeoData.allWilayas.size)
         assertEquals(1541, AlgeriaGeoData.totalOfficialCommunesCount)
 
-        // 2. Run territorial integrity audit: 590 verified official communes (417 in 29 complete wilayas + 173 in 29 partial wilayas), 951 missing slots
+        // 2. Run territorial integrity audit: all 1,541 communes embedded from the ONS
+        // Code géographique national (juin 2021), 58/58 wilayas complete, none missing
         val audit = AlgeriaGeoData.auditTerritorialIntegrity()
         assertEquals(58, audit.totalWilayas)
         assertEquals(58, audit.verifiedWilayas)
-        assertEquals(29, audit.completeWilayasCount)
-        assertEquals(29, audit.incompleteWilayasCount)
+        assertEquals(58, audit.completeWilayasCount)
+        assertEquals(0, audit.incompleteWilayasCount)
         assertEquals(1541, audit.totalOfficialApcSlots)
-        assertEquals(590, audit.verifiedOfficialCommunesCount)
-        assertEquals(951, audit.missingOfficialNamesCount)
+        assertEquals(1541, audit.verifiedOfficialCommunesCount)
+        assertEquals(0, audit.missingOfficialNamesCount)
         assertEquals(26, audit.oranVerifiedCommunes)
         assertEquals(0, audit.duplicateCodesDetected)
         assertEquals(0, audit.invalidAttachmentsDetected)
 
-        // Verify complete vs incomplete wilayas breakdown
+        // Every wilaya lists exactly its official number of communes, with no placeholder
         val completeWilayas = AlgeriaGeoData.getCompleteWilayas()
         val incompleteWilayas = AlgeriaGeoData.getIncompleteWilayasSummary()
-        assertEquals(29, completeWilayas.size)
-        assertEquals(29, incompleteWilayas.size)
-        assertEquals(951, incompleteWilayas.sumOf { it.missingCount })
+        assertEquals(58, completeWilayas.size)
+        assertEquals(0, incompleteWilayas.size)
+        for (w in AlgeriaGeoData.allWilayas) {
+            val all = AlgeriaGeoData.getCommunesForWilaya(w.code, verifiedOnly = false)
+            assertEquals(w.totalOfficialCommunes, all.size)
+            assertTrue(all.all { it.verificationState == CommuneVerificationState.VERIFIED_OFFICIAL })
+            assertTrue(all.all { it.code.take(2).toInt() == w.code })
+            assertTrue(all.all { it.nameFr.isNotBlank() && it.nameAr.isNotBlank() })
+        }
+        assertEquals(1541, AlgeriaGeoData.allWilayas.sumOf { AlgeriaGeoData.getCommunesForWilaya(it.code).size })
+        assertEquals(1541, AlgeriaGeoData.allWilayas.flatMap { it.featuredCommunes }.map { it.code }.toSet().size)
 
         // Verify Wilaya 31 (Oran) is launch priority with all 26/26 official verified communes
         val oranWilaya = AlgeriaGeoData.getWilayaByCode(31)
@@ -106,78 +121,100 @@ class ExampleRobolectricTest {
         val oranVerified = AlgeriaGeoData.getCommunesForWilaya(31, verifiedOnly = true)
         assertEquals(26, oranVerified.size)
         assertTrue(oranVerified.all { it.isVerifiedOfficial })
-        assertTrue(oranVerified.all { it.verificationState == CommuneVerificationState.VERIFIED_OFFICIAL })
 
-        // Verify Wilaya 16 (Alger) 57/57, Wilaya 09 (Blida) 25/25, Wilaya 27 (Mostaganem) 32/32
+        // Spot checks against the ONS list (counts and codes with historical gaps)
         assertEquals(57, AlgeriaGeoData.getCommunesForWilaya(16, verifiedOnly = true).size)
         assertEquals(25, AlgeriaGeoData.getCommunesForWilaya(9, verifiedOnly = true).size)
-        assertEquals(32, AlgeriaGeoData.getCommunesForWilaya(27, verifiedOnly = true).size)
-        assertEquals(32, AlgeriaGeoData.getCommunesForWilaya(35, verifiedOnly = true).size)
-        assertEquals(22, AlgeriaGeoData.getCommunesForWilaya(39, verifiedOnly = true).size)
-        assertEquals(28, AlgeriaGeoData.getCommunesForWilaya(42, verifiedOnly = true).size)
-        assertEquals(28, AlgeriaGeoData.getCommunesForWilaya(46, verifiedOnly = true).size)
+        assertEquals(61, AlgeriaGeoData.getCommunesForWilaya(5, verifiedOnly = true).size)
+        assertEquals(67, AlgeriaGeoData.getCommunesForWilaya(15, verifiedOnly = true).size)
+        assertEquals(8, AlgeriaGeoData.getCommunesForWilaya(30, verifiedOnly = true).size)
+        assertEquals(13, AlgeriaGeoData.getCommunesForWilaya(55, verifiedOnly = true).size)
+        assertEquals(3, AlgeriaGeoData.getCommunesForWilaya(58, verifiedOnly = true).size)
+        assertEquals("Hydra", AlgeriaGeoData.getCommunesForWilaya(16).first { it.code == "1628" }.nameFr)
+        assertTrue(AlgeriaGeoData.isValidOfficialApcSlot("3021", 30))
+        assertFalse(AlgeriaGeoData.isValidOfficialApcSlot("3006", 30))
+        assertFalse(AlgeriaGeoData.isValidOfficialApcSlot("0299", 2))
 
-        // 3. Verify Controlled CSV Import System (TerritorialRegistryImporter)
-        // Test A: Invalid CSV batch with duplicate, non-existent APC code (0299), wrong wilaya attachment (0305 in wilaya 02), and missing Arabic name
+        // 3. Controlled import (TerritorialRegistryImporter): with the full list embedded,
+        // an import can never overwrite or add a commune; invalid rows are still rejected.
+        val baselineName0203 = AlgeriaGeoData.getCommunesForWilaya(2).first { it.code == "0203" }.nameFr
         val invalidCsv = """
             code,wilayaCode,nameFr,nameAr,postalCode
-            0203,02,Beni Haoua,بني حواء,02220
-            0203,02,Beni Haoua Dup,بني حواء,02220
+            0203,02,Nom Ecrasement,اسم,02220
+            0203,02,Doublon,اسم,02220
             0299,02,Code Hors Plafond,بلدية غير موجودة,02990
-            0305,02,Mauvaise Wilaya,ولاية خاطئة,03050
-            0205,02,Tadjena,,02215
+            0399,02,Mauvaise Wilaya,ولاية خاطئة,03990
             3101,31,Oran Ecrasement Tentative,وهران,31000
         """.trimIndent()
         val invalidPreview = TerritorialRegistryImporter.previewCsvImport(invalidCsv)
         assertFalse(invalidPreview.canCommit)
-        assertEquals(1, invalidPreview.validNewCommunes.size) // 0203 is valid
-        assertEquals(1, invalidPreview.preservedExistingCount) // 3101 Oran preserved
+        assertEquals(0, invalidPreview.validNewCommunes.size)
+        assertEquals(2, invalidPreview.preservedExistingCount) // 0203 and 3101 preserved
         assertEquals(1, invalidPreview.duplicateInBatchCount) // 2nd 0203
-        assertEquals(1, invalidPreview.invalidApcCodeCount) // 0299 > 35 communes in Chlef
-        assertEquals(1, invalidPreview.wilayaMismatchCount) // 0305 attached to wilaya 02
-        assertEquals(1, invalidPreview.missingNameCount) // 0205 missing Arabic name
-        assertTrue(invalidPreview.fatalErrorsCount >= 4)
+        assertEquals(1, invalidPreview.invalidApcCodeCount) // 0299 not in the ONS list
+        assertEquals(1, invalidPreview.wilayaMismatchCount) // 0399 attached to wilaya 02 (and absent from the list)
+        assertTrue(invalidPreview.fatalErrorsCount >= 3)
 
-        // Attempt to commit invalid batch with rejectOnAnyError = true -> must be rejected
         val rejectedCommit = TerritorialRegistryImporter.commitApprovedImport(invalidPreview, rejectOnAnyError = true)
         assertFalse(rejectedCommit.success)
         assertEquals(0, rejectedCommit.importedCount)
-        assertEquals(590, AlgeriaGeoData.auditTerritorialIntegrity().verifiedOfficialCommunesCount)
+        assertEquals(1541, AlgeriaGeoData.auditTerritorialIntegrity().verifiedOfficialCommunesCount)
+        assertEquals(baselineName0203, AlgeriaGeoData.getCommunesForWilaya(2).first { it.code == "0203" }.nameFr)
 
-        // Test B: Unverified source (markAsVerifiedOfficial = false) -> never auto-promoted to official
-        val unverifiedPreview = TerritorialRegistryImporter.previewCsvImport(
-            rawCsv = "0203,02,Beni Haoua,بني حواء,02220",
-            markAsVerifiedOfficial = false
-        )
-        assertFalse(unverifiedPreview.canCommit)
-        assertEquals(1, unverifiedPreview.unverifiedNotPromotedCount)
-        assertTrue(unverifiedPreview.issues.any { it.type == TerritorialImportIssueType.UNVERIFIED_SOURCE_NOT_PROMOTED })
-
-        // Test C: Valid JSON import of 2 official Chlef communes + 1 existing Oran commune (preserved)
         val validJson = """
             {
               "communes": [
-                {"code": "0203", "wilayaCode": 2, "nameFr": "Beni Haoua", "nameAr": "بني حواء", "postalCode": "02220"},
                 {"code": "0205", "wilayaCode": 2, "nameFr": "Tadjena", "nameAr": "تاجنة", "postalCode": "02215"},
                 {"code": "3101", "wilayaCode": 31, "nameFr": "Oran", "nameAr": "وهران", "postalCode": "31000"}
               ]
             }
         """.trimIndent()
-        val validJsonPreview = TerritorialRegistryImporter.previewJsonImport(validJson)
-        assertTrue(validJsonPreview.canCommit)
-        assertEquals(2, validJsonPreview.validNewCommunes.size)
-        assertEquals(1, validJsonPreview.preservedExistingCount)
-        assertEquals(0, validJsonPreview.fatalErrorsCount)
+        val jsonPreview = TerritorialRegistryImporter.previewJsonImport(validJson)
+        assertFalse(jsonPreview.canCommit)
+        assertEquals(0, jsonPreview.validNewCommunes.size)
+        assertEquals(2, jsonPreview.preservedExistingCount)
+        assertEquals(0, AlgeriaGeoData.applyControlledImportedCommunes(
+            listOf(CommuneInfo("0205", 2, "Ecrasement", "اسم", postalCode = ""))
+        ))
 
-        val approvedCommit = TerritorialRegistryImporter.commitApprovedImport(validJsonPreview)
-        assertTrue(approvedCommit.success)
-        assertEquals(2, approvedCommit.importedCount)
-        assertEquals(592, approvedCommit.updatedAudit.verifiedOfficialCommunesCount)
-        assertEquals(949, approvedCommit.updatedAudit.missingOfficialNamesCount)
-
-        // Clear overlay to restore baseline 590
         AlgeriaGeoData.clearImportedOverlay()
-        assertEquals(590, AlgeriaGeoData.auditTerritorialIntegrity().verifiedOfficialCommunesCount)
+        assertEquals(1541, AlgeriaGeoData.auditTerritorialIntegrity().verifiedOfficialCommunesCount)
+    }
+
+    @Test
+    fun savedCommuneCodesFromBeforeOnsListAreConvertedOnce() {
+        runBlocking {
+            val wilayaKey = intPreferencesKey("selected_wilaya_code")
+            val communeKey = stringPreferencesKey("selected_commune_code")
+
+            // Old Boukadir code 0211 is 0212 in the ONS list (0211 is now another commune)
+            val chlef = CommuneCodeOnsMigration.convert(mutablePreferencesOf(wilayaKey to 2, communeKey to "0211"))
+            assertEquals("0212", chlef[communeKey])
+            assertEquals(2, chlef[wilayaKey])
+            assertEquals("Boukadir", AlgeriaGeoData.getCommunesForWilaya(2).first { it.code == "0212" }.nameFr)
+            assertEquals(CommuneCodeOnsMigration.ONS_2021_SCHEME, chlef[CommuneCodeOnsMigration.KEY_SCHEME])
+            assertFalse(CommuneCodeOnsMigration.shouldMigrate(chlef))
+
+            // Old Ouargla code 3009 (Taibet) now belongs to Touggourt (55): commune and wilaya both move
+            val taibet = CommuneCodeOnsMigration.convert(mutablePreferencesOf(wilayaKey to 30, communeKey to "3009"))
+            assertEquals("5508", taibet[communeKey])
+            assertEquals(55, taibet[wilayaKey])
+
+            // Codes that did not change are kept as they are
+            val oran = CommuneCodeOnsMigration.convert(mutablePreferencesOf(wilayaKey to 31, communeKey to "3101"))
+            assertEquals("3101", oran[communeKey])
+            assertEquals(31, oran[wilayaKey])
+
+            // Data never migrated needs the conversion; empty data only gets the marker
+            assertTrue(CommuneCodeOnsMigration.shouldMigrate(mutablePreferencesOf(communeKey to "0211")))
+            val fresh = CommuneCodeOnsMigration.convert(mutablePreferencesOf())
+            assertNull(fresh[communeKey])
+            assertEquals(CommuneCodeOnsMigration.ONS_2021_SCHEME, fresh[CommuneCodeOnsMigration.KEY_SCHEME])
+
+            // Every old code points to a commune that exists in the ONS list, with its wilaya prefix
+            val allCodes = AlgeriaGeoData.allWilayas.flatMap { it.featuredCommunes }.map { it.code }.toSet()
+            assertTrue(AlgeriaGeoData.legacyCommuneCodeToOns.values.all { it in allCodes })
+        }
     }
 
     @Test
