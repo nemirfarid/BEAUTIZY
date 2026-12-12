@@ -45,7 +45,12 @@ jobs:
       - name: Full debug unit tests (JVM + Robolectric)
         if: always()
         timeout-minutes: 30
-        run: ./gradlew --no-configuration-cache --continue testDebugUnitTest
+        run: |
+          ( sleep 240
+            for pid in $(jps -l | awk '/GradleWorkerMain|Gradle Test Executor/ {print $1}'); do
+              echo "=== THREAD DUMP $pid ==="; jstack "$pid" | grep -v '^$' | head -400
+            done ) &
+          ./gradlew --no-configuration-cache --continue testDebugUnitTest
       - name: Test summary
         if: always()
         run: |
