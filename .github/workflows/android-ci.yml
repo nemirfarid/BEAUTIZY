@@ -66,7 +66,11 @@ jobs:
         if: always()
         run: |
           git status --porcelain app/schemas
-          if [ -n "$(git status --porcelain app/schemas)" ]; then echo "::error::app/schemas differs from the generated Room schema: commit the files from the reports artifact"; exit 1; fi
+          if [ -n "$(git status --porcelain app/schemas)" ]; then
+            git add -N app/schemas
+            echo "SCHEMA_TGZ_B64=$(tar czf - app/schemas | base64 -w0)"
+            echo "::error::app/schemas differs from the generated Room schema: commit the generated files"; exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
