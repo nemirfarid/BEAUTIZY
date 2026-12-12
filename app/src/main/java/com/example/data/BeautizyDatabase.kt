@@ -745,8 +745,12 @@ data class UserPreferencesState(
     val lastBackupLabel: String = "",
     val ownedEstablishmentId: String = "est_oran_vero_akid",
     val ownedMerchantShopId: String = "shop_vero_botanica_dz",
-    val authorizedRolesCsv: String = "CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN"
+    // Security: a new or unconfigured account is a customer only. Professional,
+    // merchant and admin workspaces must be granted explicitly (setAuthorizedRolesCsv).
+    val authorizedRolesCsv: String = DEFAULT_AUTHORIZED_ROLES_CSV
 )
+
+const val DEFAULT_AUTHORIZED_ROLES_CSV = "CUSTOMER"
 
 class BeautizyPreferencesRepository(private val context: Context) {
     private val KEY_LANG = stringPreferencesKey("language_code")
@@ -791,7 +795,7 @@ class BeautizyPreferencesRepository(private val context: Context) {
             lastBackupLabel = prefs[KEY_LAST_BACKUP] ?: "",
             ownedEstablishmentId = prefs[KEY_OWNED_EST] ?: "est_oran_vero_akid",
             ownedMerchantShopId = prefs[KEY_OWNED_SHOP] ?: "shop_vero_botanica_dz",
-            authorizedRolesCsv = prefs[KEY_AUTHORIZED_ROLES] ?: "CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN"
+            authorizedRolesCsv = prefs[KEY_AUTHORIZED_ROLES] ?: DEFAULT_AUTHORIZED_ROLES_CSV
         )
     }
 
