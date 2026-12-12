@@ -141,7 +141,7 @@ object RoomTechnicalAuditor {
         val allPresent = tableItems.size == 18 && tableItems.all { it.isPresentInSqlite }
 
         return RoomTechnicalAuditReport(
-            schemaVersion = 3,
+            schemaVersion = BeautizyDatabaseVersion.CURRENT,
             expectedTablesCount = 18,
             verifiedSqliteTablesCount = tableItems.count { it.isPresentInSqlite },
             all18TablesPresent = allPresent,
@@ -179,4 +179,9 @@ object RoomTechnicalAuditor {
         "sync_outbox" -> "File persistante d'opérations locales UUID/timestamp prêtes pour synchronisation serveur"
         else -> "Table métier BEAUTIZY DZ"
     }
+}
+
+/** Room schema version of [BeautizyDatabase] (keep in sync with its @Database version). */
+object BeautizyDatabaseVersion {
+    const val CURRENT = 4
 }

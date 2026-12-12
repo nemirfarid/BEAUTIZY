@@ -103,6 +103,9 @@ jobs:
           path: test-apk/BEAUTIZY-test-mode-local.apk
           if-no-files-found: error
           retention-days: 30
+      - name: Demo data blocked in release builds
+        if: always()
+        run: ./gradlew --no-configuration-cache testReleaseUnitTest --tests 'com.example.DemoDataPolicyTest'
       - name: Full debug unit tests (JVM + Robolectric)
         if: always()
         timeout-minutes: 20

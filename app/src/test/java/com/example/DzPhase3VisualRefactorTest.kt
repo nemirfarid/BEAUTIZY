@@ -506,7 +506,7 @@ class DzPhase3VisualRefactorTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = BeautizyDatabase.getInstance(context)
         val sqlite = db.openHelper.readableDatabase
-        assertEquals(3, sqlite.version)
+        assertEquals(com.example.data.BeautizyDatabaseVersion.CURRENT, sqlite.version)
 
         val tableNames = mutableSetOf<String>()
         sqlite.query("SELECT name FROM sqlite_master WHERE type='table'").use { cursor ->

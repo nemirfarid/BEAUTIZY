@@ -43,11 +43,14 @@ data class BackupPreviewSummary(
     val proClientsCount: Int,
     val establishmentsCount: Int,
     val auditLogsCount: Int,
-    val rawJson: String
+    val rawJson: String,
+    /** Favorites, cart, notifications, pro profile/team/gallery, admin users and categories, sync queue. */
+    val otherRecordsCount: Int = 0
 ) {
     val totalRecordsCount: Int
         get() = appointmentsCount + ordersCount + productsCount + suppliersCount +
-            transactionsCount + proServicesCount + proClientsCount + establishmentsCount + auditLogsCount
+            transactionsCount + proServicesCount + proClientsCount + establishmentsCount + auditLogsCount +
+            otherRecordsCount
 
     val rawJsonContent: String
         get() = rawJson
@@ -91,7 +94,16 @@ sealed class RestoreExecutionResult {
 object BackupRestoreManager {
     const val SUPPORTED_FORMAT_VERSION = "BEAUTIZY_BACKUP_V1"
     const val BACKUP_FORMAT_VERSION = SUPPORTED_FORMAT_VERSION
-    const val CURRENT_SCHEMA_VERSION = 3
+    /** Follows the Room schema version. Backups from schema 1 to this one can be restored. */
+    const val CURRENT_SCHEMA_VERSION = BeautizyDatabaseVersion.CURRENT
+
+    /**
+     * Sections added with schema 4 so a backup covers all 18 tables. They count in the checksum
+     * only when present, so backups made before (without them) still pass the integrity check.
+     */
+    private val V4_SECTION_KEYS = listOf(
+        "cartItems", "notifications", "proProfile", "proTeam", "proGallery", "adminUsers", "syncOutbox"
+    )
 
     private fun sha256Hex(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -119,6 +131,9 @@ object BackupRestoreManager {
             val value = dataObj.opt(key)?.toString() ?: ""
             sb.append(key).append("=").append(value).append(";")
         }
+        for (key in V4_SECTION_KEYS) {
+            if (dataObj.has(key)) sb.append(key).append("=").append(dataObj.opt(key).toString()).append(";")
+        }
         return sha256Hex(sb.toString())
     }
 
@@ -143,6 +158,13 @@ object BackupRestoreManager {
         val proClients = dao.getAllProClients().first()
         val categories = dao.getAllAdminCategories().first()
         val auditLogs = dao.getAllAdminAuditLogs().first()
+        val cartItems = dao.getCartItemsNow()
+        val notifications = dao.getAllNotificationsNow()
+        val proProfiles = dao.getAllProProfilesNow()
+        val proTeam = dao.getAllProTeamMembers().first()
+        val proGallery = dao.getAllProGallery().first()
+        val adminUsers = dao.getAllAdminUsers().first()
+        val syncOutbox = dao.getAllSyncOutboxItemsNow()
 
         val dataObj = JSONObject().apply {
             put("userProfileSafe", JSONObject().apply {
@@ -335,6 +357,112 @@ object BackupRestoreManager {
                     })
                 }
             })
+
+            put("cartItems", JSONArray().apply {
+                cartItems.forEach { c ->
+                    put(JSONObject().apply {
+                        put("productId", c.productId)
+                        put("quantity", c.quantity)
+                        put("addedAt", c.addedAt)
+                    })
+                }
+            })
+
+            put("notifications", JSONArray().apply {
+                notifications.forEach { n ->
+                    put(JSONObject().apply {
+                        put("id", n.id)
+                        put("titleFr", n.titleFr)
+                        put("titleAr", n.titleAr)
+                        put("messageFr", n.messageFr)
+                        put("messageAr", n.messageAr)
+                        put("timeLabelFr", n.timeLabelFr)
+                        put("timeLabelAr", n.timeLabelAr)
+                        put("isRead", n.isRead)
+                        put("type", n.type)
+                        put("ownerUid", n.ownerUid)
+                    })
+                }
+            })
+
+            put("proProfile", JSONArray().apply {
+                proProfiles.forEach { p ->
+                    put(JSONObject().apply {
+                        put("id", p.id)
+                        put("nameFr", p.nameFr)
+                        put("nameAr", p.nameAr)
+                        put("nameEn", p.nameEn)
+                        put("ownerName", p.ownerName)
+                        put("phone", p.phone)
+                        put("address", p.address)
+                        put("wilayaCode", p.wilayaCode)
+                        put("communeName", p.communeName)
+                        put("openingHours", p.openingHours)
+                        put("workingDaysCsv", p.workingDaysCsv)
+                        put("isBookingOpen", p.isBookingOpen)
+                    })
+                }
+            })
+
+            put("proTeam", JSONArray().apply {
+                proTeam.forEach { m ->
+                    put(JSONObject().apply {
+                        put("id", m.id)
+                        put("name", m.name)
+                        put("roleTitle", m.roleTitle)
+                        put("phone", m.phone)
+                        put("specialties", m.specialties)
+                        put("isAvailable", m.isAvailable)
+                    })
+                }
+            })
+
+            put("proGallery", JSONArray().apply {
+                proGallery.forEach { g ->
+                    put(JSONObject().apply {
+                        put("id", g.id)
+                        put("captionFr", g.captionFr)
+                        put("captionAr", g.captionAr)
+                        put("captionEn", g.captionEn)
+                        put("tag", g.tag)
+                        put("drawableKey", g.drawableKey)
+                        put("addedAt", g.addedAt)
+                    })
+                }
+            })
+
+            put("adminUsers", JSONArray().apply {
+                adminUsers.forEach { u ->
+                    put(JSONObject().apply {
+                        put("id", u.id)
+                        put("fullName", u.fullName)
+                        put("phone", u.phone)
+                        put("email", u.email)
+                        put("role", u.role)
+                        put("wilayaCode", u.wilayaCode)
+                        put("status", u.status)
+                        put("isVerified", u.isVerified)
+                    })
+                }
+            })
+
+            put("syncOutbox", JSONArray().apply {
+                syncOutbox.forEach { o ->
+                    put(JSONObject().apply {
+                        put("uuid", o.uuid)
+                        put("entityType", o.entityType)
+                        put("entityStableId", o.entityStableId)
+                        put("operation", o.operation)
+                        put("payloadJson", o.payloadJson)
+                        put("syncStatus", o.syncStatus)
+                        put("actorRole", o.actorRole)
+                        put("createdAt", o.createdAt)
+                        put("updatedAt", o.updatedAt)
+                        put("conflictNote", o.conflictNote)
+                        put("ownerUid", o.ownerUid)
+                    })
+                }
+            })
         }
 
         val now = Date()
@@ -375,7 +503,9 @@ object BackupRestoreManager {
             proClientsCount = proClients.size,
             establishmentsCount = establishments.size,
             auditLogsCount = auditLogs.size,
-            rawJson = formattedJson
+            rawJson = formattedJson,
+            otherRecordsCount = favorites.size + categories.size + cartItems.size + notifications.size +
+                proProfiles.size + proTeam.size + proGallery.size + adminUsers.size + syncOutbox.size
         )
     }
 
@@ -456,7 +586,9 @@ object BackupRestoreManager {
             proClientsCount = dataObj.optJSONArray("proClients")?.length() ?: 0,
             establishmentsCount = dataObj.optJSONArray("establishments")?.length() ?: 0,
             auditLogsCount = dataObj.optJSONArray("auditLogs")?.length() ?: 0,
-            rawJson = rawJson
+            rawJson = rawJson,
+            otherRecordsCount = (listOf("favorites", "adminCategories") + V4_SECTION_KEYS)
+                .sumOf { dataObj.optJSONArray(it)?.length() ?: 0 }
         )
         return BackupInspectionResult.Valid(summary)
     }
@@ -532,6 +664,19 @@ object BackupRestoreManager {
                 dao.getAllProClients().first().associateBy { it.phone }
             } else emptyMap()
 
+            // For the tables added to backups with schema 4, plus categories and audit logs:
+            // in MERGE mode a row whose key already exists is left as it is (existing data wins).
+            val merge = strategy == RestoreStrategy.MERGE_PRESERVE_EXISTING
+            val existingCartIds = if (merge) dao.getCartItemsNow().map { it.productId }.toSet() else emptySet()
+            val existingNotificationIds = if (merge) dao.getAllNotificationsNow().map { it.id }.toSet() else emptySet()
+            val existingProfileIds = if (merge) dao.getAllProProfilesNow().map { it.id }.toSet() else emptySet()
+            val existingTeamIds = if (merge) dao.getAllProTeamMembers().first().map { it.id }.toSet() else emptySet()
+            val existingGalleryIds = if (merge) dao.getAllProGallery().first().map { it.id }.toSet() else emptySet()
+            val existingAdminUserIds = if (merge) dao.getAllAdminUsers().first().map { it.id }.toSet() else emptySet()
+            val existingCategoryIds = if (merge) dao.getAllAdminCategories().first().map { it.id }.toSet() else emptySet()
+            val existingAuditLogIds = if (merge) dao.getAllAdminAuditLogs().first().map { it.id }.toSet() else emptySet()
+            val existingOutboxIds = if (merge) dao.getAllSyncOutboxItemsNow().map { it.uuid }.toSet() else emptySet()
+
             val executeRestoreBody: suspend () -> Unit = {
                 var processedSoFar = 0
                 fun checkInterruption() {
@@ -550,6 +695,15 @@ object BackupRestoreManager {
                     dao.clearSuppliersTable()
                     dao.clearMerchantTransactionsTable()
                     dao.clearProClientsTable()
+                    dao.clearCartItemsTable()
+                    dao.clearNotificationsTable()
+                    dao.clearProProfileTable()
+                    dao.clearProTeamTable()
+                    dao.clearProGalleryTable()
+                    dao.clearAdminUsersTable()
+                    dao.clearAdminCategoriesTable()
+                    dao.clearAdminAuditLogsTable()
+                    dao.clearSyncOutboxTable()
                 }
 
                 dataObj.optJSONArray("appointments")?.let { arr ->
@@ -770,6 +924,153 @@ object BackupRestoreManager {
                         restoredCount++
                         processedSoFar++
                     }
+                }
+
+                // Restores one section row by row; skip() true leaves an existing row untouched (MERGE).
+                suspend fun restoreSection(key: String, skip: (JSONObject) -> Boolean, write: suspend (JSONObject) -> Unit) {
+                    val arr = dataObj.optJSONArray(key) ?: return
+                    for (i in 0 until arr.length()) {
+                        checkInterruption()
+                        val o = arr.getJSONObject(i)
+                        if (!skip(o)) {
+                            write(o)
+                            restoredCount++
+                        }
+                        processedSoFar++
+                    }
+                }
+
+                restoreSection("adminCategories", { it.optString("id") in existingCategoryIds }) { o ->
+                    dao.upsertAdminCategory(
+                        AdminCategoryEntity(
+                            id = o.getString("id"),
+                            nameFr = o.optString("nameFr", ""),
+                            nameAr = o.optString("nameAr", ""),
+                            nameEn = o.optString("nameEn", ""),
+                            isActive = o.optBoolean("isActive", true),
+                            sortOrder = o.optInt("sortOrder", 0)
+                        )
+                    )
+                }
+
+                restoreSection("auditLogs", { it.optInt("id", 0) in existingAuditLogIds }) { o ->
+                    dao.insertAdminAuditLog(
+                        AdminAuditLogEntity(
+                            id = o.optInt("id", 0),
+                            actionType = o.optString("actionType", ""),
+                            targetLabel = o.optString("targetLabel", ""),
+                            wilayaCode = o.optInt("wilayaCode", 31),
+                            actorRole = o.optString("actorRole", ""),
+                            notes = o.optString("notes", ""),
+                            timestamp = o.optLong("timestamp", System.currentTimeMillis())
+                        )
+                    )
+                }
+
+                restoreSection("cartItems", { it.optString("productId") in existingCartIds }) { o ->
+                    dao.upsertCartItem(
+                        CartItemEntity(
+                            productId = o.getString("productId"),
+                            quantity = o.optInt("quantity", 1).coerceAtLeast(1),
+                            addedAt = o.optLong("addedAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+
+                restoreSection("notifications", { it.optInt("id", 0) in existingNotificationIds }) { o ->
+                    dao.insertNotification(
+                        NotificationEntity(
+                            id = o.optInt("id", 0),
+                            titleFr = o.optString("titleFr", ""),
+                            titleAr = o.optString("titleAr", ""),
+                            messageFr = o.optString("messageFr", ""),
+                            messageAr = o.optString("messageAr", ""),
+                            timeLabelFr = o.optString("timeLabelFr", ""),
+                            timeLabelAr = o.optString("timeLabelAr", ""),
+                            isRead = o.optBoolean("isRead", false),
+                            type = o.optString("type", "ADMIN"),
+                            ownerUid = o.optString("ownerUid", "")
+                        )
+                    )
+                }
+
+                restoreSection("proProfile", { it.optString("id") in existingProfileIds }) { o ->
+                    dao.upsertProProfile(
+                        ProProfileEntity(
+                            id = o.getString("id"),
+                            nameFr = o.optString("nameFr", ""),
+                            nameAr = o.optString("nameAr", ""),
+                            nameEn = o.optString("nameEn", ""),
+                            ownerName = o.optString("ownerName", ""),
+                            phone = o.optString("phone", ""),
+                            address = o.optString("address", ""),
+                            wilayaCode = o.optInt("wilayaCode", 31),
+                            communeName = o.optString("communeName", ""),
+                            openingHours = o.optString("openingHours", ""),
+                            workingDaysCsv = o.optString("workingDaysCsv", ""),
+                            isBookingOpen = o.optBoolean("isBookingOpen", true)
+                        )
+                    )
+                }
+
+                restoreSection("proTeam", { it.optInt("id", 0) in existingTeamIds }) { o ->
+                    dao.insertProTeamMember(
+                        ProTeamMemberEntity(
+                            id = o.optInt("id", 0),
+                            name = o.optString("name", ""),
+                            roleTitle = o.optString("roleTitle", ""),
+                            phone = o.optString("phone", ""),
+                            specialties = o.optString("specialties", ""),
+                            isAvailable = o.optBoolean("isAvailable", true)
+                        )
+                    )
+                }
+
+                restoreSection("proGallery", { it.optInt("id", 0) in existingGalleryIds }) { o ->
+                    dao.insertProGalleryPhoto(
+                        ProGalleryEntity(
+                            id = o.optInt("id", 0),
+                            captionFr = o.optString("captionFr", ""),
+                            captionAr = o.optString("captionAr", ""),
+                            captionEn = o.optString("captionEn", ""),
+                            tag = o.optString("tag", ""),
+                            drawableKey = o.optString("drawableKey", ""),
+                            addedAt = o.optLong("addedAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+
+                restoreSection("adminUsers", { it.optInt("id", 0) in existingAdminUserIds }) { o ->
+                    dao.insertAdminUser(
+                        AdminUserEntity(
+                            id = o.optInt("id", 0),
+                            fullName = o.optString("fullName", ""),
+                            phone = o.optString("phone", ""),
+                            email = o.optString("email", ""),
+                            role = o.optString("role", "CUSTOMER"),
+                            wilayaCode = o.optInt("wilayaCode", 31),
+                            status = o.optString("status", "ACTIVE"),
+                            isVerified = o.optBoolean("isVerified", false)
+                        )
+                    )
+                }
+
+                restoreSection("syncOutbox", { it.optString("uuid") in existingOutboxIds }) { o ->
+                    dao.upsertSyncOutboxItem(
+                        SyncOutboxEntity(
+                            uuid = o.getString("uuid"),
+                            entityType = o.optString("entityType", ""),
+                            entityStableId = o.optString("entityStableId", ""),
+                            operation = o.optString("operation", ""),
+                            payloadJson = o.optString("payloadJson", ""),
+                            syncStatus = o.optString("syncStatus", "PENDING_SYNC"),
+                            actorRole = o.optString("actorRole", ""),
+                            createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                            updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+                            conflictNote = o.optString("conflictNote", ""),
+                            ownerUid = o.optString("ownerUid", "")
+                        )
+                    )
                 }
             }
 

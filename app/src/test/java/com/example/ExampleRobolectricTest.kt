@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AdminAuditLogEntity
 import com.example.data.AdminUserEntity
@@ -298,7 +299,7 @@ class ExampleRobolectricTest {
             BeautizyDatabase::class.java,
             migDbFile.absolutePath
         )
-            .addMigrations(BeautizyDatabase.MIGRATION_1_2, BeautizyDatabase.MIGRATION_2_3)
+            .addMigrations(BeautizyDatabase.MIGRATION_1_2, BeautizyDatabase.MIGRATION_2_3, BeautizyDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 
@@ -315,7 +316,7 @@ class ExampleRobolectricTest {
             sqliteDb = migratedRoomDb.openHelper.writableDatabase,
             dao = migratedDao
         )
-        assertEquals(3, auditReport.schemaVersion)
+        assertEquals(4, auditReport.schemaVersion)
         assertEquals(18, auditReport.expectedTablesCount)
         assertEquals(18, auditReport.verifiedSqliteTablesCount)
         assertTrue(auditReport.all18TablesPresent)
@@ -516,7 +517,7 @@ class ExampleRobolectricTest {
         // Scenario 5: Wrong backup version / incompatible schema version
         val wrongFormatJson = backup.rawJsonContent.replace("BEAUTIZY_BACKUP_V1", "BEAUTIZY_BACKUP_V99")
         assertTrue(BackupRestoreManager.inspectAndValidateBackup(wrongFormatJson) is BackupInspectionResult.Invalid)
-        val wrongSchemaJson = backup.rawJsonContent.replace("\"schemaVersion\": 3", "\"schemaVersion\": 99")
+        val wrongSchemaJson = backup.rawJsonContent.replace("\"schemaVersion\": 4", "\"schemaVersion\": 99")
         assertTrue(BackupRestoreManager.inspectAndValidateBackup(wrongSchemaJson) is BackupInspectionResult.Invalid)
 
         // Scenario 6 & 7: Restore with existing data present + duplicate prevention during MERGE_PRESERVE_EXISTING
@@ -554,7 +555,7 @@ class ExampleRobolectricTest {
         assertEquals(1, apptsAfterMerge.count { it.ticketCode == "VRO-P4-LOCAL-EXTRA" })
 
         // Scenario 8: Restore after schema update (v2 backup restored into v3 database)
-        val v2CompatJson = backup.rawJsonContent.replace("\"schemaVersion\": 3", "\"schemaVersion\": 2")
+        val v2CompatJson = backup.rawJsonContent.replace("\"schemaVersion\": 4", "\"schemaVersion\": 2")
         val v2RestoreRes = BackupRestoreManager.restoreFromBackup(
             dao = dao,
             rawJson = v2CompatJson,
@@ -871,11 +872,23 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
 
         // New accounts are customer-only by default; grant the demo workspaces explicitly
-        runBlocking {
-            BeautizyPreferencesRepository(ApplicationProvider.getApplicationContext<Context>())
-                .setAuthorizedRolesCsv("CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN")
+        // Written off the main thread (blocking the main looper can deadlock DataStore and Compose),
+        // then wait with a time limit so a problem fails the test instead of hanging the build.
+        val grantRoles = Thread {
+            runBlocking {
+                BeautizyPreferencesRepository(ApplicationProvider.getApplicationContext<Context>())
+                    .setAuthorizedRolesCsv("CUSTOMER,PROFESSIONAL,MERCHANT,ADMIN")
+            }
+        }.apply { start() }
+        // DataStore runs earlier language edits back on the main looper, which is paused under
+        // Robolectric: keep draining it while waiting, or the role write queues behind them forever.
+        composeTestRule.waitUntil(timeoutMillis = 60_000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            !grantRoles.isAlive
         }
-        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 20_000) {
+            composeTestRule.onAllNodesWithTag("role_tab_PROFESSIONAL").fetchSemanticsNodes().isNotEmpty()
+        }
 
         // Navigate across 4 business workspaces from Home RoleSwitcherBar
         composeTestRule.onNodeWithTag("role_tab_PROFESSIONAL").performClick()

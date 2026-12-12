@@ -1,0 +1,13 @@
+# Weekly update proposals for dependencies. Each one arrives as a pull request
+# that CI checks; nothing is merged automatically.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
