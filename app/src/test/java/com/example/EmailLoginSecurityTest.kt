@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Typing an e-mail must not sign anyone in: only a Firebase (Google) session does. */
+/** Typing an e-mail must not sign anyone in: only a session on the BEAUTIZY server does. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class EmailLoginSecurityTest {

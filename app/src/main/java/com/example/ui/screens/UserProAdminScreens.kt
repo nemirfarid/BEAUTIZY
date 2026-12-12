@@ -87,10 +87,10 @@ import com.example.data.BeautizyCatalog
 import com.example.data.DzUiPreferencesState
 import com.example.data.Establishment
 import com.example.data.FavoriteEntity
-import com.example.data.FirestoreAppointment
-import com.example.data.FirestoreAppointmentsUiState
-import com.example.data.FirestoreFavoriteSalon
-import com.example.data.FirestoreFavoritesUiState
+import com.example.data.CloudAppointment
+import com.example.data.CloudAppointmentsUiState
+import com.example.data.CloudFavoriteSalon
+import com.example.data.CloudFavoritesUiState
 import com.example.data.NotificationEntity
 import com.example.data.OfflineLocalSyncGateway
 import com.example.data.RestoreStrategy
@@ -466,14 +466,14 @@ fun ProfileSettingsScreen(
     onOpenCart: () -> Unit = {},
     onOpenAiAssistant: () -> Unit = {},
     onOpenFirestoreSalons: () -> Unit = {},
-    firestoreAppointmentsState: FirestoreAppointmentsUiState = FirestoreAppointmentsUiState.Unauthenticated,
+    firestoreAppointmentsState: CloudAppointmentsUiState = CloudAppointmentsUiState.Unauthenticated,
     firebaseUserEmail: String? = null,
     onFirebaseGoogleSignIn: () -> Unit = {},
-    onCancelFirestoreAppointment: (String) -> Unit = {},
-    onRebookFirestoreAppointment: (FirestoreAppointment) -> Unit = {},
-    firestoreFavoritesState: FirestoreFavoritesUiState = FirestoreFavoritesUiState.Unauthenticated,
+    onCancelCloudAppointment: (String) -> Unit = {},
+    onRebookCloudAppointment: (CloudAppointment) -> Unit = {},
+    firestoreFavoritesState: CloudFavoritesUiState = CloudFavoritesUiState.Unauthenticated,
     onRemoveFirestoreFavorite: (String) -> Unit = {},
-    onOpenFirestoreFavoriteSalon: (String) -> Unit = {}
+    onOpenCloudFavoriteSalon: (String) -> Unit = {}
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -845,9 +845,9 @@ fun ProfileSettingsScreen(
                         )
                         Text(
                             text = strings.pick(
-                                "Conseils sur mesure propulsés par Gemini",
-                                "استشارات مخصصة مدعومة بالذكاء الاصطناعي",
-                                "Personalized luxury advice powered by Gemini"
+                                "En pause : reviendra hébergé en Algérie",
+                                "متوقف مؤقتاً: سيعود مستضافاً في الجزائر",
+                                "Paused: will return hosted in Algeria"
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkSecondary
@@ -892,7 +892,7 @@ fun ProfileSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = strings.pick("Salons Cloud (Firestore)", "الصالونات السحابية", "Cloud Salons (Firestore)"),
+                            text = strings.pick("Salons BEAUTIZY", "صالونات BEAUTIZY", "BEAUTIZY Salons"),
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.inkPrimary,
                             fontWeight = FontWeight.Bold
@@ -1037,8 +1037,8 @@ fun ProfileSettingsScreen(
                 firebaseUserEmail = firebaseUserEmail,
                 strings = strings,
                 onGoogleSignIn = onFirebaseGoogleSignIn,
-                onCancelAppointment = onCancelFirestoreAppointment,
-                onRebookAppointment = onRebookFirestoreAppointment,
+                onCancelAppointment = onCancelCloudAppointment,
+                onRebookAppointment = onRebookCloudAppointment,
                 onOpenFullAppointments = onOpenAppointments
             )
         }
@@ -1050,7 +1050,7 @@ fun ProfileSettingsScreen(
                 firebaseUserEmail = firebaseUserEmail,
                 strings = strings,
                 onGoogleSignIn = onFirebaseGoogleSignIn,
-                onOpenSalon = onOpenFirestoreFavoriteSalon,
+                onOpenSalon = onOpenCloudFavoriteSalon,
                 onRemoveFavorite = onRemoveFirestoreFavorite,
                 onBrowseSalons = onOpenFirestoreSalons
             )
@@ -1352,7 +1352,8 @@ fun AuthAccountScreen(
     strings: BilingualStrings,
     onSaveAccount: (String, String, String) -> Unit,
     onLogout: () -> Unit,
-    onGoogleSignIn: () -> Unit = {}
+    isServerMode: Boolean = false,
+    onServerSignIn: (email: String, password: String, fullName: String, createAccount: Boolean) -> Unit = { _, _, _, _ -> }
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -1360,7 +1361,7 @@ fun AuthAccountScreen(
     var fullName by remember { mutableStateOf(userPrefs.userFullName) }
     var phone by remember { mutableStateOf(userPrefs.userPhone) }
     var email by remember { mutableStateOf(userPrefs.userEmail) }
-    var password by remember { mutableStateOf("••••••••") }
+    var password by remember { mutableStateOf("") }
     var validationMessage by remember { mutableStateOf<String?>(null) }
     var isSuccess by remember { mutableStateOf(false) }
 
@@ -1494,16 +1495,67 @@ fun AuthAccountScreen(
                     .testTag("auth_save_submit_btn")
             )
             Spacer(modifier = Modifier.height(10.dp))
-            PremiumButton(
-                text = strings.pick("Se connecter avec Google (Firebase Auth)", "تسجيل الدخول بواسطة جوجل (Firebase Auth)", "Sign in with Google (Firebase Auth)"),
-                leadingIcon = Icons.Default.Star,
-                onClick = onGoogleSignIn,
-                style = PremiumButtonStyle.OUTLINED,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("google_sign_in_btn")
-            )
+            if (isServerMode) {
+                PremiumButton(
+                    text = strings.pick("Se connecter au serveur BEAUTIZY", "تسجيل الدخول إلى خادم BEAUTIZY", "Sign in to the BEAUTIZY server"),
+                    leadingIcon = Icons.Default.Star,
+                    onClick = {
+                        if (!AlgerianValidation.isValidEmail(email) || password.length < 8) {
+                            isSuccess = false
+                            validationMessage = strings.pick(
+                                "Entrez votre e-mail et un mot de passe de 8 caractères au moins.",
+                                "أدخل بريدك الإلكتروني وكلمة مرور من 8 أحرف على الأقل.",
+                                "Enter your email and a password of at least 8 characters."
+                            )
+                        } else {
+                            onServerSignIn(email.trim(), password, fullName, false)
+                        }
+                    },
+                    style = PremiumButtonStyle.OUTLINED,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("server_sign_in_btn")
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                PremiumButton(
+                    text = strings.pick("Créer mon compte sur le serveur", "إنشاء حسابي على الخادم", "Create my account on the server"),
+                    onClick = {
+                        if (fullName.isBlank() || !AlgerianValidation.isValidEmail(email) || password.length < 8) {
+                            isSuccess = false
+                            validationMessage = strings.pick(
+                                "Entrez votre nom, votre e-mail et un mot de passe de 8 caractères au moins.",
+                                "أدخل اسمك وبريدك الإلكتروني وكلمة مرور من 8 أحرف على الأقل.",
+                                "Enter your name, email and a password of at least 8 characters."
+                            )
+                        } else {
+                            onServerSignIn(email.trim(), password, fullName, true)
+                        }
+                    },
+                    style = PremiumButtonStyle.OUTLINED,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("server_sign_up_btn")
+                )
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.surfaceBeige,
+                    modifier = Modifier.fillMaxWidth().testTag("local_mode_notice")
+                ) {
+                    Text(
+                        text = strings.pick(
+                            "Mode local : vos données restent sur ce téléphone. Aucun serveur n'est relié à cette version.",
+                            "الوضع المحلي: تبقى بياناتك على هذا الهاتف. لا يوجد خادم مرتبط بهذه النسخة.",
+                            "Local mode: your data stays on this phone. No server is linked to this version."
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.accentGoldInk,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
             if (userPrefs.isLoggedIn) {
                 PremiumButton(
@@ -1588,12 +1640,12 @@ private fun ProfileActivityTile(
 
 @Composable
 private fun ProfileFirebaseAppointmentsSection(
-    state: FirestoreAppointmentsUiState,
+    state: CloudAppointmentsUiState,
     firebaseUserEmail: String?,
     strings: BilingualStrings,
     onGoogleSignIn: () -> Unit,
     onCancelAppointment: (String) -> Unit,
-    onRebookAppointment: (FirestoreAppointment) -> Unit,
+    onRebookAppointment: (CloudAppointment) -> Unit,
     onOpenFullAppointments: () -> Unit
 ) {
     val tokens = LocalDzDesignTokens.current
@@ -1607,21 +1659,21 @@ private fun ProfileFirebaseAppointmentsSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         PremiumSectionHeader(
-            eyebrow = strings.pick("HISTORIQUE CLOUD FIREBASE", "سجل المواعيد السحابي", "FIREBASE BOOKING HISTORY"),
+            eyebrow = strings.pick("HISTORIQUE DE VOS RENDEZ-VOUS", "سجل المواعيد", "BOOKING HISTORY"),
             title = strings.pick("Mes Rendez-vous (À venir & Passés)", "مواعيدي (القادمة والسابقة)", "My Appointments (Upcoming & Past)"),
             subtitle = if (!firebaseUserEmail.isNullOrBlank()) {
                 strings.pick("Synchronisé pour $firebaseUserEmail", "متزامن للحساب $firebaseUserEmail", "Synced for $firebaseUserEmail")
             } else {
                 strings.pick(
-                    "Connectez-vous via Google pour synchroniser vos réservations passées et à venir",
-                    "سجّل الدخول بجوجل لمزامنة مواعيدك القادمة والسابقة",
-                    "Sign in with Google to sync your past and upcoming salon bookings"
+                    "Connectez-vous à votre compte BEAUTIZY pour retrouver vos réservations",
+                    "سجّل الدخول إلى حسابك في BEAUTIZY لعرض مواعيدك",
+                    "Sign in to your BEAUTIZY account to see your bookings"
                 )
             }
         )
 
         when (state) {
-            is FirestoreAppointmentsUiState.Unauthenticated -> {
+            is CloudAppointmentsUiState.Unauthenticated -> {
                 PremiumCard(
                     highlighted = true,
                     contentPadding = PaddingValues(16.dp),
@@ -1632,15 +1684,15 @@ private fun ProfileFirebaseAppointmentsSection(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = strings.pick(
-                                "Accédez à votre historique de rendez-vous Firebase depuis n'importe quel appareil.",
+                                "Vos rendez-vous sont gardés sur le serveur BEAUTIZY hébergé en Algérie.",
                                 "اعرض سجل مواعيدك السحابي في أي وقت ومن أي جهاز.",
-                                "Access your past and upcoming Firestore booking history across devices."
+                                "Your bookings are kept on the BEAUTIZY server hosted in Algeria."
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.inkSecondary
                         )
                         PremiumButton(
-                            text = strings.pick("Se connecter avec Google", "تسجيل الدخول بواسطة جوجل", "Sign in with Google"),
+                            text = strings.pick("Se connecter", "تسجيل الدخول", "Sign in"),
                             leadingIcon = Icons.Default.Star,
                             onClick = onGoogleSignIn,
                             style = PremiumButtonStyle.PRIMARY,
@@ -1653,7 +1705,7 @@ private fun ProfileFirebaseAppointmentsSection(
                 }
             }
 
-            is FirestoreAppointmentsUiState.Loading -> {
+            is CloudAppointmentsUiState.Loading -> {
                 PremiumCard(
                     contentPadding = PaddingValues(20.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1670,9 +1722,9 @@ private fun ProfileFirebaseAppointmentsSection(
                         )
                         Text(
                             text = strings.pick(
-                                "Synchronisation de vos rendez-vous Firebase...",
+                                "Synchronisation de vos rendez-vous...",
                                 "جاري مزامنة مواعيدك من السحابة...",
-                                "Syncing your Firebase appointments..."
+                                "Syncing your appointments..."
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.inkSecondary
@@ -1681,7 +1733,7 @@ private fun ProfileFirebaseAppointmentsSection(
                 }
             }
 
-            is FirestoreAppointmentsUiState.Error -> {
+            is CloudAppointmentsUiState.Error -> {
                 PremiumCard(
                     contentPadding = PaddingValues(16.dp),
                     modifier = Modifier
@@ -1704,7 +1756,7 @@ private fun ProfileFirebaseAppointmentsSection(
                 }
             }
 
-            is FirestoreAppointmentsUiState.Success -> {
+            is CloudAppointmentsUiState.Success -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1748,9 +1800,9 @@ private fun ProfileFirebaseAppointmentsSection(
                                 )
                             } else {
                                 strings.pick(
-                                    "Aucun rendez-vous passé dans votre historique Firebase.",
+                                    "Aucun rendez-vous passé dans votre historique.",
                                     "لا توجد مواعيد سابقة في سجلك السحابي.",
-                                    "No past appointments in your Firebase history yet."
+                                    "No past appointments in your history yet."
                                 )
                             },
                             style = MaterialTheme.typography.bodyMedium,
@@ -1865,7 +1917,7 @@ private fun ProfileFirebaseAppointmentsSection(
 
 @Composable
 private fun ProfileFirebaseFavoritesSection(
-    state: FirestoreFavoritesUiState,
+    state: CloudFavoritesUiState,
     firebaseUserEmail: String?,
     strings: BilingualStrings,
     onGoogleSignIn: () -> Unit,
@@ -1883,7 +1935,7 @@ private fun ProfileFirebaseFavoritesSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         PremiumSectionHeader(
-            eyebrow = strings.pick("SALONS FAVORIS FIRESTORE", "الصالونات المفضلة السحابية", "FIREBASE SAVED SALONS"),
+            eyebrow = strings.pick("SALONS FAVORIS", "الصالونات المفضلة", "SAVED SALONS"),
             title = strings.pick("Mes Salons Favoris", "صالوناتي المفضلة", "My Favorite Salons"),
             subtitle = if (!firebaseUserEmail.isNullOrBlank()) {
                 strings.pick(
@@ -1893,15 +1945,15 @@ private fun ProfileFirebaseFavoritesSection(
                 )
             } else {
                 strings.pick(
-                    "Sauvegardez vos instituts préférés dans Firestore avec Google",
-                    "احفظ صالوناتك المفضلة في السحابة باستخدام جوجل",
-                    "Save your preferred beauty salons to Firestore with Google Sign-In"
+                    "Gardez vos instituts préférés dans votre compte BEAUTIZY",
+                    "احفظ صالوناتك المفضلة في حسابك على BEAUTIZY",
+                    "Keep your preferred salons in your BEAUTIZY account"
                 )
             }
         )
 
         when (state) {
-            is FirestoreFavoritesUiState.Unauthenticated -> {
+            is CloudFavoritesUiState.Unauthenticated -> {
                 PremiumCard(
                     highlighted = true,
                     contentPadding = PaddingValues(16.dp),
@@ -1912,15 +1964,15 @@ private fun ProfileFirebaseFavoritesSection(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = strings.pick(
-                                "Connectez-vous avec Google pour retrouver vos salons favoris sur tous vos appareils.",
-                                "سجّل الدخول بجوجل للوصول إلى صالوناتك المفضلة من أي جهاز.",
-                                "Sign in with Google to sync your favorite beauty salons across devices."
+                                "Connectez-vous à votre compte BEAUTIZY pour retrouver vos salons favoris.",
+                                "سجّل الدخول إلى حسابك في BEAUTIZY للوصول إلى صالوناتك المفضلة.",
+                                "Sign in to your BEAUTIZY account to see your favorite salons."
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.inkSecondary
                         )
                         PremiumButton(
-                            text = strings.pick("Se connecter avec Google", "تسجيل الدخول بواسطة جوجل", "Sign in with Google"),
+                            text = strings.pick("Se connecter", "تسجيل الدخول", "Sign in"),
                             leadingIcon = Icons.Default.Favorite,
                             onClick = onGoogleSignIn,
                             style = PremiumButtonStyle.PRIMARY,
@@ -1933,7 +1985,7 @@ private fun ProfileFirebaseFavoritesSection(
                 }
             }
 
-            is FirestoreFavoritesUiState.Loading -> {
+            is CloudFavoritesUiState.Loading -> {
                 PremiumCard(
                     contentPadding = PaddingValues(18.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -1961,7 +2013,7 @@ private fun ProfileFirebaseFavoritesSection(
                 }
             }
 
-            is FirestoreFavoritesUiState.Error -> {
+            is CloudFavoritesUiState.Error -> {
                 PremiumCard(
                     contentPadding = PaddingValues(16.dp),
                     modifier = Modifier
@@ -1984,7 +2036,7 @@ private fun ProfileFirebaseFavoritesSection(
                 }
             }
 
-            is FirestoreFavoritesUiState.Success -> {
+            is CloudFavoritesUiState.Success -> {
                 if (state.favorites.isEmpty()) {
                     PremiumCard(
                         contentPadding = PaddingValues(16.dp),
@@ -1995,9 +2047,9 @@ private fun ProfileFirebaseFavoritesSection(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = strings.pick(
-                                    "Aucun salon favori enregistré dans Firestore pour le moment. Touchez le cœur sur une fiche salon pour l'ajouter.",
+                                    "Aucun salon favori enregistré pour le moment. Touchez le cœur sur une fiche salon pour l'ajouter.",
                                     "لا توجد صالونات مفضلة محفوظة في السحابة بعد. اضغط على القلب في بطاقة أي صالون لحفظه.",
-                                    "No favorite salons saved to Firestore yet. Tap the heart icon on any salon card to save it here."
+                                    "No favorite salons saved yet. Tap the heart icon on any salon card to save it here."
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.inkSecondary
@@ -2015,7 +2067,7 @@ private fun ProfileFirebaseFavoritesSection(
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        state.favorites.forEach { fav: FirestoreFavoriteSalon ->
+                        state.favorites.forEach { fav: CloudFavoriteSalon ->
                             val wilaya = AlgeriaGeoData.getWilayaByCode(fav.wilayaCode.toInt())
                             val localizedName = strings.pick(
                                 fav.establishmentNameFr,

@@ -736,7 +736,7 @@ data class UserPreferencesState(
     val selectedWilayaCode: Int = 31, // Oran default launch market
     val selectedCommuneCode: String = "3101", // Oran Centre
     val activeRole: String = "CUSTOMER", // "CUSTOMER", "PROFESSIONAL", "MERCHANT", "ADMIN"
-    // Security: "logged in" only reflects a real Firebase (Google) session.
+    // Security: "logged in" only reflects a real session on the BEAUTIZY server (hosted in Algeria).
     val isLoggedIn: Boolean = false,
     val userFullName: String = "Amira Benali",
     val userPhone: String = "+213 558 42 19 80",

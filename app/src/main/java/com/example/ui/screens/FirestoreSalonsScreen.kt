@@ -54,7 +54,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.Establishment
-import com.example.data.FirestoreEstablishmentRepository
+import com.example.data.EstablishmentFallback
 import com.example.data.filterEstablishments
 import com.example.ui.components.DefaultFirestoreBeautyCategories
 import com.example.ui.components.FirestoreCategoryFilterList
@@ -80,7 +80,6 @@ fun FirestoreSalonsScreen(
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
-    val context = LocalContext.current
 
     var internalSearchQuery by remember { mutableStateOf("") }
     var internalSelectedWilayaCode by remember { mutableStateOf<Int?>(null) }
@@ -138,24 +137,13 @@ fun FirestoreSalonsScreen(
     val (rawEstablishments, hasLoaded) = if (establishmentsOverride != null) {
         establishmentsOverride to true
     } else {
-        val repository = remember { FirestoreEstablishmentRepository(context) }
-        LaunchedEffect(Unit) {
-            repository.seedSampleEstablishmentsIfNeeded()
-        }
-        val state by produceState(
-            initialValue = emptyList<Establishment>() to false,
-            key1 = repository,
-            key2 = activeWilayaCode,
-            key3 = activeCategoryId
-        ) {
-            repository.observeEstablishmentsFiltered(
+        // Sans liste fournie : catalogue intégré à l'application, aucun appel réseau.
+        remember(activeWilayaCode, activeCategoryId) {
+            EstablishmentFallback.fallbackEstablishmentsForFilters(
                 wilayaCode = activeWilayaCode,
                 categoryId = activeCategoryId
-            ).collect { list ->
-                value = list to true
-            }
-        }
-        state
+            )
+        } to true
     }
 
     val displayedEstablishments = remember(rawEstablishments, activeSearchQuery, activeWilayaCode, activeCategoryId) {
@@ -180,7 +168,7 @@ fun FirestoreSalonsScreen(
             .padding(16.dp)
     ) {
         Text(
-            text = strings.pick("SALONS CLOUD (FIRESTORE)", "الصالونات السحابية", "CLOUD SALONS (FIRESTORE)"),
+            text = strings.pick("SALONS BEAUTIZY", "صالونات BEAUTIZY", "BEAUTIZY SALONS"),
             style = MaterialTheme.typography.labelMedium,
             color = colors.accentGoldInk,
             fontWeight = FontWeight.Bold
@@ -188,9 +176,9 @@ fun FirestoreSalonsScreen(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = strings.pick(
-                "Établissements de beauté synchronisés en temps réel depuis Firestore",
-                "المؤسسات المتزامنة في الوقت الفعلي من قاعدة بيانات Firestore",
-                "Real-time synchronized beauty establishments from Firestore"
+                "Établissements de beauté, données hébergées en Algérie",
+                "مؤسسات التجميل، بيانات مستضافة في الجزائر",
+                "Beauty establishments, data hosted in Algeria"
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.inkSecondary

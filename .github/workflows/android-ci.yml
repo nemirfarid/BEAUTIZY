@@ -1,10 +1,11 @@
 name: Android CI
 
 # Build + tests on GitHub-hosted runners (free for public repositories).
-# No secret is used: google-services.json is not present in CI, the app must build without it.
+# No secret is used. The app has no Google/Firebase service: user data stays in Algeria
+# (BEAUTIZY server hosted in Algeria, or local mode on the phone).
 on:
   push:
-    branches: [ "fix/**", "claude/**", "audit/**" ]
+    branches: [ "fix/**", "claude/**", "audit/**", "data-dz/**" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -16,9 +17,51 @@ concurrency:
   group: android-ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  POCKETBASE_VERSION: "0.40.6"
+
 jobs:
+  server-contract:
+    name: BEAUTIZY server rules (PocketBase contract tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Download PocketBase (checksum verified)
+        run: |
+          mkdir -p "$RUNNER_TEMP/pb" && cd "$RUNNER_TEMP/pb"
+          base="https://github.com/pocketbase/pocketbase/releases/download/v${POCKETBASE_VERSION}"
+          zip="pocketbase_${POCKETBASE_VERSION}_linux_amd64.zip"
+          curl -fsSL -o "$zip" "$base/$zip"
+          curl -fsSL -o checksums.txt "$base/checksums.txt"
+          grep " $zip\$" checksums.txt | sha256sum -c -
+          unzip -q "$zip" pocketbase
+      - name: Start PocketBase with the BEAUTIZY migrations
+        env:
+          PB_ADMIN_EMAIL: ci-admin@example.test
+          PB_ADMIN_PASSWORD: ci-only-throwaway-12345
+        run: |
+          PB="$RUNNER_TEMP/pb/pocketbase"
+          DATA="$RUNNER_TEMP/pb/pb_data"
+          "$PB" migrate up --dir "$DATA" --migrationsDir server/pocketbase/pb_migrations
+          "$PB" superuser upsert "$PB_ADMIN_EMAIL" "$PB_ADMIN_PASSWORD" --dir "$DATA"
+          nohup "$PB" serve --http 127.0.0.1:8090 --dir "$DATA" --migrationsDir server/pocketbase/pb_migrations > "$RUNNER_TEMP/pb/server.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8090/api/health && break; sleep 1; done
+      - name: Contract tests
+        env:
+          PB_URL: http://127.0.0.1:8090
+          PB_ADMIN_EMAIL: ci-admin@example.test
+          PB_ADMIN_PASSWORD: ci-only-throwaway-12345
+        run: node server/pocketbase/tests/contract.mjs
+      - name: Server log
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/pb/server.log" || true
+
   android:
-    name: App Check release check, build, unit tests
+    name: No Google services, build, unit tests, test APK
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -28,20 +71,20 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Compile release (Play Integrity App Check source set)
+      - name: No Firebase / Google service in the sources
+        run: |
+          if grep -rnE "com\.google\.firebase|com\.google\.android\.gms|googleid|androidx\.credentials" app/src --include=*.kt; then
+            echo "::error::Google/Firebase code found: user data must stay in Algeria"; exit 1
+          fi
+      - name: Compile release
         run: ./gradlew --no-configuration-cache --stacktrace compileReleaseKotlin
-      - name: Release classpath must not contain firebase-appcheck-debug
+      - name: Release classpath must not contain Firebase or Google Play services
         if: always()
         run: |
           ./gradlew --no-configuration-cache -q :app:dependencies --configuration releaseRuntimeClasspath > release-deps.txt
-          grep -n "firebase-appcheck" release-deps.txt || true
-          if grep -q "firebase-appcheck-debug" release-deps.txt; then echo "::error::firebase-appcheck-debug is on the release runtime classpath"; exit 1; fi
-          grep -q "firebase-appcheck-playintegrity" release-deps.txt || { echo "::error::Play Integrity provider missing from release"; exit 1; }
-      - name: App Check unit tests (release and debug)
-        if: always()
-        run: |
-          ./gradlew --no-configuration-cache testReleaseUnitTest --tests 'com.example.AppCheckReleaseProviderTest'
-          ./gradlew --no-configuration-cache testDebugUnitTest --tests 'com.example.AppCheckDebugProviderTest'
+          if grep -nE "com\.google\.firebase|com\.google\.android\.gms|googleid|credentials-play-services" release-deps.txt; then
+            echo "::error::Google/Firebase library on the release classpath"; exit 1
+          fi
       - name: Full debug unit tests (JVM + Robolectric)
         if: always()
         timeout-minutes: 30
@@ -62,6 +105,24 @@ jobs:
                           print(f"FAILED {tc.get('classname')}.{tc.get('name')}: {(x.get('message') or '')[:300]}")
           print(f"TESTS total={t} failures={f} errors={e} skipped={s}")
           PY
+      - name: Build test APK (local mode, no server)
+        run: |
+          # Throwaway debug key made on the runner: it signs a test build only.
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US" > /dev/null 2>&1
+          fi
+          ./gradlew --no-configuration-cache --stacktrace assembleDebug
+          mkdir -p test-apk
+          cp app/build/outputs/apk/debug/*.apk test-apk/BEAUTIZY-test-mode-local.apk
+          rm -f debug.keystore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BEAUTIZY-APK-test
+          path: test-apk/BEAUTIZY-test-mode-local.apk
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -18,8 +18,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.example.data.BeautizyCatalog
-import com.example.data.FirestoreAppointment
-import com.example.data.FirestoreAppointmentsUiState
+import com.example.data.CloudAppointment
+import com.example.data.CloudAppointmentsUiState
 import com.example.data.UserPreferencesState
 import com.example.ui.factory.DzRenderTier
 import com.example.ui.factory.DzThemePreset
@@ -105,7 +105,7 @@ class DzFirebaseSalonsProfileTest {
 
     @Test
     fun test02_profileSettings_firebaseAppointmentsUpcomingAndPastTabs() {
-        val upcomingAppt = FirestoreAppointment(
+        val upcomingAppt = CloudAppointment(
             id = "appt_up_1",
             userId = "uid_123",
             ticketCode = "VRO-5501",
@@ -118,7 +118,7 @@ class DzFirebaseSalonsProfileTest {
             priceDzd = 8500L,
             status = "UPCOMING"
         )
-        val pastAppt = FirestoreAppointment(
+        val pastAppt = CloudAppointment(
             id = "appt_past_1",
             userId = "uid_123",
             ticketCode = "VRO-4402",
@@ -157,13 +157,13 @@ class DzFirebaseSalonsProfileTest {
                     onOpenMerchantDashboard = {},
                     onOpenAdminModeration = {},
                     onOpenOnboarding = {},
-                    firestoreAppointmentsState = FirestoreAppointmentsUiState.Success(
+                    firestoreAppointmentsState = CloudAppointmentsUiState.Success(
                         upcoming = listOf(upcomingAppt),
                         past = listOf(pastAppt)
                     ),
                     firebaseUserEmail = "amira@beautizy.dz",
-                    onCancelFirestoreAppointment = { cancelledId = it },
-                    onRebookFirestoreAppointment = { rebookedId = it.id }
+                    onCancelCloudAppointment = { cancelledId = it },
+                    onRebookCloudAppointment = { rebookedId = it.id }
                 )
             }
         }
@@ -214,7 +214,7 @@ class DzFirebaseSalonsProfileTest {
                     onOpenMerchantDashboard = {},
                     onOpenAdminModeration = {},
                     onOpenOnboarding = {},
-                    firestoreAppointmentsState = FirestoreAppointmentsUiState.Unauthenticated,
+                    firestoreAppointmentsState = CloudAppointmentsUiState.Unauthenticated,
                     onFirebaseGoogleSignIn = { signInClicked = true }
                 )
             }

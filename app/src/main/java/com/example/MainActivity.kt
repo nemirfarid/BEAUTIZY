@@ -100,7 +100,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        configureAppCheck(this, intent)
         setContent {
             BeautizyAppRoot()
         }
@@ -272,7 +271,7 @@ fun BeautizyAppRoot(
             BeautizyScreen.MERCHANT_DASHBOARD -> strings.merchantSpaceTitle
             BeautizyScreen.ADMIN_MODERATION -> strings.adminModerationTitle
             BeautizyScreen.AI_BEAUTY_ASSISTANT -> strings.pick("Concierge Beauty AI", "مستشار الجمال الذكي", "Beauty AI Concierge")
-            BeautizyScreen.FIRESTORE_SALONS -> strings.pick("Salons Cloud (Firestore)", "الصالونات السحابية", "Cloud Salons (Firestore)")
+            BeautizyScreen.FIRESTORE_SALONS -> strings.pick("Salons BEAUTIZY", "صالونات BEAUTIZY", "BEAUTIZY Salons")
             BeautizyScreen.ONBOARDING -> strings.appName
         }
 
@@ -679,28 +678,21 @@ fun BeautizyAppRoot(
                         onOpenFirestoreSalons = { viewModel.openFirestoreSalons() },
                         firestoreAppointmentsState = firestoreAppointmentsState,
                         firebaseUserEmail = currentFirebaseEmail,
-                        onFirebaseGoogleSignIn = {
-                            viewModel.signInWithGoogle(
-                                context = context,
-                                onSuccess = {
-                                    viewModel.showFeedback(
-                                        strings.pick("Connecté avec Google", "تم تسجيل الدخول بجوجل", "Signed in with Google")
-                                    )
-                                },
+                        onFirebaseGoogleSignIn = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) },
                                 onError = { err -> viewModel.showFeedback(err) }
                             )
                         },
-                        onCancelFirestoreAppointment = { apptId ->
-                            viewModel.cancelFirestoreAppointment(apptId)
+                        onCancelCloudAppointment = { apptId ->
+                            viewModel.cancelCloudAppointment(apptId)
                         },
-                        onRebookFirestoreAppointment = { appt ->
-                            viewModel.rebookFromFirestoreAppointment(appt)
+                        onRebookCloudAppointment = { appt ->
+                            viewModel.rebookFromCloudAppointment(appt)
                         },
                         firestoreFavoritesState = firestoreFavoritesState,
                         onRemoveFirestoreFavorite = { estId ->
                             viewModel.removeFirestoreFavorite(estId)
                         },
-                        onOpenFirestoreFavoriteSalon = { estId ->
+                        onOpenCloudFavoriteSalon = { estId ->
                             viewModel.openEstablishmentDetail(estId)
                         }
                     )
@@ -710,10 +702,19 @@ fun BeautizyAppRoot(
                         strings = strings,
                         onSaveAccount = { name, phone, email -> viewModel.saveUserAccount(name, phone, email) },
                         onLogout = { viewModel.logoutUser(context) },
-                        onGoogleSignIn = {
-                            viewModel.signInWithGoogle(
-                                context = context,
-                                onSuccess = { viewModel.switchBottomTab(BeautizyScreen.PROFILE_SETTINGS) },
+                        isServerMode = viewModel.isServerMode,
+                        onServerSignIn = { email, password, fullName, createAccount ->
+                            viewModel.signInToServer(
+                                email = email,
+                                password = password,
+                                fullName = fullName,
+                                createAccount = createAccount,
+                                onSuccess = {
+                                    viewModel.showFeedback(
+                                        strings.pick("Connecté au serveur BEAUTIZY", "تم تسجيل الدخول إلى خادم BEAUTIZY", "Signed in to the BEAUTIZY server")
+                                    )
+                                    viewModel.switchBottomTab(BeautizyScreen.PROFILE_SETTINGS)
+                                },
                                 onError = { err -> viewModel.showFeedback(err) }
                             )
                         }

@@ -3,7 +3,6 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.AuthManager
 import com.example.data.AdminAuditLogEntity
 import com.example.data.AdminCategoryEntity
 import com.example.data.AdminUserEntity
@@ -50,20 +49,15 @@ import com.example.data.WilayaInfo
 import com.example.ui.factory.DzRenderTier
 import com.example.ui.factory.DzThemePreset
 import com.example.R
-import com.example.data.FirestoreAppointment
-import com.example.data.FirestoreAppointmentsRepository
-import com.example.data.FirestoreAppointmentsUiState
-import com.example.data.FirestoreEstablishmentRepository
-import com.example.data.FirestoreFavoriteSalon
-import com.example.data.FirestoreFavoritesRepository
-import com.example.data.FirestoreFavoritesUiState
+import com.example.data.CloudAppointment
+import com.example.data.CloudAppointmentsUiState
+import com.example.data.CloudFavoriteSalon
+import com.example.data.CloudFavoritesUiState
 import com.example.data.filterEstablishments
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
+import com.example.data.AppointmentDraft
+import com.example.data.DzBackend
+import com.example.data.DzBackendConfig
+import com.example.data.EstablishmentFallback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -106,7 +100,10 @@ enum class BeautizyScreen {
     FIRESTORE_SALONS
 }
 
-class BeautizyViewModel(application: Application) : AndroidViewModel(application) {
+class BeautizyViewModel @JvmOverloads constructor(
+    application: Application,
+    private val backendOverride: DzBackend? = null
+) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val database = BeautizyDatabase.getInstance(application)
     private val dao = database.dao()
@@ -282,52 +279,21 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     private val _latestBackupPreview = MutableStateFlow<BackupPreviewSummary?>(null)
     val latestBackupPreview: StateFlow<BackupPreviewSummary?> = _latestBackupPreview.asStateFlow()
 
-    private val isFirebaseAvailable: Boolean = try {
-        FirebaseApp.getApps(appContext).isNotEmpty() || FirebaseApp.initializeApp(appContext) != null
-    } catch (_: Throwable) {
-        false
-    }
+    /** Serveur BEAUTIZY hébergé en Algérie, ou mode local (aucun serveur). Jamais Google/Firebase. */
+    private val backend: DzBackend = backendOverride ?: DzBackendConfig.create(appContext)
 
-    private val firebaseAuth: FirebaseAuth? = if (isFirebaseAvailable) {
-        try { Firebase.auth } catch (_: Throwable) { null }
-    } else null
+    val isServerMode: Boolean get() = backend.isServerMode
 
-    private val firestoreDb: FirebaseFirestore? = if (isFirebaseAvailable) {
-        try {
-            FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
-        } catch (_: Throwable) {
-            null
-        }
-    } else null
-
-    private val firestoreEstRepo: FirestoreEstablishmentRepository? =
-        if (firestoreDb != null && firebaseAuth != null) {
-            FirestoreEstablishmentRepository(firestoreDb, firebaseAuth)
-        } else null
-
-    private val firestoreApptRepo: FirestoreAppointmentsRepository? =
-        if (firestoreDb != null && firebaseAuth != null) {
-            FirestoreAppointmentsRepository(firestoreDb, firebaseAuth)
-        } else null
-
-    private val firestoreFavRepo: FirestoreFavoritesRepository? =
-        if (firestoreDb != null && firebaseAuth != null) {
-            FirestoreFavoritesRepository(firestoreDb, firebaseAuth)
-        } else null
-
-    private val _currentFirebaseUid = MutableStateFlow(firebaseAuth?.currentUser?.uid)
+    private val _currentFirebaseUid = MutableStateFlow(backend.currentUser.value?.id)
     val currentFirebaseUid: StateFlow<String?> = _currentFirebaseUid.asStateFlow()
 
-    private val _currentFirebaseEmail = MutableStateFlow(firebaseAuth?.currentUser?.email)
+    private val _currentFirebaseEmail = MutableStateFlow(backend.currentUser.value?.email)
     val currentFirebaseEmail: StateFlow<String?> = _currentFirebaseEmail.asStateFlow()
 
     val firestoreEstablishments: StateFlow<List<Establishment>> =
-        (firestoreEstRepo?.observeEstablishments() ?: flowOf(BeautizyCatalog.establishments))
+        backend.observeEstablishments(null, null)
             .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
+                if (error is CancellationException) throw error
                 emit(BeautizyCatalog.establishments)
             }
             .stateIn(
@@ -354,16 +320,11 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         ) { wilayaCode, categoryId, query ->
             Triple(wilayaCode, categoryId, query)
         }.flatMapLatest { (wilayaCode, categoryId, query) ->
-            val baseFlow = firestoreEstRepo?.observeEstablishmentsFiltered(wilayaCode, categoryId)
-                ?: flowOf(FirestoreEstablishmentRepository.fallbackEstablishmentsForFilters(wilayaCode, categoryId))
-            baseFlow
+            backend.observeEstablishments(wilayaCode, categoryId)
                 .map { list -> filterEstablishments(list, query, wilayaCode, categoryId) }
                 .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val fallback = FirestoreEstablishmentRepository.fallbackEstablishmentsForFilters(wilayaCode, categoryId)
+                    if (error is CancellationException) throw error
+                    val fallback = EstablishmentFallback.fallbackEstablishmentsForFilters(wilayaCode, categoryId)
                     emit(filterEstablishments(fallback, query, wilayaCode, categoryId))
                 }
         }.stateIn(
@@ -373,29 +334,25 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val firestoreAppointmentsState: StateFlow<FirestoreAppointmentsUiState> =
+    val firestoreAppointmentsState: StateFlow<CloudAppointmentsUiState> =
         _currentFirebaseUid.flatMapLatest { uid ->
-            val repo = firestoreApptRepo
-            if (uid.isNullOrBlank() || repo == null) {
-                flowOf(FirestoreAppointmentsUiState.Unauthenticated)
+            if (uid.isNullOrBlank() || !backend.isServerMode) {
+                flowOf(CloudAppointmentsUiState.Unauthenticated)
             } else {
-                repo.observeUserAppointments(uid)
-                    .map<List<FirestoreAppointment>, FirestoreAppointmentsUiState> { list ->
-                        FirestoreAppointmentsUiState.Success(
+                backend.observeAppointments(uid)
+                    .map<List<CloudAppointment>, CloudAppointmentsUiState> { list ->
+                        CloudAppointmentsUiState.Success(
                             upcoming = list.filter { it.status == "UPCOMING" },
                             past = list.filter { it.status != "UPCOMING" }
                         )
                     }
-                    .onStart { emit(FirestoreAppointmentsUiState.Loading) }
+                    .onStart { emit(CloudAppointmentsUiState.Loading) }
                     .catch { error ->
-                        val firestoreError = generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-                        if (firestoreError == null && error is CancellationException) throw error
-                        val rootError = firestoreError ?: error
+                        if (error is CancellationException) throw error
+                        val rootError = error
                         emit(
-                            FirestoreAppointmentsUiState.Error(
-                                rootError.localizedMessage ?: "Failed to load Firebase appointments"
+                            CloudAppointmentsUiState.Error(
+                                rootError.localizedMessage ?: "Impossible de charger vos rendez-vous"
                             )
                         )
                     }
@@ -403,33 +360,29 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = if (firebaseAuth?.currentUser != null) {
-                FirestoreAppointmentsUiState.Loading
+            initialValue = if (backend.currentUser.value != null) {
+                CloudAppointmentsUiState.Loading
             } else {
-                FirestoreAppointmentsUiState.Unauthenticated
+                CloudAppointmentsUiState.Unauthenticated
             }
         )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val firestoreFavoritesState: StateFlow<FirestoreFavoritesUiState> =
+    val firestoreFavoritesState: StateFlow<CloudFavoritesUiState> =
         _currentFirebaseUid.flatMapLatest { uid ->
-            val repo = firestoreFavRepo
-            if (uid.isNullOrBlank() || repo == null) {
-                flowOf(FirestoreFavoritesUiState.Unauthenticated)
+            if (uid.isNullOrBlank() || !backend.isServerMode) {
+                flowOf(CloudFavoritesUiState.Unauthenticated)
             } else {
-                repo.observeUserFavorites(uid)
-                    .map<List<FirestoreFavoriteSalon>, FirestoreFavoritesUiState> { list ->
-                        FirestoreFavoritesUiState.Success(favorites = list)
+                backend.observeFavorites(uid)
+                    .map<List<CloudFavoriteSalon>, CloudFavoritesUiState> { list ->
+                        CloudFavoritesUiState.Success(favorites = list)
                     }
-                    .onStart { emit(FirestoreFavoritesUiState.Loading) }
+                    .onStart { emit(CloudFavoritesUiState.Loading) }
                     .catch { error ->
-                        val firestoreError = generateSequence(error) { it.cause }
-                            .filterIsInstance<FirebaseFirestoreException>()
-                            .firstOrNull()
-                        if (firestoreError == null && error is CancellationException) throw error
-                        val rootError = firestoreError ?: error
+                        if (error is CancellationException) throw error
+                        val rootError = error
                         emit(
-                            FirestoreFavoritesUiState.Error(
+                            CloudFavoritesUiState.Error(
                                 rootError.localizedMessage ?: "Failed to load saved salons"
                             )
                         )
@@ -438,10 +391,10 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = if (firebaseAuth?.currentUser != null) {
-                FirestoreFavoritesUiState.Loading
+            initialValue = if (backend.currentUser.value != null) {
+                CloudFavoritesUiState.Loading
             } else {
-                FirestoreFavoritesUiState.Unauthenticated
+                CloudFavoritesUiState.Unauthenticated
             }
         )
 
@@ -450,7 +403,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         firestoreFavoritesState
     ) { localFavs, fsState ->
         when (fsState) {
-            is FirestoreFavoritesUiState.Success -> fsState.favorites.map { it.establishmentId }.toSet()
+            is CloudFavoritesUiState.Success -> fsState.favorites.map { it.establishmentId }.toSet()
             else -> localFavs.filter { it.itemType == "ESTABLISHMENT" }.map { it.itemId }.toSet()
         }
     }.stateIn(
@@ -464,7 +417,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         firestoreFavoritesState
     ) { localFavs, fsState ->
         when (fsState) {
-            is FirestoreFavoritesUiState.Success -> {
+            is CloudFavoritesUiState.Success -> {
                 val nonSalonFavs = localFavs.filter { it.itemType != "ESTABLISHMENT" }
                 val salonFavs = fsState.favorites.map { fav ->
                     FavoriteEntity(itemId = fav.establishmentId, itemType = "ESTABLISHMENT")
@@ -479,18 +432,15 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         initialValue = emptyList()
     )
 
-    private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
-        val user = auth.currentUser
-        _currentFirebaseUid.value = user?.uid
-        _currentFirebaseEmail.value = user?.email
-        if (user == null) {
-            // The local "logged in" flag ends with the Firebase session.
-            viewModelScope.launch { prefsRepo.setLoggedIn(false) }
-        }
-        if (user != null) {
-            viewModelScope.launch {
-                firestoreEstRepo?.seedSampleEstablishmentsIfNeeded()
-                firestoreApptRepo?.seedInitialUserAppointmentsIfEmpty(user.uid)
+    private fun observeBackendSession() {
+        viewModelScope.launch {
+            backend.currentUser.collect { user ->
+                _currentFirebaseUid.value = user?.id
+                _currentFirebaseEmail.value = user?.email
+                if (user == null && backend.isServerMode) {
+                    // Le drapeau local « connecté » suit la session du serveur.
+                    prefsRepo.setLoggedIn(false)
+                }
             }
         }
     }
@@ -502,7 +452,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     )
 
     init {
-        firebaseAuth?.addAuthStateListener(authStateListener)
+        observeBackendSession()
         viewModelScope.launch {
             prefsRepo.preferencesFlow.collect { prefs ->
                 latestPersistedPrefs = prefs
@@ -510,11 +460,6 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             }
         }
         seedInitialDemoRecordsIfNeeded()
-    }
-
-    override fun onCleared() {
-        firebaseAuth?.removeAuthStateListener(authStateListener)
-        super.onCleared()
     }
 
     private fun seedInitialDemoRecordsIfNeeded() {
@@ -1210,32 +1155,32 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 dao.insertFavorite(FavoriteEntity(itemId = establishment.id, itemType = "ESTABLISHMENT"))
             }
             val lang = userPrefs.value.languageCode
-            if (firebaseAuth?.currentUser != null && firestoreFavRepo != null) {
+            if (backend.currentUser.value != null) {
                 val result = if (isCurrentlyFavorite) {
-                    firestoreFavRepo.removeFavorite(establishment.id)
+                    backend.removeFavorite(establishment.id)
                 } else {
-                    firestoreFavRepo.addFavorite(establishment)
+                    backend.addFavorite(establishment)
                 }
                 if (result.isSuccess) {
                     showFeedback(
                         if (isCurrentlyFavorite) {
                             when (lang) {
                                 "ar" -> "تمت إزالة الصالون من المفضلة السحابية"
-                                "en" -> "Salon removed from Firestore favorites"
-                                else -> "Salon retiré de vos favoris Firestore"
+                                "en" -> "Salon removed from your BEAUTIZY account"
+                                else -> "Salon retiré des favoris de votre compte BEAUTIZY"
                             }
                         } else {
                             when (lang) {
                                 "ar" -> "تم حفظ الصالون في ملفك السحابي"
-                                "en" -> "Salon saved to your Firestore profile"
-                                else -> "Salon enregistré dans votre profil Firestore"
+                                "en" -> "Salon saved to your BEAUTIZY account (server in Algeria)"
+                                else -> "Salon enregistré dans votre compte BEAUTIZY (serveur en Algérie)"
                             }
                         }
                     )
                 } else {
                     showFeedback(
                         result.exceptionOrNull()?.localizedMessage
-                            ?: "Erreur de synchronisation Firestore"
+                            ?: "Erreur de synchronisation avec le serveur"
                     )
                 }
             } else {
@@ -1248,9 +1193,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                         }
                     } else {
                         when (lang) {
-                            "ar" -> "تم الحفظ محلياً • سجّل الدخول بجوجل للمزامنة مع السحابة"
-                            "en" -> "Saved locally • Sign in with Google in Profile to sync"
-                            else -> "Enregistré localement • Connectez-vous avec Google dans Profil pour synchroniser"
+                            "ar" -> "تم الحفظ على هذا الهاتف"
+                            "en" -> "Saved on this phone"
+                            else -> "Enregistré sur ce téléphone"
                         }
                     }
                 )
@@ -1261,7 +1206,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     fun removeFirestoreFavorite(establishmentId: String) {
         viewModelScope.launch {
             dao.deleteFavorite(establishmentId)
-            val res = firestoreFavRepo?.removeFavorite(establishmentId)
+            val res = if (backend.currentUser.value != null) backend.removeFavorite(establishmentId) else null
             val lang = userPrefs.value.languageCode
             if (res?.isSuccess == true) {
                 showFeedback(
@@ -1272,7 +1217,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     }
                 )
             } else if (res != null && res.isFailure) {
-                showFeedback(res.exceptionOrNull()?.localizedMessage ?: "Erreur lors de la suppression Firestore")
+                showFeedback(res.exceptionOrNull()?.localizedMessage ?: "Erreur lors de la suppression sur le serveur")
             }
         }
     }
@@ -1338,8 +1283,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 actorRole = "CUSTOMER",
                 payloadSummary = "$ticketCode (${service.nameFr} - $effectivePrice DA)"
             )
-            if (firebaseAuth?.currentUser != null) {
-                firestoreApptRepo?.createAppointment(
+            if (backend.currentUser.value != null) {
+                backend.createAppointment(AppointmentDraft(
                     ticketCode = ticketCode,
                     establishmentId = establishment.id,
                     establishmentNameFr = establishment.nameFr,
@@ -1354,31 +1299,30 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     dateLabel = dateLabel,
                     timeSlot = timeSlot,
                     priceDzd = effectivePrice.toLong(),
-                    status = "UPCOMING",
                     notes = resolvedNotes
-                )
+                ))
             }
         }
     }
 
-    fun cancelFirestoreAppointment(appointmentId: String) {
+    fun cancelCloudAppointment(appointmentId: String) {
         viewModelScope.launch {
-            val res = firestoreApptRepo?.updateAppointmentStatus(appointmentId, "CANCELLED")
-            if (res?.isSuccess == true) {
+            val res = backend.cancelAppointment(appointmentId)
+            if (res.isSuccess) {
                 showFeedback(
                     when (userPrefs.value.languageCode) {
-                        "ar" -> "تم إلغاء الموعد في السحابة"
-                        "en" -> "Appointment cancelled in Firebase"
-                        else -> "Rendez-vous annulé dans Firebase"
+                        "ar" -> "تم إلغاء الموعد على الخادم"
+                        "en" -> "Appointment cancelled on the server"
+                        else -> "Rendez-vous annulé sur le serveur"
                     }
                 )
             } else {
-                showFeedback(res?.exceptionOrNull()?.localizedMessage ?: "Erreur lors de l'annulation Firebase")
+                showFeedback(res.exceptionOrNull()?.localizedMessage ?: "Erreur lors de l'annulation")
             }
         }
     }
 
-    fun rebookFromFirestoreAppointment(appt: FirestoreAppointment) {
+    fun rebookFromCloudAppointment(appt: CloudAppointment) {
         val srvId = appt.serviceId.ifBlank { BeautizyCatalog.services.first().id }
         val estId = appt.establishmentId.ifBlank { BeautizyCatalog.establishments.first().id }
         startBookingForService(estId, srvId)
@@ -1564,13 +1508,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun logoutUser(context: android.content.Context? = null) {
+    fun logoutUser(@Suppress("UNUSED_PARAMETER") context: android.content.Context? = null) {
         viewModelScope.launch {
-            if (context != null) {
-                AuthManager(context).signOut()
-            } else {
-                firebaseAuth?.signOut()
-            }
+            backend.signOut()
             prefsRepo.updateAccount(
                 isLoggedIn = false,
                 fullName = "Invité BEAUTIZY DZ",
@@ -1580,22 +1520,35 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun signInWithGoogle(context: android.content.Context, onSuccess: () -> Unit, onError: (String) -> Unit) {
+    /**
+     * Connexion (ou création de compte) sur le serveur BEAUTIZY hébergé en Algérie.
+     * En mode local, renvoie une erreur claire : rien n'est envoyé.
+     */
+    fun signInToServer(
+        email: String,
+        password: String,
+        fullName: String,
+        createAccount: Boolean,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
         viewModelScope.launch {
-            val authManager = AuthManager(context)
-            val result = authManager.signInWithGoogle()
-            if (result.isSuccess) {
-                val email = authManager.getCurrentUserEmail() ?: "user@beautizy.dz"
-                val name = authManager.getCurrentUserName() ?: "Membre VIP BEAUTIZY"
+            val result = if (createAccount) {
+                backend.signUp(email, password, fullName)
+            } else {
+                backend.signIn(email, password)
+            }
+            val user = result.getOrNull()
+            if (user != null) {
                 prefsRepo.updateAccount(
                     isLoggedIn = true,
-                    fullName = name,
-                    phone = "+213 555 00 00 00",
-                    email = email
+                    fullName = user.name.ifBlank { fullName.ifBlank { "Membre BEAUTIZY" } },
+                    phone = userPrefs.value.userPhone,
+                    email = user.email.ifBlank { email }
                 )
                 withContext(Dispatchers.Main) { onSuccess() }
             } else {
-                val err = result.exceptionOrNull()?.localizedMessage ?: "Échec de l'authentification Google"
+                val err = result.exceptionOrNull()?.localizedMessage ?: "Échec de la connexion au serveur BEAUTIZY"
                 withContext(Dispatchers.Main) { onError(err) }
             }
         }

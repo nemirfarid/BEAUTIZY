@@ -116,7 +116,7 @@ fun AiBeautyAssistantScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Votre directeur artistique et expert beauté personnel propulsé par Gemini",
+                    text = "Assistant en pause : il reviendra avec un modèle hébergé en Algérie",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkSecondary,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center

@@ -12,8 +12,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import com.example.data.AlgeriaGeoData
 import com.example.data.BeautizyCatalog
-import com.example.data.FirestoreEstablishmentDoc
-import com.example.data.FirestoreEstablishmentRepository
+import com.example.data.CloudEstablishmentDoc
+import com.example.data.EstablishmentFallback
 import com.example.data.filterEstablishments
 import com.example.data.filterEstablishmentsByQueryAndWilaya
 import com.example.ui.factory.DzRenderTier
@@ -42,7 +42,7 @@ class DzFirestoreSalonSearchTest {
 
         // Generate one test salon per Algerian wilaya (01..58)
         val all58Salons = AlgeriaGeoData.allWilayas.map { wilaya ->
-            FirestoreEstablishmentDoc(
+            CloudEstablishmentDoc(
                 id = "est_w_${wilaya.codeStr}",
                 nameFr = "Salon ${wilaya.nameFr}",
                 nameAr = "صالون ${wilaya.nameAr}",
@@ -98,14 +98,14 @@ class DzFirestoreSalonSearchTest {
         // Verify fallback helper filters cleanly
         assertEquals(
             BeautizyCatalog.establishments.size,
-            FirestoreEstablishmentRepository.fallbackEstablishmentsForWilaya(null).size
+            EstablishmentFallback.fallbackEstablishmentsForWilaya(null).size
         )
         assertTrue(
-            FirestoreEstablishmentRepository.fallbackEstablishmentsForWilaya(25)
+            EstablishmentFallback.fallbackEstablishmentsForWilaya(25)
                 .all { it.wilayaCode == 25 }
         )
         assertTrue(
-            FirestoreEstablishmentRepository.fallbackEstablishmentsForWilaya(58).isEmpty()
+            EstablishmentFallback.fallbackEstablishmentsForWilaya(58).isEmpty()
         )
     }
 
@@ -226,7 +226,7 @@ class DzFirestoreSalonSearchTest {
 
     @Test
     fun test05_filterEstablishmentsByBeautyCategoriesAndFirestoreDocMapping() {
-        val customDoc = FirestoreEstablishmentDoc(
+        val customDoc = CloudEstablishmentDoc(
             id = "est_firestore_skincare",
             nameFr = "Atelier Derma Oran",
             wilayaCode = 31L,
@@ -250,7 +250,7 @@ class DzFirestoreSalonSearchTest {
         assertTrue(hairResults.isNotEmpty())
         assertTrue(hairResults.all { it.categoryIds.contains("cat_coiffure") })
 
-        val nailsFallback = FirestoreEstablishmentRepository.fallbackEstablishmentsForFilters(
+        val nailsFallback = EstablishmentFallback.fallbackEstablishmentsForFilters(
             wilayaCode = null,
             categoryId = "cat_onglerie"
         )

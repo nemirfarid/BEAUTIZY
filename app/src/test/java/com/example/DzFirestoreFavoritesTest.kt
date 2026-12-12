@@ -13,8 +13,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.example.data.BeautizyCatalog
-import com.example.data.FirestoreFavoriteSalon
-import com.example.data.FirestoreFavoritesUiState
+import com.example.data.CloudFavoriteSalon
+import com.example.data.CloudFavoritesUiState
 import com.example.data.UserPreferencesState
 import com.example.ui.factory.DzRenderTier
 import com.example.ui.factory.DzThemePreset
@@ -43,7 +43,7 @@ class DzFirestoreFavoritesTest {
         val key = BeautizyCatalog.resolveDrawableKey(sample.heroImageRes)
         assertEquals(sample.heroImageRes, BeautizyCatalog.resolveDrawable(key))
 
-        val saved = FirestoreFavoriteSalon(
+        val saved = CloudFavoriteSalon(
             id = "est_alger_hydra_luxe",
             userId = "uid_user_1",
             establishmentId = "est_alger_hydra_luxe",
@@ -121,7 +121,7 @@ class DzFirestoreFavoritesTest {
 
     @Test
     fun test03_profileSettings_displaysSavedFirestoreFavoritesAndSupportsOpenAndRemove() {
-        val fav1 = FirestoreFavoriteSalon(
+        val fav1 = CloudFavoriteSalon(
             id = "est_oran_vero_akid",
             userId = "uid_123",
             establishmentId = "est_oran_vero_akid",
@@ -161,9 +161,9 @@ class DzFirestoreFavoritesTest {
                     onOpenMerchantDashboard = {},
                     onOpenAdminModeration = {},
                     onOpenOnboarding = {},
-                    firestoreFavoritesState = FirestoreFavoritesUiState.Success(favorites = favoritesList),
+                    firestoreFavoritesState = CloudFavoritesUiState.Success(favorites = favoritesList),
                     firebaseUserEmail = "amira@beautizy.dz",
-                    onOpenFirestoreFavoriteSalon = { openedSalonId = it },
+                    onOpenCloudFavoriteSalon = { openedSalonId = it },
                     onRemoveFirestoreFavorite = { id ->
                         removedSalonId = id
                         favoritesList = favoritesList.filterNot { it.establishmentId == id }
@@ -216,7 +216,7 @@ class DzFirestoreFavoritesTest {
                     onOpenMerchantDashboard = {},
                     onOpenAdminModeration = {},
                     onOpenOnboarding = {},
-                    firestoreFavoritesState = FirestoreFavoritesUiState.Unauthenticated,
+                    firestoreFavoritesState = CloudFavoritesUiState.Unauthenticated,
                     onFirebaseGoogleSignIn = { signInClicked = true }
                 )
             }
