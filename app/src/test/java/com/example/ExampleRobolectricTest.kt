@@ -72,7 +72,8 @@ class ExampleRobolectricTest {
         AlgeriaGeoData.clearImportedOverlay()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("BEAUTIZY DZ", appName)
+        // Release: "BEAUTIZY DZ"; debug test build: "BEAUTIZY Test DZ".
+        assertEquals(true, appName in setOf("BEAUTIZY DZ", "BEAUTIZY Test DZ"))
 
         // 1. Verify all 58 Algerian Wilayas and 1,541 official APC communes
         assertEquals(58, AlgeriaGeoData.allWilayas.size)
