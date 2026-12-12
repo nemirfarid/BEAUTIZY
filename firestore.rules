@@ -142,7 +142,10 @@ service cloud.firestore {
 
     match /establishments/{establishmentId} {
       allow get, list: if true;
-      allow create, update: if isAuthenticated() && isValidId(establishmentId) && isValidEstablishment(incoming());
+      // Only an account with the custom claim admin == true (set from the Firebase
+      // Admin SDK or console) can create or edit salons. Normal users read only.
+      allow create, update: if isAuthenticated() && request.auth.token.admin == true &&
+        isValidId(establishmentId) && isValidEstablishment(incoming());
       allow delete: if false;
     }
 

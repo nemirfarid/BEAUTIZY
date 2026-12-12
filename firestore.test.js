@@ -171,33 +171,42 @@ test("Cross-user isolation: Bob cannot read or modify Alice's appointments", asy
   );
 });
 
-test("Authenticated user: can seed establishment with categoryIds and query by categoryIds", async () => {
+test("Admin can seed establishment with categoryIds; normal user cannot write establishments but can query", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const adminDb = testEnv.authenticatedContext("admin_789", { admin: true }).firestore();
   const now = new Date(Date.now() - 2000);
+  const salon = {
+    nameFr: "Institut Éclat Oran",
+    wilayaCode: 31,
+    communeNameFr: "Oran",
+    addressFr: "Front de Mer, Oran",
+    categoryIds: ["cat_coiffure", "cat_visage", "cat_onglerie", "cat_hammam"],
+    rating: 4.9,
+    reviewCount: 40,
+    phone: "+213 41 11 22 33",
+    startingPriceDzd: 2500,
+    heroDrawableKey: "salon_luxury_spa",
+    updatedAt: now,
+  };
+
+  // A normal signed-in user can no longer create or edit salons.
+  await assertFails(aliceDb.collection("establishments").doc("est_cat_test").set(salon));
 
   await assertSucceeds(
-    aliceDb.collection("establishments").doc("est_cat_test").set({
-      nameFr: "Institut Éclat Oran",
-      wilayaCode: 31,
-      communeNameFr: "Oran",
-      addressFr: "Front de Mer, Oran",
-      categoryIds: ["cat_coiffure", "cat_visage", "cat_onglerie", "cat_hammam"],
-      rating: 4.9,
-      reviewCount: 40,
-      phone: "+213 41 11 22 33",
-      startingPriceDzd: 2500,
-      heroDrawableKey: "salon_luxury_spa",
-      updatedAt: now,
-    })
+    adminDb.collection("establishments").doc("est_cat_test").set(salon)
+  );
+
+  await assertFails(
+    aliceDb.collection("establishments").doc("est_cat_test").set({ ...salon, rating: 1 })
   );
 
   await assertSucceeds(
     aliceDb.collection("establishments").where("categoryIds", "array-contains", "cat_visage").get()
   );
 
-  // Reject oversized categoryIds array (>10)
+  // Reject oversized categoryIds array (>10), even for an admin
   await assertFails(
-    aliceDb.collection("establishments").doc("est_cat_bad").set({
+    adminDb.collection("establishments").doc("est_cat_bad").set({
       nameFr: "Salon Invalid",
       wilayaCode: 16,
       communeNameFr: "Alger",
