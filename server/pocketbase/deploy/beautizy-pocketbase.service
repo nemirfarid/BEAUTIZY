@@ -1,0 +1,20 @@
+[Unit]
+Description=Serveur BEAUTIZY (PocketBase)
+After=network.target
+
+[Service]
+User=beautizy
+Group=beautizy
+WorkingDirectory=/opt/beautizy
+ExecStart=/opt/beautizy/pocketbase serve --http 127.0.0.1:8090 --dir /opt/beautizy/pb_data --migrationsDir /opt/beautizy/pb_migrations
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/beautizy/pb_data /opt/beautizy/backups
+PrivateTmp=true
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

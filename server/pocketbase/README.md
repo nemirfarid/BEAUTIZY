@@ -14,24 +14,33 @@ Aucun service Google ne reçoit de données utilisateur.
   - `users` : collection de comptes intégrée à PocketBase (e-mail + mot de passe).
 - `tests/contract.mjs` : 31 vérifications des règles, lancées par le CI à chaque envoi.
 
-## Mise en service (quand l'hébergeur est choisi)
+## Mise en service chez ICOSNET (hébergeur choisi)
 
-1. Louer un VPS Linux chez un hébergeur dont le centre de données est en Algérie.
-2. Copier le binaire PocketBase (version 0.40.6) et le dossier `pb_migrations` sur le serveur.
-3. Lancer : `./pocketbase serve --http 127.0.0.1:8090 --migrationsDir ./pb_migrations`
-   derrière un proxy HTTPS (Caddy ou Nginx) avec un nom de domaine en `.dz` ou `.com.dz`.
-4. Ouvrir `https://<domaine>/_/` pour créer le compte administrateur (interface graphique)
+À commander par le propriétaire du projet (rien n'est commandé automatiquement) :
+- un **VPS Linux ICOSNET**, offre « VPS S » (1 vCPU, 4 Go, 80 Go) suffisante pour démarrer,
+  système Debian 12 ou Ubuntu 24.04, centre de données Alger ou Oran ;
+- un **nom de domaine** (par exemple `api.<votre-nom>.dz`) qui pointe vers l'adresse IP du VPS.
+
+Installation, une fois connecté en root au VPS :
+1. Copier ce dossier `server/pocketbase` sur le VPS.
+2. Lancer `bash deploy/install.sh api.<votre-nom>.dz`.
+   Le script installe PocketBase 0.40.6 (empreinte vérifiée), le service système,
+   le HTTPS avec Caddy, une sauvegarde quotidienne et le pare-feu (SSH et HTTPS seulement).
+3. Ouvrir `https://api.<votre-nom>.dz/_/` pour créer le compte administrateur
    et ajouter les salons.
-5. Construire l'app avec l'adresse du serveur :
-   `./gradlew assembleRelease -Pbeautizy.backendUrl=https://<domaine>`
+4. Construire l'app avec cette adresse :
+   `./gradlew assembleRelease -Pbeautizy.backendUrl=https://api.<votre-nom>.dz`
    ou, dans GitHub, la variable `BEAUTIZY_BACKEND_URL` pour le workflow « Android release build ».
 
 Sans adresse, l'app fonctionne en **mode local** : tout reste sur le téléphone.
+Le certificat HTTPS est délivré par une autorité publique (Let's Encrypt) : aucune donnée
+des utilisatrices ne lui est envoyée.
 
 ## Sauvegardes
 
-Tout est dans le dossier `pb_data` (base SQLite). Le sauvegarder chaque jour
-**sur un autre stockage situé lui aussi en Algérie** (snapshot de l'hébergeur ou second serveur).
+Tout est dans le dossier `pb_data` (base SQLite). `deploy/backup.sh` en fait une copie chaque jour
+à 3 h 30 sur le VPS (14 jours gardés). Copier aussi ces sauvegardes **sur un autre stockage situé
+en Algérie** (snapshot ICOSNET ou second serveur).
 PocketBase propose aussi des sauvegardes dans son interface d'administration.
 
 ## Limites connues
