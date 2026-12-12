@@ -62,7 +62,7 @@ jobs:
                           print(f"FAILED {tc.get('classname')}.{tc.get('name')}: {(x.get('message') or '')[:300]}")
           print(f"TESTS total={t} failures={f} errors={e} skipped={s}")
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: reports
