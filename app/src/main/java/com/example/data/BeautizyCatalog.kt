@@ -1420,3 +1420,60 @@ object BeautizyCatalog {
         }
     }
 }
+
+/**
+ * What one salon offers. A salon shows only its own services and its own team: it never borrows
+ * those of another salon. A salon with nothing published shows nothing to book.
+ */
+object SalonOffer {
+    /** Time slots offered when a salon has not listed its team: the booking goes to the salon itself. */
+    val SALON_TEAM_SLOTS = listOf("09:30", "11:00", "14:00", "16:00")
+
+    fun services(establishmentId: String, customServices: List<CustomServiceEntity>): List<ServiceOffering> {
+        val published = customServices
+            .filter { it.isAvailable && it.establishmentId == establishmentId }
+            .map {
+                ServiceOffering(
+                    id = "custom_${it.id}",
+                    establishmentId = establishmentId,
+                    categoryId = it.categoryId,
+                    nameFr = it.nameFr,
+                    nameAr = it.nameAr,
+                    nameEn = it.nameFr,
+                    descriptionFr = "Prestation publiée par le salon",
+                    descriptionAr = "خدمة منشورة من طرف الصالون",
+                    descriptionEn = "Service published by salon",
+                    durationMinutes = it.durationMinutes,
+                    priceDzd = it.priceDzd,
+                    isPopular = true
+                )
+            }
+        return published + BeautizyCatalog.services.filter { it.establishmentId == establishmentId }
+    }
+
+    fun professionals(establishmentId: String): List<ProfessionalProfile> =
+        BeautizyCatalog.professionals.filter { it.establishmentId == establishmentId }
+
+    /** Stands for "any member of this salon's team" when the salon lists nobody. */
+    fun salonTeam(establishment: Establishment): ProfessionalProfile = ProfessionalProfile(
+        id = "team_${establishment.id}",
+        establishmentId = establishment.id,
+        nameFr = "Équipe du salon",
+        nameAr = "فريق الصالون",
+        nameEn = "Salon team",
+        titleFr = "Le salon choisit la personne disponible",
+        titleAr = "يختار الصالون الشخص المتاح",
+        titleEn = "The salon picks who is available",
+        bioFr = "",
+        bioAr = "",
+        bioEn = "",
+        experienceYears = 0,
+        rating = 0.0,
+        reviewCount = 0,
+        specialtiesFr = emptyList(),
+        specialtiesAr = emptyList(),
+        specialtiesEn = emptyList(),
+        availableSlots = SALON_TEAM_SLOTS,
+        imageRes = establishment.heroImageRes
+    )
+}

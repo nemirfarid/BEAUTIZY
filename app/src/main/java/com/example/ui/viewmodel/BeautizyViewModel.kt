@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import com.example.AuthManager
 import com.example.data.AdminAuditLogEntity
 import com.example.data.DemoDataPolicy
@@ -40,6 +41,7 @@ import com.example.data.ReportExportManager
 import com.example.data.RestoreExecutionResult
 import com.example.data.RestoreStrategy
 import com.example.data.RoleSecurityManager
+import com.example.data.SalonOffer
 import com.example.data.SecurityCheckResult
 import com.example.data.ServiceOffering
 import com.example.data.SupplierEntity
@@ -141,23 +143,53 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         )
     )
 
-    val appointments: StateFlow<List<AppointmentEntity>> = dao.getAllAppointments().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    // V5: each list below shows the data of the account in use ("" = nobody signed in),
+    // and merchant lists only the shop it manages. Lazy: _currentFirebaseUid is declared further down.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val appointments: StateFlow<List<AppointmentEntity>> by lazy {
+        _currentFirebaseUid.flatMapLatest { uid -> dao.getAppointmentsForOwner(uid.orEmpty()) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
 
-    val favorites: StateFlow<List<FavoriteEntity>> = dao.getAllFavorites().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    /** Bookings made at the salon this professional manages. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val salonAppointments: StateFlow<List<AppointmentEntity>> by lazy {
+        prefsRepo.preferencesFlow.map { it.ownedEstablishmentId }
+            .flatMapLatest { estId -> dao.getAppointmentsForEstablishment(estId) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyList()
+            )
+    }
 
-    val cartItems: StateFlow<List<CartItemEntity>> = dao.getAllCartItems().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val favorites: StateFlow<List<FavoriteEntity>> by lazy {
+        _currentFirebaseUid.flatMapLatest { uid -> dao.getFavoritesForOwner(uid.orEmpty()) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val cartItems: StateFlow<List<CartItemEntity>> by lazy {
+        _currentFirebaseUid.flatMapLatest { uid -> dao.getCartItemsForOwner(uid.orEmpty()) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
+
+    /** (account, shop) pair the merchant lists are filtered by. */
+    private val merchantScope by lazy {
+        combine(_currentFirebaseUid, prefsRepo.preferencesFlow) { uid, prefs ->
+            uid.orEmpty() to prefs.ownedMerchantShopId
+        }
+    }
 
     val customProServices: StateFlow<List<CustomServiceEntity>> = dao.getCustomProServices().stateIn(
         scope = viewModelScope,
@@ -184,29 +216,67 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     }
 
     // --- V2 Flows: Orders, Merchant, Pro, National Admin ---
+    /** Every order on the device: national admin console only. */
     val orders: StateFlow<List<OrderEntity>> = dao.getAllOrders().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
 
+    /** Marketplace orders placed by the account in use. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val customerOrders: StateFlow<List<OrderEntity>> by lazy {
+        _currentFirebaseUid.flatMapLatest { uid -> dao.getCustomerOrders(uid.orEmpty()) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
+
+    /** Orders handled by the merchant's shop (its till sales and the Marketplace orders it received). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val shopOrders: StateFlow<List<OrderEntity>> by lazy {
+        merchantScope.flatMapLatest { (uid, shop) -> dao.getShopOrders(uid, shop) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
+
+    /** Public Marketplace catalogue: the products of every shop (customers filter on isActive). */
     val merchantProducts: StateFlow<List<MerchantProductEntity>> = dao.getAllMerchantProducts().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
 
-    val suppliers: StateFlow<List<SupplierEntity>> = dao.getAllSuppliers().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    /** Stock of the merchant's own shop. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val shopProducts: StateFlow<List<MerchantProductEntity>> by lazy {
+        merchantScope.flatMapLatest { (uid, shop) -> dao.getShopProducts(uid, shop) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
 
-    val merchantTransactions: StateFlow<List<MerchantTransactionEntity>> = dao.getAllMerchantTransactions().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val suppliers: StateFlow<List<SupplierEntity>> by lazy {
+        merchantScope.flatMapLatest { (uid, shop) -> dao.getShopSuppliers(uid, shop) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val merchantTransactions: StateFlow<List<MerchantTransactionEntity>> by lazy {
+        merchantScope.flatMapLatest { (uid, shop) -> dao.getShopTransactions(uid, shop) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
 
     val proProfile: StateFlow<ProProfileEntity?> = dao.getProProfile().stateIn(
         scope = viewModelScope,
@@ -503,6 +573,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             viewModelScope.launch { prefsRepo.setLoggedIn(false) }
         }
         if (user != null) {
+            viewModelScope.launch { claimRowsWrittenBeforeAccounts(user.uid) }
             viewModelScope.launch {
                 firestoreEstRepo?.seedSampleEstablishmentsIfNeeded()
                 firestoreApptRepo?.seedInitialUserAppointmentsIfEmpty(user.uid)
@@ -525,6 +596,24 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             }
         }
         seedInitialDemoRecordsIfNeeded()
+    }
+
+    /**
+     * Before V5 nothing on the phone was tied to an account. The first account signed in after
+     * the update keeps those bookings, favorites, cart, orders and shop data, once; later accounts
+     * start empty and never see them.
+     */
+    internal suspend fun claimRowsWrittenBeforeAccounts(uid: String) {
+        if (uid.isBlank() || !prefsRepo.claimLegacyRowsOnce()) return
+        database.withTransaction {
+            dao.claimUnownedAppointments(uid)
+            dao.claimUnownedFavorites(uid)
+            dao.claimUnownedCartItems(uid)
+            dao.claimUnownedOrders(uid)
+            dao.claimUnownedProducts(uid)
+            dao.claimUnownedSuppliers(uid)
+            dao.claimUnownedTransactions(uid)
+        }
     }
 
     override fun onCleared() {
@@ -1170,9 +1259,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     fun openEstablishmentDetail(establishmentId: String) {
         _selectedEstablishmentId.value = establishmentId
-        val firstService = BeautizyCatalog.services.firstOrNull { it.establishmentId == establishmentId }
-            ?: BeautizyCatalog.services.first()
-        _selectedServiceIdForBooking.value = firstService.id
+        // The salon's own first service, or none: never another salon's.
+        val firstService = SalonOffer.services(establishmentId, customProServices.value).firstOrNull()
+        _selectedServiceIdForBooking.value = firstService?.id.orEmpty()
         navigateTo(BeautizyScreen.ESTABLISHMENT_DETAIL)
     }
 
@@ -1192,9 +1281,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         if (proId != null) {
             _selectedProfessionalId.value = proId
         } else {
-            val matchingPro = BeautizyCatalog.professionals.firstOrNull { it.establishmentId == establishmentId }
-                ?: BeautizyCatalog.professionals.first()
-            _selectedProfessionalId.value = matchingPro.id
+            // No listed team: the booking goes to the salon's team as a whole.
+            val matchingPro = SalonOffer.professionals(establishmentId).firstOrNull()
+            _selectedProfessionalId.value = matchingPro?.id ?: "team_$establishmentId"
         }
         navigateTo(BeautizyScreen.BOOKING_WIZARD)
     }
@@ -1212,9 +1301,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val current = favorites.value.any { it.itemId == itemId }
             if (current) {
-                dao.deleteFavorite(itemId)
+                dao.deleteFavoriteForOwner(currentOwnerUid(), itemId)
             } else {
-                dao.insertFavorite(FavoriteEntity(itemId = itemId, itemType = itemType))
+                dao.insertFavorite(FavoriteEntity(itemId = itemId, itemType = itemType, ownerUid = currentOwnerUid()))
             }
         }
     }
@@ -1223,9 +1312,11 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val isCurrentlyFavorite = favoriteSalonIds.value.contains(establishment.id)
             if (isCurrentlyFavorite) {
-                dao.deleteFavorite(establishment.id)
+                dao.deleteFavoriteForOwner(currentOwnerUid(), establishment.id)
             } else {
-                dao.insertFavorite(FavoriteEntity(itemId = establishment.id, itemType = "ESTABLISHMENT"))
+                dao.insertFavorite(
+                    FavoriteEntity(itemId = establishment.id, itemType = "ESTABLISHMENT", ownerUid = currentOwnerUid())
+                )
             }
             val lang = userPrefs.value.languageCode
             if (firebaseAuth?.currentUser != null && firestoreFavRepo != null) {
@@ -1278,7 +1369,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     fun removeFirestoreFavorite(establishmentId: String) {
         viewModelScope.launch {
-            dao.deleteFavorite(establishmentId)
+            dao.deleteFavoriteForOwner(currentOwnerUid(), establishmentId)
             val res = firestoreFavRepo?.removeFavorite(establishmentId)
             val lang = userPrefs.value.languageCode
             if (res?.isSuccess == true) {
@@ -1332,7 +1423,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     priceDzd = effectivePrice,
                     status = "UPCOMING",
                     customerPhone = userPrefs.value.userPhone,
-                    notes = resolvedNotes
+                    notes = resolvedNotes,
+                    ownerUid = currentOwnerUid()
                 )
             )
             prefsRepo.addLoyaltyPoints((effectivePrice / 100).coerceAtLeast(10))
@@ -1399,27 +1491,18 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun rebookFromFirestoreAppointment(appt: FirestoreAppointment) {
-        val srvId = appt.serviceId.ifBlank { BeautizyCatalog.services.first().id }
-        val estId = appt.establishmentId.ifBlank { BeautizyCatalog.establishments.first().id }
-        startBookingForService(estId, srvId)
+        if (appt.establishmentId.isBlank()) {
+            showFeedback("Ce rendez-vous ne précise pas le salon : choisissez-le dans la recherche.")
+            return
+        }
+        startBookingForService(appt.establishmentId, appt.serviceId)
     }
 
     fun rescheduleAppointment(appointmentId: Int, newDateLabel: String, newTimeSlot: String, newNotes: String) {
         viewModelScope.launch {
             val latestPrefs = prefsRepo.preferencesFlow.first()
-            val targetAppt = dao.getAllAppointments().first().find { it.id == appointmentId }
-            val check = if (BusinessRole.fromCode(latestPrefs.activeRole) == BusinessRole.PROFESSIONAL) {
-                RoleSecurityManager.checkPermission(latestPrefs, ProtectedPermission.PRO_MANAGE_OWN_APPOINTMENTS)
-            } else {
-                RoleSecurityManager.checkCustomerAppointmentOwnership(
-                    prefs = latestPrefs,
-                    appointmentCustomerPhone = targetAppt?.customerPhone.orEmpty()
-                )
-            }
-            if (check is SecurityCheckResult.Denied) {
-                showFeedback(check.messageForLang(latestPrefs.languageCode))
-                return@launch
-            }
+            val targetAppt = dao.getAppointmentById(appointmentId)
+            if (!mayManageAppointment(latestPrefs, targetAppt)) return@launch
             dao.updateAppointmentSchedule(appointmentId, newDateLabel, newTimeSlot, newNotes)
             dao.insertNotification(
                 NotificationEntity(
@@ -1440,26 +1523,54 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     fun completeAppointment(appointmentId: Int) {
         viewModelScope.launch {
             verifyPrivilegedAction(permission = ProtectedPermission.PRO_MANAGE_OWN_APPOINTMENTS) ?: return@launch
+            val latestPrefs = prefsRepo.preferencesFlow.first()
+            val targetAppt = dao.getAppointmentById(appointmentId)
+            if (targetAppt == null || targetAppt.establishmentId != latestPrefs.ownedEstablishmentId) {
+                showFeedback(appointmentNotYoursMessage(latestPrefs.languageCode))
+                return@launch
+            }
             dao.updateAppointmentStatus(appointmentId, "COMPLETED")
         }
+    }
+
+    /**
+     * A professional manages the bookings of the salon they own; a customer manages only the
+     * bookings made from their own account (and with their phone number, as before).
+     */
+    private fun mayManageAppointment(prefs: UserPreferencesState, appt: AppointmentEntity?): Boolean {
+        val isPro = BusinessRole.fromCode(prefs.activeRole) == BusinessRole.PROFESSIONAL
+        val check = if (isPro) {
+            RoleSecurityManager.checkPermission(prefs, ProtectedPermission.PRO_MANAGE_OWN_APPOINTMENTS)
+        } else {
+            RoleSecurityManager.checkCustomerAppointmentOwnership(
+                prefs = prefs,
+                appointmentCustomerPhone = appt?.customerPhone.orEmpty()
+            )
+        }
+        if (check is SecurityCheckResult.Denied) {
+            showFeedback(check.messageForLang(prefs.languageCode))
+            return false
+        }
+        val owned = when {
+            appt == null -> false
+            isPro -> appt.establishmentId == prefs.ownedEstablishmentId
+            else -> appt.ownerUid == currentOwnerUid()
+        }
+        if (!owned) showFeedback(appointmentNotYoursMessage(prefs.languageCode))
+        return owned
+    }
+
+    private fun appointmentNotYoursMessage(lang: String): String = when (lang) {
+        "ar" -> "هذا الموعد لا يخص حسابك أو صالونك"
+        "en" -> "This booking does not belong to your account or salon"
+        else -> "Ce rendez-vous n'appartient pas à votre compte ou à votre salon"
     }
 
     fun cancelAppointment(appointmentId: Int) {
         viewModelScope.launch {
             val latestPrefs = prefsRepo.preferencesFlow.first()
-            val targetAppt = dao.getAllAppointments().first().find { it.id == appointmentId }
-            val check = if (BusinessRole.fromCode(latestPrefs.activeRole) == BusinessRole.PROFESSIONAL) {
-                RoleSecurityManager.checkPermission(latestPrefs, ProtectedPermission.PRO_MANAGE_OWN_APPOINTMENTS)
-            } else {
-                RoleSecurityManager.checkCustomerAppointmentOwnership(
-                    prefs = latestPrefs,
-                    appointmentCustomerPhone = targetAppt?.customerPhone.orEmpty()
-                )
-            }
-            if (check is SecurityCheckResult.Denied) {
-                showFeedback(check.messageForLang(latestPrefs.languageCode))
-                return@launch
-            }
+            val targetAppt = dao.getAppointmentById(appointmentId)
+            if (!mayManageAppointment(latestPrefs, targetAppt)) return@launch
             dao.updateAppointmentStatus(appointmentId, "CANCELLED")
         }
     }
@@ -1472,18 +1583,22 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 showFeedback("Stock max atteint (${stockItem.stockQuantity})")
                 return@launch
             }
-            dao.upsertCartItem(CartItemEntity(productId = productId, quantity = currentQty + 1))
+            dao.upsertCartItem(
+                CartItemEntity(productId = productId, quantity = currentQty + 1, ownerUid = currentOwnerUid())
+            )
         }
     }
 
     fun updateCartQuantity(productId: String, newQty: Int) {
         viewModelScope.launch {
             if (newQty <= 0) {
-                dao.deleteCartItem(productId)
+                dao.deleteCartItemForOwner(currentOwnerUid(), productId)
             } else {
+                // The cart never asks for more than the stock; the shopper is told when it is capped.
                 val stockItem = merchantProducts.value.find { it.productId == productId }
                 val capped = if (stockItem != null) newQty.coerceAtMost(stockItem.stockQuantity) else newQty
-                dao.upsertCartItem(CartItemEntity(productId = productId, quantity = capped))
+                if (capped < newQty) showFeedback("Stock max atteint (${stockItem?.stockQuantity})")
+                dao.upsertCartItem(CartItemEntity(productId = productId, quantity = capped, ownerUid = currentOwnerUid()))
             }
         }
     }
@@ -1524,13 +1639,16 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     private fun showCommerceError(error: Throwable) {
         val text = when (error) {
             is CommerceOperations.CommerceError.InsufficientStock ->
-                "Stock insuffisant pour ${error.productName} (${error.available} disponible(s)). Commande non enregistrée."
+                "Stock insuffisant pour ${error.productName} : ${error.requested} demandé(s), ${error.available} disponible(s). Rien n'a été enregistré."
             is CommerceOperations.CommerceError.ProductUnavailable ->
-                "Un produit du panier n'est plus disponible. Commande non enregistrée."
+                "Un produit n'est plus disponible dans cette boutique. Rien n'a été enregistré."
             is CommerceOperations.CommerceError.EmptyCart -> "Panier vide."
             is CommerceOperations.CommerceError.NothingDue -> "Aucun montant dû à ce fournisseur."
             is CommerceOperations.CommerceError.InvalidAmount -> "Montant invalide."
             is CommerceOperations.CommerceError.SupplierNotFound -> "Fournisseur introuvable."
+            is CommerceOperations.CommerceError.MixedShops ->
+                "Votre panier contient des produits de plusieurs boutiques : passez une commande par boutique."
+            is CommerceOperations.CommerceError.OrderNotFound -> "Commande introuvable pour votre boutique."
             else -> "Opération annulée : rien n'a été enregistré."
         }
         _snackbarMessage.value = text
@@ -1831,7 +1949,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 discountDzd = discountDzd,
                 wilayaCode = latestPrefs.selectedWilayaCode,
                 communeName = AlgeriaGeoData.getWilayaByCode(latestPrefs.selectedWilayaCode).nameFr,
-                ownerUid = currentOwnerUid()
+                ownerUid = currentOwnerUid(),
+                shopId = latestPrefs.ownedMerchantShopId
             ).onSuccess { outcome -> prefsRepo.addLoyaltyPoints(outcome.loyaltyPoints) }
                 .onFailure { error -> showCommerceError(error) }
         }
@@ -1870,7 +1989,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     minStockAlert = 5,
                     drawableKey = "elixir",
                     isActive = true,
-                    isDemoRecord = false
+                    isDemoRecord = false,
+                    ownerUid = currentOwnerUid(),
+                    shopId = latestPrefs.ownedMerchantShopId
                 )
             )
             SyncArchitectureManager.enqueueLocalOperation(
@@ -1892,8 +2013,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.MERCHANT_MANAGE_OWN_STOCK_AND_PRICES,
                 targetShopId = latestPrefs.ownedMerchantShopId
             ) ?: return@launch
-            val updated = (product.stockQuantity + delta).coerceAtLeast(0)
-            dao.updateProductStock(product.productId, updated)
+            val current = ownShopProduct(product.productId, latestPrefs) ?: return@launch
+            val updated = (current.stockQuantity + delta).coerceAtLeast(0)
+            dao.updateProductStock(current.productId, updated)
         }
     }
 
@@ -1904,6 +2026,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.MERCHANT_MANAGE_OWN_STOCK_AND_PRICES,
                 targetShopId = latestPrefs.ownedMerchantShopId
             ) ?: return@launch
+            ownShopProduct(productId, latestPrefs) ?: return@launch
             dao.updateProductPrice(productId, newPrice.coerceAtLeast(100))
         }
     }
@@ -1915,8 +2038,22 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.MERCHANT_MANAGE_OWN_ORDERS_AND_SUPPLIERS,
                 targetShopId = latestPrefs.ownedMerchantShopId
             ) ?: return@launch
-            dao.updateOrderStatus(orderId, newStatus)
+            commerce.updateOrderStatus(
+                orderId = orderId,
+                newStatus = newStatus,
+                ownerUid = currentOwnerUid(),
+                shopId = latestPrefs.ownedMerchantShopId
+            ).onFailure { error -> showCommerceError(error) }
         }
+    }
+
+    /** The product, if it belongs to this account's shop; otherwise the merchant is told and null is returned. */
+    private suspend fun ownShopProduct(productId: String, prefs: UserPreferencesState): MerchantProductEntity? {
+        val product = dao.getMerchantProductById(productId)?.takeIf {
+            it.ownerUid == currentOwnerUid() && (it.shopId == prefs.ownedMerchantShopId || it.shopId.isEmpty())
+        }
+        if (product == null) showFeedback("Ce produit n'appartient pas à votre boutique.")
+        return product
     }
 
     fun addSupplier(name: String, phone: String, wilayaCode: Int, specialty: String, balanceDzd: Int) {
@@ -1933,7 +2070,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     wilayaCode = wilayaCode,
                     specialty = specialty.trim(),
                     balanceDzd = balanceDzd.coerceAtLeast(0),
-                    isDemoRecord = false
+                    isDemoRecord = false,
+                    ownerUid = currentOwnerUid(),
+                    shopId = latestPrefs.ownedMerchantShopId
                 )
             )
         }
@@ -1947,7 +2086,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 targetShopId = latestPrefs.ownedMerchantShopId
             ) ?: return@launch
             // The amount typed is recorded as is (no 500 DA minimum) and never more than what is owed.
-            commerce.paySupplier(supplier.id, paymentDzd)
+            commerce.paySupplier(supplier.id, paymentDzd, currentOwnerUid(), latestPrefs.ownedMerchantShopId)
                 .onFailure { error -> showCommerceError(error) }
         }
     }
@@ -1965,7 +2104,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     category = category.ifBlank { if (type == "REVENUE") "Recette" else "Dépense" },
                     description = description.ifBlank { "Opération caisse" },
                     amountDzd = amountDzd.coerceAtLeast(100),
-                    referenceCode = "${if (type == "REVENUE") "REC" else "DEP"}-${(1000..9999).random()}"
+                    referenceCode = "${if (type == "REVENUE") "REC" else "DEP"}-${(1000..9999).random()}",
+                    ownerUid = currentOwnerUid(),
+                    shopId = latestPrefs.ownedMerchantShopId
                 )
             )
         }
@@ -1983,20 +2124,20 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     "CSV" -> ReportExportManager.exportCsv(
                         context = appContext,
                         transactions = merchantTransactions.value,
-                        products = merchantProducts.value,
-                        orders = orders.value
+                        products = shopProducts.value,
+                        orders = shopOrders.value
                     )
                     "Z_REPORT" -> ReportExportManager.exportDailyZReport(
                         context = appContext,
                         transactions = merchantTransactions.value,
-                        products = merchantProducts.value,
-                        orders = orders.value
+                        products = shopProducts.value,
+                        orders = shopOrders.value
                     )
                     else -> ReportExportManager.exportTxt(
                         context = appContext,
                         transactions = merchantTransactions.value,
-                        products = merchantProducts.value,
-                        orders = orders.value
+                        products = shopProducts.value,
+                        orders = shopOrders.value
                     )
                 }
             }

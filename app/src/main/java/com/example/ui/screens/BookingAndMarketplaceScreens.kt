@@ -76,6 +76,7 @@ import com.example.data.FavoriteEntity
 import com.example.data.MerchantProductEntity
 import com.example.data.OrderEntity
 import com.example.data.ProGalleryEntity
+import com.example.data.SalonOffer
 import com.example.data.ProfessionalProfile
 import com.example.data.RitualPack
 import com.example.data.ServiceOffering
@@ -135,27 +136,9 @@ fun EstablishmentDetailScreen(
     val lightInk = DzPaletteRegistry.BeautyLuxuryDark.inkPrimary
 
     var activeTab by remember { mutableIntStateOf(0) }
-    val catalogServices = BeautizyCatalog.services.filter { it.establishmentId == establishment.id }
-        .ifEmpty { BeautizyCatalog.services.take(3) }
-    val extraServices = customProServices.filter { it.isAvailable }.map {
-        ServiceOffering(
-            id = "custom_${it.id}",
-            establishmentId = establishment.id,
-            categoryId = it.categoryId,
-            nameFr = it.nameFr,
-            nameAr = it.nameAr,
-            nameEn = it.nameFr,
-            descriptionFr = "Prestation publiée par le salon",
-            descriptionAr = "خدمة منشورة من طرف الصالون",
-            descriptionEn = "Service published by salon",
-            durationMinutes = it.durationMinutes,
-            priceDzd = it.priceDzd,
-            isPopular = true
-        )
-    }
-    val allServices = extraServices + catalogServices
-    val stylists = BeautizyCatalog.professionals.filter { it.establishmentId == establishment.id }
-        .ifEmpty { BeautizyCatalog.professionals }
+    // Only this salon's own services and team (never another salon's as a filler).
+    val allServices = SalonOffer.services(establishment.id, customProServices)
+    val stylists = SalonOffer.professionals(establishment.id)
 
     LazyColumn(
         modifier = Modifier
@@ -944,15 +927,37 @@ fun BookingWizardScreen(
     strings: BilingualStrings,
     onBookingConfirmed: (ServiceOffering, Establishment, ProfessionalProfile, String, String, String) -> Unit,
     onNavigateToAppointments: () -> Unit,
-    onBookingConfirmedWithPromo: ((ServiceOffering, Establishment, ProfessionalProfile, String, String, String, Int, String) -> Unit)? = null
+    onBookingConfirmedWithPromo: ((ServiceOffering, Establishment, ProfessionalProfile, String, String, String, Int, String) -> Unit)? = null,
+    customProServices: List<CustomServiceEntity> = emptyList()
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
 
-    val services = BeautizyCatalog.services.filter { it.establishmentId == establishment.id }
-        .ifEmpty { BeautizyCatalog.services }
-    val stylists = BeautizyCatalog.professionals.filter { it.establishmentId == establishment.id }
-        .ifEmpty { BeautizyCatalog.professionals }
+    // Only this salon's own services and team. Without a listed team, the booking goes to the salon.
+    val services = SalonOffer.services(establishment.id, customProServices)
+    val stylists = SalonOffer.professionals(establishment.id).ifEmpty { listOf(SalonOffer.salonTeam(establishment)) }
+    if (services.isEmpty()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.canvasBackground)
+                .padding(24.dp)
+                .testTag("booking_no_services"),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = strings.pick(
+                    "Ce salon n'a pas encore publié de prestation à réserver.",
+                    "لم ينشر هذا الصالون بعد أي خدمة للحجز.",
+                    "This salon has not published a service to book yet."
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.inkPrimary,
+                textAlign = TextAlign.Center
+            )
+        }
+        return
+    }
 
     var selectedService by remember {
         mutableStateOf(services.find { it.id == initialServiceId } ?: services.first())

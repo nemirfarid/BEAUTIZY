@@ -65,7 +65,7 @@ class ProductionHardeningTest {
         dbFile.delete()
     }
 
-    private fun product(id: String, price: Int, stock: Int) = MerchantProductEntity(
+    private fun product(id: String, price: Int, stock: Int, owner: String = "", shop: String = "") = MerchantProductEntity(
         productId = id,
         sku = "SKU-$id",
         categoryId = "pcat_serums",
@@ -79,7 +79,9 @@ class ProductionHardeningTest {
         stockQuantity = stock,
         minStockAlert = 1,
         drawableKey = "elixir",
-        isDemoRecord = false
+        isDemoRecord = false,
+        ownerUid = owner,
+        shopId = shop
     )
 
     private fun orderRequest(owner: String = "uid_a") = CommerceOperations.MarketplaceOrderRequest(
@@ -100,8 +102,8 @@ class ProductionHardeningTest {
         val dao = db.dao()
         dao.upsertMerchantProduct(product("p1", 1000, 5))
         dao.upsertMerchantProduct(product("p2", 2000, 1))
-        dao.upsertCartItem(CartItemEntity("p1", 2))
-        dao.upsertCartItem(CartItemEntity("p2", 3)) // only 1 in stock
+        dao.upsertCartItem(CartItemEntity("p1", 2, ownerUid = "uid_a"))
+        dao.upsertCartItem(CartItemEntity("p2", 3, ownerUid = "uid_a")) // only 1 in stock
 
         val result = commerce.placeMarketplaceOrder(orderRequest())
 
@@ -118,7 +120,7 @@ class ProductionHardeningTest {
     fun marketplaceOrderUsesDatabasePricesAndWritesEverythingTogether() = runBlocking {
         val dao = db.dao()
         dao.upsertMerchantProduct(product("p1", 1000, 5))
-        dao.upsertCartItem(CartItemEntity("p1", 2))
+        dao.upsertCartItem(CartItemEntity("p1", 2, ownerUid = "uid_a"))
 
         val outcome = commerce.placeMarketplaceOrder(orderRequest()).getOrThrow()
 
@@ -128,7 +130,9 @@ class ProductionHardeningTest {
         val order = dao.getAllOrders().first().single()
         assertEquals(outcome.orderCode, order.orderCode)
         assertEquals(2400, order.totalDzd)
-        assertEquals(2400, dao.getAllMerchantTransactions().first().single().amountDzd)
+        assertEquals("uid_a", order.ownerUid)
+        // Cash on delivery: nothing is earned until the order is delivered.
+        assertTrue(dao.getAllMerchantTransactions().first().isEmpty())
         assertTrue(dao.getCartItemsNow().isEmpty())
         assertEquals("uid_a", dao.getAllNotificationsNow().single().ownerUid)
         assertEquals("uid_a", dao.getAllSyncOutboxItemsNow().single().ownerUid)
@@ -139,25 +143,38 @@ class ProductionHardeningTest {
         val dao = db.dao()
         dao.upsertMerchantProduct(product("p1", 500, 100))
         val codes = (1..30).map {
-            dao.upsertCartItem(CartItemEntity("p1", 1))
+            dao.upsertCartItem(CartItemEntity("p1", 1, ownerUid = "uid_a"))
             commerce.placeMarketplaceOrder(orderRequest()).getOrThrow().orderCode
         }
         assertEquals(codes.size, codes.toSet().size)
     }
 
     @Test
-    fun posSaleCapsAtStockAndIsRecordedOnce() = runBlocking {
+    fun posSaleOverStockIsRefusedAndWithinStockIsRecordedOnce() = runBlocking {
         val dao = db.dao()
-        dao.upsertMerchantProduct(product("p1", 1000, 2))
-        val outcome = commerce.recordPosSale(
-            basket = mapOf("p1" to 5),
-            customerName = "",
-            customerPhone = "",
-            discountDzd = 0,
-            wilayaCode = 31,
-            communeName = "Oran",
-            ownerUid = "uid_m"
-        ).getOrThrow()
+        dao.upsertMerchantProduct(product("p1", 1000, 2, owner = "uid_m", shop = "shop_1"))
+        fun sell(qty: Int) = runBlocking {
+            commerce.recordPosSale(
+                basket = mapOf("p1" to qty),
+                customerName = "",
+                customerPhone = "",
+                discountDzd = 0,
+                wilayaCode = 31,
+                communeName = "Oran",
+                ownerUid = "uid_m",
+                shopId = "shop_1"
+            )
+        }
+
+        val refused = sell(5).exceptionOrNull()
+        assertTrue(refused is CommerceOperations.CommerceError.InsufficientStock)
+        assertEquals(2, (refused as CommerceOperations.CommerceError.InsufficientStock).available)
+        assertEquals(5, refused.requested)
+        assertEquals(2, dao.getMerchantProductById("p1")!!.stockQuantity)
+        assertTrue(dao.getAllOrders().first().isEmpty())
+        assertTrue(dao.getAllMerchantTransactions().first().isEmpty())
+
+        val outcome = sell(2).getOrThrow()
         assertEquals(2000, outcome.totalDzd)
         assertEquals(0, dao.getMerchantProductById("p1")!!.stockQuantity)
         assertEquals(1, dao.getAllOrders().first().size)
@@ -220,7 +237,7 @@ class ProductionHardeningTest {
     @Test
     fun backupCoversAllTablesAndReplaceRestoresThem() = runBlocking {
         val dao = db.dao()
-        dao.upsertCartItem(CartItemEntity("p1", 2))
+        dao.upsertCartItem(CartItemEntity("p1", 2, ownerUid = "uid_a"))
         dao.insertNotification(
             NotificationEntity(
                 titleFr = "Notif", titleAr = "", messageFr = "", messageAr = "",
@@ -256,7 +273,7 @@ class ProductionHardeningTest {
             database = db
         )
         assertTrue(res is RestoreExecutionResult.Success)
-        assertEquals(1, dao.getCartItemsNow().size)
+        assertEquals("uid_a", dao.getCartItemsNow().single().ownerUid)
         assertEquals("uid_a", dao.getAllNotificationsNow().single().ownerUid)
         assertEquals(1, dao.getAllProProfilesNow().size)
         assertEquals(1, dao.getAllProTeamMembers().first().size)

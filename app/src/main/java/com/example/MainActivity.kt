@@ -63,6 +63,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AlgeriaGeoData
 import com.example.data.BeautizyCatalog
 import com.example.data.BeautyProduct
+import com.example.data.SalonOffer
 import com.example.ui.components.VeroTopBar
 import com.example.ui.factory.DzRenderTier
 import com.example.ui.factory.LocalDzDesignTokens
@@ -130,6 +131,10 @@ fun BeautizyAppRoot(
 
     // V2 Persistent Flows
     val orders by viewModel.orders.collectAsStateWithLifecycle()
+    val customerOrders by viewModel.customerOrders.collectAsStateWithLifecycle()
+    val shopOrders by viewModel.shopOrders.collectAsStateWithLifecycle()
+    val shopProducts by viewModel.shopProducts.collectAsStateWithLifecycle()
+    val salonAppointments by viewModel.salonAppointments.collectAsStateWithLifecycle()
     val merchantProducts by viewModel.merchantProducts.collectAsStateWithLifecycle()
     val suppliers by viewModel.suppliers.collectAsStateWithLifecycle()
     val merchantTransactions by viewModel.merchantTransactions.collectAsStateWithLifecycle()
@@ -484,12 +489,13 @@ fun BeautizyAppRoot(
 
                     BeautizyScreen.ESTABLISHMENT_DETAIL -> {
                         val est = viewModel.resolveEstablishment(selectedEstablishmentId)
-                        val defaultServiceId = BeautizyCatalog.services.firstOrNull { it.establishmentId == est.id }?.id
-                            ?: BeautizyCatalog.services.first().id
+                        // The salon's own first service; none means there is nothing to book directly.
+                        val defaultServiceId = SalonOffer.services(est.id, customProServices).firstOrNull()?.id
                         EstablishmentDetailScreen(
                             establishment = est,
                             customProServices = customProServices,
-                            proGallery = proGallery,
+                            // The local photo gallery belongs to the salon this professional owns only.
+                            proGallery = if (est.id == userPrefs.ownedEstablishmentId) proGallery else emptyList(),
                             strings = strings,
                             isFavorite = favoriteSalonIds.contains(est.id),
                             onToggleFavorite = { viewModel.toggleFavorite(est.id, "ESTABLISHMENT") },
@@ -498,27 +504,36 @@ fun BeautizyAppRoot(
                             },
                             onOpenProfessional = { viewModel.openProfessionalDetail(it) },
                             onOpenFullGallery = { viewModel.openPhotoGallery(est.id) },
-                            onDirectBook = { viewModel.startBookingForService(est.id, defaultServiceId) }
+                            onDirectBook = defaultServiceId?.let { srvId ->
+                                { viewModel.startBookingForService(est.id, srvId) }
+                            }
                         )
                     }
 
                     BeautizyScreen.PRO_PROFILE_DETAIL -> {
                         val pro = BeautizyCatalog.professionals.find { it.id == selectedProfessionalId }
-                            ?: BeautizyCatalog.professionals.first()
-                        ProfessionalProfileScreen(
-                            professional = pro,
-                            strings = strings,
-                            onBookWithPro = { estId ->
-                                val srv = BeautizyCatalog.services.firstOrNull { it.establishmentId == estId }
-                                    ?: BeautizyCatalog.services.first()
-                                viewModel.startBookingForService(estId, srv.id, pro.id)
-                            }
-                        )
+                        if (pro == null) {
+                            // Unknown professional: go back rather than show someone else's profile.
+                            LaunchedEffect(selectedProfessionalId) { viewModel.navigateBack() }
+                        } else {
+                            ProfessionalProfileScreen(
+                                professional = pro,
+                                strings = strings,
+                                onBookWithPro = { estId ->
+                                    val srv = SalonOffer.services(estId, customProServices).firstOrNull()
+                                    if (srv != null) {
+                                        viewModel.startBookingForService(estId, srv.id, pro.id)
+                                    } else {
+                                        viewModel.openEstablishmentDetail(estId)
+                                    }
+                                }
+                            )
+                        }
                     }
 
                     BeautizyScreen.PHOTO_GALLERY -> PhotoGalleryScreen(
                         strings = strings,
-                        proGallery = proGallery
+                        proGallery = if (selectedEstablishmentId == userPrefs.ownedEstablishmentId) proGallery else emptyList()
                     )
 
                     BeautizyScreen.BOOKING_WIZARD -> {
@@ -528,6 +543,7 @@ fun BeautizyAppRoot(
                             initialServiceId = selectedServiceIdForBooking,
                             initialProId = selectedProfessionalId,
                             strings = strings,
+                            customProServices = customProServices,
                             onBookingConfirmed = { srv, establishment, pro, date, time, notes ->
                                 viewModel.confirmBooking(srv, establishment, pro, date, time, notes)
                             },
@@ -614,7 +630,7 @@ fun BeautizyAppRoot(
                     BeautizyScreen.CART_CHECKOUT -> CartCheckoutScreen(
                         cartItems = cartItems,
                         merchantProducts = merchantProducts,
-                        orders = orders,
+                        orders = customerOrders,
                         selectedWilayaCode = userPrefs.selectedWilayaCode,
                         selectedCommuneName = strings.pick(currentCommune.nameFr, currentCommune.nameAr, currentCommune.nameEn),
                         strings = strings,
@@ -671,7 +687,7 @@ fun BeautizyAppRoot(
                         onDzRenderTierChange = { viewModel.setDzRenderTier(it) },
                         onResetDzRenderTierAuto = { viewModel.resetDzRenderTierToAuto() },
                         appointmentsCount = appointments.size,
-                        ordersCount = orders.size,
+                        ordersCount = customerOrders.size,
                         cartCount = cartCount,
                         onOpenAppointments = { viewModel.switchBottomTab(BeautizyScreen.APPOINTMENTS) },
                         onOpenCart = { viewModel.navigateTo(BeautizyScreen.CART_CHECKOUT) },
@@ -721,8 +737,8 @@ fun BeautizyAppRoot(
 
                     BeautizyScreen.PRO_DASHBOARD -> ProDashboardScreen(
                         strings = strings,
-                        appointments = appointments,
-                        customServices = customProServices,
+                        appointments = salonAppointments,
+                        customServices = customProServices.filter { it.establishmentId == userPrefs.ownedEstablishmentId },
                         proProfile = proProfile,
                         proTeam = proTeamMembers,
                         proGallery = proGallery,
@@ -775,8 +791,8 @@ fun BeautizyAppRoot(
 
                     BeautizyScreen.MERCHANT_DASHBOARD -> MerchantSpaceScreen(
                         strings = strings,
-                        products = merchantProducts,
-                        orders = orders,
+                        products = shopProducts,
+                        orders = shopOrders,
                         suppliers = suppliers,
                         transactions = merchantTransactions,
                         selectedWilayaCode = userPrefs.selectedWilayaCode,

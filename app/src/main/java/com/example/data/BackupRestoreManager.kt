@@ -197,6 +197,7 @@ object BackupRestoreManager {
                         put("customerPhone", a.customerPhone)
                         put("notes", a.notes)
                         put("createdAt", a.createdAt)
+                        put("ownerUid", a.ownerUid)
                     })
                 }
             })
@@ -207,6 +208,7 @@ object BackupRestoreManager {
                         put("itemId", f.itemId)
                         put("itemType", f.itemType)
                         put("addedAt", f.addedAt)
+                        put("ownerUid", f.ownerUid)
                     })
                 }
             })
@@ -262,6 +264,8 @@ object BackupRestoreManager {
                         put("status", o.status)
                         put("loyaltyPointsEarned", o.loyaltyPointsEarned)
                         put("createdAt", o.createdAt)
+                        put("ownerUid", o.ownerUid)
+                        put("shopId", o.shopId)
                     })
                 }
             })
@@ -284,6 +288,8 @@ object BackupRestoreManager {
                         put("drawableKey", p.drawableKey)
                         put("isActive", p.isActive)
                         put("isDemoRecord", p.isDemoRecord)
+                        put("ownerUid", p.ownerUid)
+                        put("shopId", p.shopId)
                     })
                 }
             })
@@ -298,6 +304,8 @@ object BackupRestoreManager {
                         put("specialty", s.specialty)
                         put("balanceDzd", s.balanceDzd)
                         put("isDemoRecord", s.isDemoRecord)
+                        put("ownerUid", s.ownerUid)
+                        put("shopId", s.shopId)
                     })
                 }
             })
@@ -312,6 +320,8 @@ object BackupRestoreManager {
                         put("amountDzd", t.amountDzd)
                         put("referenceCode", t.referenceCode)
                         put("timestamp", t.timestamp)
+                        put("ownerUid", t.ownerUid)
+                        put("shopId", t.shopId)
                     })
                 }
             })
@@ -364,6 +374,7 @@ object BackupRestoreManager {
                         put("productId", c.productId)
                         put("quantity", c.quantity)
                         put("addedAt", c.addedAt)
+                        put("ownerUid", c.ownerUid)
                     })
                 }
             })
@@ -730,7 +741,8 @@ object BackupRestoreManager {
                                 status = o.optString("status", "UPCOMING"),
                                 customerPhone = o.optString("customerPhone", ""),
                                 notes = o.optString("notes", ""),
-                                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                                createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                                ownerUid = o.optString("ownerUid", "")
                             )
                         )
                         restoredCount++
@@ -746,7 +758,8 @@ object BackupRestoreManager {
                             FavoriteEntity(
                                 itemId = o.getString("itemId"),
                                 itemType = o.optString("itemType", "ESTABLISHMENT"),
-                                addedAt = o.optLong("addedAt", System.currentTimeMillis())
+                                addedAt = o.optLong("addedAt", System.currentTimeMillis()),
+                                ownerUid = o.optString("ownerUid", "")
                             )
                         )
                         restoredCount++
@@ -821,7 +834,9 @@ object BackupRestoreManager {
                                 paymentMethod = o.optString("paymentMethod", "COD"),
                                 status = o.optString("status", "PENDING"),
                                 loyaltyPointsEarned = o.optInt("loyaltyPointsEarned", 0),
-                                createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                                createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                                ownerUid = o.optString("ownerUid", ""),
+                                shopId = o.optString("shopId", "")
                             )
                         )
                         restoredCount++
@@ -851,7 +866,9 @@ object BackupRestoreManager {
                                 minStockAlert = o.optInt("minStockAlert", 5),
                                 drawableKey = o.optString("drawableKey", "elixir"),
                                 isActive = o.optBoolean("isActive", true),
-                                isDemoRecord = o.optBoolean("isDemoRecord", false)
+                                isDemoRecord = o.optBoolean("isDemoRecord", false),
+                                ownerUid = o.optString("ownerUid", ""),
+                                shopId = o.optString("shopId", "")
                             )
                         )
                         restoredCount++
@@ -871,7 +888,9 @@ object BackupRestoreManager {
                                 wilayaCode = o.optInt("wilayaCode", 31),
                                 specialty = o.optString("specialty", ""),
                                 balanceDzd = o.optInt("balanceDzd", 0),
-                                isDemoRecord = o.optBoolean("isDemoRecord", false)
+                                isDemoRecord = o.optBoolean("isDemoRecord", false),
+                                ownerUid = o.optString("ownerUid", ""),
+                                shopId = o.optString("shopId", "")
                             )
                         )
                         restoredCount++
@@ -895,7 +914,9 @@ object BackupRestoreManager {
                                 description = o.optString("description", ""),
                                 amountDzd = amt,
                                 referenceCode = ref,
-                                timestamp = ts
+                                timestamp = ts,
+                                ownerUid = o.optString("ownerUid", ""),
+                                shopId = o.optString("shopId", "")
                             )
                         )
                         restoredCount++
@@ -972,7 +993,8 @@ object BackupRestoreManager {
                         CartItemEntity(
                             productId = o.getString("productId"),
                             quantity = o.optInt("quantity", 1).coerceAtLeast(1),
-                            addedAt = o.optLong("addedAt", System.currentTimeMillis())
+                            addedAt = o.optLong("addedAt", System.currentTimeMillis()),
+                            ownerUid = o.optString("ownerUid", "")
                         )
                     )
                 }

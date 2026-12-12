@@ -87,21 +87,27 @@ data class AppointmentEntity(
     val status: String, // "UPCOMING", "COMPLETED", "CANCELLED"
     val customerPhone: String,
     val notes: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    // V5: account that booked it ("" = no signed-in account).
+    @ColumnInfo(defaultValue = "") val ownerUid: String = ""
 )
 
-@Entity(tableName = "favorites")
+// V5: one favorite list per account, so the key is (account, item).
+@Entity(tableName = "favorites", primaryKeys = ["ownerUid", "itemId"])
 data class FavoriteEntity(
-    @PrimaryKey val itemId: String, // e.g. "est_oran_1" or "prod_1"
+    val itemId: String, // e.g. "est_oran_1" or "prod_1"
     val itemType: String, // "ESTABLISHMENT" or "PRODUCT"
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "") val ownerUid: String = ""
 )
 
-@Entity(tableName = "cart_items")
+// V5: one cart per account, so the key is (account, product).
+@Entity(tableName = "cart_items", primaryKeys = ["ownerUid", "productId"])
 data class CartItemEntity(
-    @PrimaryKey val productId: String,
+    val productId: String,
     val quantity: Int,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "") val ownerUid: String = ""
 )
 
 @Entity(tableName = "custom_pro_services")
@@ -166,7 +172,11 @@ data class OrderEntity(
     val paymentMethod: String, // "COD", "CASH_POS", "CIB_DEMO"
     val status: String, // "PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"
     val loyaltyPointsEarned: Int,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    // V5: account that placed it (customer for the Marketplace, merchant for the till)
+    // and the shop it was placed with.
+    @ColumnInfo(defaultValue = "") val ownerUid: String = "",
+    @ColumnInfo(defaultValue = "") val shopId: String = ""
 )
 
 @Entity(tableName = "merchant_products")
@@ -185,7 +195,10 @@ data class MerchantProductEntity(
     val minStockAlert: Int,
     val drawableKey: String,
     val isActive: Boolean = true,
-    val isDemoRecord: Boolean = true
+    val isDemoRecord: Boolean = true,
+    // V5: merchant account and shop that own this stock line.
+    @ColumnInfo(defaultValue = "") val ownerUid: String = "",
+    @ColumnInfo(defaultValue = "") val shopId: String = ""
 )
 
 @Entity(tableName = "suppliers")
@@ -196,7 +209,9 @@ data class SupplierEntity(
     val wilayaCode: Int,
     val specialty: String,
     val balanceDzd: Int,
-    val isDemoRecord: Boolean = true
+    val isDemoRecord: Boolean = true,
+    @ColumnInfo(defaultValue = "") val ownerUid: String = "",
+    @ColumnInfo(defaultValue = "") val shopId: String = ""
 )
 
 @Entity(tableName = "merchant_transactions")
@@ -207,7 +222,9 @@ data class MerchantTransactionEntity(
     val description: String,
     val amountDzd: Int,
     val referenceCode: String,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "") val ownerUid: String = "",
+    @ColumnInfo(defaultValue = "") val shopId: String = ""
 )
 
 @Entity(tableName = "pro_profile")
@@ -332,6 +349,90 @@ interface BeautizyDao {
 
     @Query("SELECT * FROM cart_items")
     suspend fun getCartItemsNow(): List<CartItemEntity>
+
+    // --- V5: data of one account / one shop only ---
+    // A shop row whose shopId is "" was written before V5, when the device had a single shop:
+    // it stays with the account that owns it, in whichever shop that account manages.
+    @Query("SELECT * FROM appointments WHERE ownerUid = :ownerUid ORDER BY createdAt DESC")
+    fun getAppointmentsForOwner(ownerUid: String): Flow<List<AppointmentEntity>>
+
+    @Query("SELECT * FROM appointments WHERE establishmentId = :establishmentId ORDER BY createdAt DESC")
+    fun getAppointmentsForEstablishment(establishmentId: String): Flow<List<AppointmentEntity>>
+
+    @Query("SELECT * FROM appointments WHERE id = :id LIMIT 1")
+    suspend fun getAppointmentById(id: Int): AppointmentEntity?
+
+    @Query("SELECT * FROM favorites WHERE ownerUid = :ownerUid ORDER BY addedAt DESC")
+    fun getFavoritesForOwner(ownerUid: String): Flow<List<FavoriteEntity>>
+
+    @Query("DELETE FROM favorites WHERE ownerUid = :ownerUid AND itemId = :itemId")
+    suspend fun deleteFavoriteForOwner(ownerUid: String, itemId: String)
+
+    @Query("SELECT * FROM cart_items WHERE ownerUid = :ownerUid ORDER BY addedAt ASC")
+    fun getCartItemsForOwner(ownerUid: String): Flow<List<CartItemEntity>>
+
+    @Query("SELECT * FROM cart_items WHERE ownerUid = :ownerUid")
+    suspend fun getCartItemsForOwnerNow(ownerUid: String): List<CartItemEntity>
+
+    @Query("DELETE FROM cart_items WHERE ownerUid = :ownerUid AND productId = :productId")
+    suspend fun deleteCartItemForOwner(ownerUid: String, productId: String)
+
+    @Query("DELETE FROM cart_items WHERE ownerUid = :ownerUid")
+    suspend fun clearCartForOwner(ownerUid: String)
+
+    @Query("SELECT * FROM orders WHERE ownerUid = :ownerUid AND source = 'MARKETPLACE' ORDER BY createdAt DESC")
+    fun getCustomerOrders(ownerUid: String): Flow<List<OrderEntity>>
+
+    // The shop sees its own till sales and every Marketplace order placed with it.
+    @Query(
+        "SELECT * FROM orders WHERE (shopId = :shopId OR shopId = '') " +
+            "AND (source = 'MARKETPLACE' OR ownerUid = :ownerUid) ORDER BY createdAt DESC"
+    )
+    fun getShopOrders(ownerUid: String, shopId: String): Flow<List<OrderEntity>>
+
+    @Query("SELECT * FROM orders WHERE id = :id LIMIT 1")
+    suspend fun getOrderById(id: Int): OrderEntity?
+
+    @Query(
+        "SELECT * FROM merchant_products WHERE ownerUid = :ownerUid AND (shopId = :shopId OR shopId = '') " +
+            "ORDER BY nameFr ASC"
+    )
+    fun getShopProducts(ownerUid: String, shopId: String): Flow<List<MerchantProductEntity>>
+
+    @Query("SELECT * FROM suppliers WHERE ownerUid = :ownerUid AND (shopId = :shopId OR shopId = '') ORDER BY id DESC")
+    fun getShopSuppliers(ownerUid: String, shopId: String): Flow<List<SupplierEntity>>
+
+    @Query(
+        "SELECT * FROM merchant_transactions WHERE ownerUid = :ownerUid AND (shopId = :shopId OR shopId = '') " +
+            "ORDER BY timestamp DESC"
+    )
+    fun getShopTransactions(ownerUid: String, shopId: String): Flow<List<MerchantTransactionEntity>>
+
+    @Query("SELECT COUNT(*) FROM merchant_transactions WHERE referenceCode = :referenceCode AND type = :type")
+    suspend fun countTransactions(referenceCode: String, type: String): Int
+
+    // Rows written before V5 have no account. The first account signed in after the update
+    // takes them once (see BeautizyViewModel.claimRowsWrittenBeforeAccounts).
+    @Query("UPDATE appointments SET ownerUid = :ownerUid WHERE ownerUid = ''")
+    suspend fun claimUnownedAppointments(ownerUid: String)
+
+    @Query("UPDATE OR IGNORE favorites SET ownerUid = :ownerUid WHERE ownerUid = ''")
+    suspend fun claimUnownedFavorites(ownerUid: String)
+
+    @Query("UPDATE OR IGNORE cart_items SET ownerUid = :ownerUid WHERE ownerUid = ''")
+    suspend fun claimUnownedCartItems(ownerUid: String)
+
+    @Query("UPDATE orders SET ownerUid = :ownerUid WHERE ownerUid = ''")
+    suspend fun claimUnownedOrders(ownerUid: String)
+
+    @Query("UPDATE merchant_products SET ownerUid = :ownerUid WHERE ownerUid = ''")
+    suspend fun claimUnownedProducts(ownerUid: String)
+
+    @Query("UPDATE suppliers SET ownerUid = :ownerUid WHERE ownerUid = ''")
+    suspend fun claimUnownedSuppliers(ownerUid: String)
+
+    @Query("UPDATE merchant_transactions SET ownerUid = :ownerUid WHERE ownerUid = ''")
+    suspend fun claimUnownedTransactions(ownerUid: String)
 
     @Query("SELECT * FROM merchant_products WHERE productId = :productId LIMIT 1")
     suspend fun getMerchantProductById(productId: String): MerchantProductEntity?
@@ -613,7 +714,8 @@ data class SyncOutboxEntity(
         SyncOutboxEntity::class
     ],
     version = BeautizyDatabaseVersion.CURRENT,
-    exportSchema = false
+    // The schema of each version is written to app/schemas and kept in git (see app/build.gradle.kts).
+    exportSchema = true
 )
 abstract class BeautizyDatabase : RoomDatabase() {
     abstract fun dao(): BeautizyDao
@@ -823,6 +925,49 @@ abstract class BeautizyDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * V4 -> V5: data is tied to the account that owns it, and merchant data to its shop.
+         * Favorites and cart get (account, item) keys, so two accounts on one phone keep separate lists.
+         * Cash-on-delivery orders that were not delivered lose the income line that was written
+         * when they were placed: it is written again when the order is marked delivered.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `appointments` ADD COLUMN `ownerUid` TEXT NOT NULL DEFAULT ''")
+                for (table in listOf("orders", "merchant_products", "suppliers", "merchant_transactions")) {
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `ownerUid` TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE `$table` ADD COLUMN `shopId` TEXT NOT NULL DEFAULT ''")
+                }
+
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favorites_v5` (`itemId` TEXT NOT NULL, `itemType` TEXT NOT NULL, " +
+                        "`addedAt` INTEGER NOT NULL, `ownerUid` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`ownerUid`, `itemId`))"
+                )
+                db.execSQL(
+                    "INSERT INTO `favorites_v5` (`itemId`, `itemType`, `addedAt`, `ownerUid`) " +
+                        "SELECT `itemId`, `itemType`, `addedAt`, '' FROM `favorites`"
+                )
+                db.execSQL("DROP TABLE `favorites`")
+                db.execSQL("ALTER TABLE `favorites_v5` RENAME TO `favorites`")
+
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `cart_items_v5` (`productId` TEXT NOT NULL, `quantity` INTEGER NOT NULL, " +
+                        "`addedAt` INTEGER NOT NULL, `ownerUid` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`ownerUid`, `productId`))"
+                )
+                db.execSQL(
+                    "INSERT INTO `cart_items_v5` (`productId`, `quantity`, `addedAt`, `ownerUid`) " +
+                        "SELECT `productId`, `quantity`, `addedAt`, '' FROM `cart_items`"
+                )
+                db.execSQL("DROP TABLE `cart_items`")
+                db.execSQL("ALTER TABLE `cart_items_v5` RENAME TO `cart_items`")
+
+                db.execSQL(
+                    "DELETE FROM `merchant_transactions` WHERE `type` = 'REVENUE' AND `referenceCode` IN " +
+                        "(SELECT `orderCode` FROM `orders` WHERE `paymentMethod` = 'COD' AND `status` != 'DELIVERED')"
+                )
+            }
+        }
+
         fun getInstance(context: Context): BeautizyDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -830,7 +975,7 @@ abstract class BeautizyDatabase : RoomDatabase() {
                     BeautizyDatabase::class.java,
                     "beautizy_dz_room.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                 INSTANCE = instance
                 instance
@@ -880,6 +1025,7 @@ class BeautizyPreferencesRepository(private val context: Context) {
     private val KEY_OWNED_EST = stringPreferencesKey("owned_establishment_id")
     private val KEY_OWNED_SHOP = stringPreferencesKey("owned_merchant_shop_id")
     private val KEY_AUTHORIZED_ROLES = stringPreferencesKey("authorized_roles_csv")
+    private val KEY_LEGACY_ROWS_CLAIMED = booleanPreferencesKey("legacy_rows_claimed_v5")
 
     val preferencesFlow: Flow<UserPreferencesState> = context.beautizyDataStore.data
         .catch { exception ->
@@ -949,6 +1095,21 @@ class BeautizyPreferencesRepository(private val context: Context) {
             it[KEY_USER_PHONE] = phone
             it[KEY_USER_EMAIL] = email
         }
+    }
+
+    /**
+     * Returns true exactly once per device: the first time an account asks after the V5 update.
+     * That account then takes the rows written before data was tied to accounts.
+     */
+    suspend fun claimLegacyRowsOnce(): Boolean {
+        var claimedNow = false
+        context.beautizyDataStore.edit { prefs ->
+            if (prefs[KEY_LEGACY_ROWS_CLAIMED] != true) {
+                prefs[KEY_LEGACY_ROWS_CLAIMED] = true
+                claimedNow = true
+            }
+        }
+        return claimedNow
     }
 
     suspend fun setLoggedIn(loggedIn: Boolean) {

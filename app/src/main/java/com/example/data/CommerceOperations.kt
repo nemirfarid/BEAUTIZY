@@ -22,6 +22,8 @@ class CommerceOperations(private val database: BeautizyDatabase) {
         object InvalidAmount : CommerceError("Montant invalide")
         object SupplierNotFound : CommerceError("Fournisseur introuvable")
         object NothingDue : CommerceError("Aucun solde dû à ce fournisseur")
+        object MixedShops : CommerceError("Le panier contient des produits de plusieurs boutiques")
+        object OrderNotFound : CommerceError("Commande introuvable pour cette boutique")
     }
 
     data class MarketplaceOrderRequest(
@@ -53,7 +55,7 @@ class CommerceOperations(private val database: BeautizyDatabase) {
      */
     suspend fun placeMarketplaceOrder(request: MarketplaceOrderRequest): Result<OrderOutcome> = runCatching {
         database.withTransaction {
-            val cart = dao.getCartItemsNow().filter { it.quantity > 0 }
+            val cart = dao.getCartItemsForOwnerNow(request.ownerUid).filter { it.quantity > 0 }
             if (cart.isEmpty()) throw CommerceError.EmptyCart
 
             val lines = cart.map { line ->
@@ -65,6 +67,10 @@ class CommerceOperations(private val database: BeautizyDatabase) {
                 }
                 product to line.quantity
             }
+            // One order belongs to one shop: a cart that mixes shops is refused, not split silently.
+            val shops = lines.map { (product, _) -> product.shopId }.distinct()
+            if (shops.size > 1) throw CommerceError.MixedShops
+            val shopId = shops.single()
 
             val subtotal = lines.sumOf { (product, qty) -> product.salePriceDzd * qty }
             val discount = request.discountDzd.coerceIn(0, subtotal)
@@ -92,19 +98,14 @@ class CommerceOperations(private val database: BeautizyDatabase) {
                     totalDzd = total,
                     paymentMethod = "COD",
                     status = "PENDING",
-                    loyaltyPointsEarned = points
+                    loyaltyPointsEarned = points,
+                    ownerUid = request.ownerUid,
+                    shopId = shopId
                 )
             )
-            dao.insertMerchantTransaction(
-                MerchantTransactionEntity(
-                    type = "REVENUE",
-                    category = "Commande Marketplace",
-                    description = "Commande $orderCode — ${request.wilayaNameFr}$modeSuffix",
-                    amountDzd = total,
-                    referenceCode = orderCode
-                )
-            )
-            dao.clearCart()
+            // Cash on delivery: no income is recorded yet. It is recorded when the shop
+            // marks the order delivered (see updateOrderStatus).
+            dao.clearCartForOwner(request.ownerUid)
             dao.insertNotification(
                 NotificationEntity(
                     titleFr = "Commande Cosmétique #$orderCode",
@@ -132,7 +133,8 @@ class CommerceOperations(private val database: BeautizyDatabase) {
     }
 
     /**
-     * Till sale. As before, a line is capped at the stock on hand; everything is then written at once.
+     * Till sale. A line asking for more than the stock on hand refuses the whole sale, with the
+     * product and the quantity available, and nothing is written. Only the shop's own products sell.
      */
     suspend fun recordPosSale(
         basket: Map<String, Int>,
@@ -141,14 +143,19 @@ class CommerceOperations(private val database: BeautizyDatabase) {
         discountDzd: Int,
         wilayaCode: Int,
         communeName: String,
-        ownerUid: String
+        ownerUid: String,
+        shopId: String = ""
     ): Result<OrderOutcome> = runCatching {
         database.withTransaction {
             val lines = basket.mapNotNull { (productId, qty) ->
                 if (qty <= 0) return@mapNotNull null
-                val product = dao.getMerchantProductById(productId) ?: return@mapNotNull null
-                val actualQty = qty.coerceAtMost(product.stockQuantity)
-                if (actualQty > 0) product to actualQty else null
+                val product = dao.getMerchantProductById(productId)
+                    ?.takeIf { it.isActive && it.belongsTo(ownerUid, shopId) }
+                    ?: throw CommerceError.ProductUnavailable(productId)
+                if (product.stockQuantity < qty) {
+                    throw CommerceError.InsufficientStock(product.nameFr, product.stockQuantity, qty)
+                }
+                product to qty
             }
             val subtotal = lines.sumOf { (p, q) -> p.salePriceDzd * q }
             if (subtotal <= 0) throw CommerceError.EmptyCart
@@ -175,7 +182,9 @@ class CommerceOperations(private val database: BeautizyDatabase) {
                     totalDzd = total,
                     paymentMethod = "CASH_POS",
                     status = "DELIVERED",
-                    loyaltyPointsEarned = points
+                    loyaltyPointsEarned = points,
+                    ownerUid = ownerUid,
+                    shopId = shopId
                 )
             )
             dao.insertMerchantTransaction(
@@ -184,7 +193,9 @@ class CommerceOperations(private val database: BeautizyDatabase) {
                     category = "Caisse POS",
                     description = "Ticket $orderCode ($summary)",
                     amountDzd = total,
-                    referenceCode = orderCode
+                    referenceCode = orderCode,
+                    ownerUid = ownerUid,
+                    shopId = shopId
                 )
             )
             SyncArchitectureManager.enqueueLocalOperation(
@@ -204,10 +215,17 @@ class CommerceOperations(private val database: BeautizyDatabase) {
      * Pays a supplier. The amount recorded is never more than what is owed,
      * and the amount typed is recorded as is (no minimum).
      */
-    suspend fun paySupplier(supplierId: Int, requestedDzd: Int): Result<SupplierPaymentOutcome> = runCatching {
+    suspend fun paySupplier(
+        supplierId: Int,
+        requestedDzd: Int,
+        ownerUid: String = "",
+        shopId: String = ""
+    ): Result<SupplierPaymentOutcome> = runCatching {
         if (requestedDzd <= 0) throw CommerceError.InvalidAmount
         database.withTransaction {
-            val supplier = dao.getSupplierById(supplierId) ?: throw CommerceError.SupplierNotFound
+            val supplier = dao.getSupplierById(supplierId)
+                ?.takeIf { it.ownerUid == ownerUid && (it.shopId == shopId || it.shopId.isEmpty()) }
+                ?: throw CommerceError.SupplierNotFound
             if (supplier.balanceDzd <= 0) throw CommerceError.NothingDue
             val paid = requestedDzd.coerceAtMost(supplier.balanceDzd)
             val newBalance = supplier.balanceDzd - paid
@@ -218,12 +236,64 @@ class CommerceOperations(private val database: BeautizyDatabase) {
                     category = "Règlement Fournisseur",
                     description = "Paiement ${supplier.name}",
                     amountDzd = paid,
-                    referenceCode = "SUP-${supplier.id}-${UUID.randomUUID().toString().take(8).uppercase()}"
+                    referenceCode = "SUP-${supplier.id}-${UUID.randomUUID().toString().take(8).uppercase()}",
+                    ownerUid = ownerUid,
+                    shopId = shopId
                 )
             )
             SupplierPaymentOutcome(paid, newBalance)
         }
     }
+
+    /**
+     * Changes an order's status for the shop that handles it.
+     * DELIVERED records the income once (a cash-on-delivery order is only paid then).
+     * CANCELLED after delivery records the refund once, so the cash book stays right.
+     */
+    suspend fun updateOrderStatus(
+        orderId: Int,
+        newStatus: String,
+        ownerUid: String,
+        shopId: String
+    ): Result<Unit> = runCatching {
+        database.withTransaction {
+            val order = dao.getOrderById(orderId)
+                ?.takeIf { it.shopId == shopId || it.shopId.isEmpty() }
+                ?.takeIf { it.source == "MARKETPLACE" || it.ownerUid == ownerUid }
+                ?: throw CommerceError.OrderNotFound
+            if (order.status == newStatus) return@withTransaction
+            dao.updateOrderStatus(order.id, newStatus)
+            val incomeRecorded = dao.countTransactions(order.orderCode, "REVENUE") > 0
+            when {
+                newStatus == "DELIVERED" && !incomeRecorded -> dao.insertMerchantTransaction(
+                    MerchantTransactionEntity(
+                        type = "REVENUE",
+                        category = if (order.source == "POS") "Caisse POS" else "Commande Marketplace",
+                        description = "Commande ${order.orderCode} livrée et payée",
+                        amountDzd = order.totalDzd,
+                        referenceCode = order.orderCode,
+                        ownerUid = ownerUid,
+                        shopId = shopId
+                    )
+                )
+                newStatus == "CANCELLED" && incomeRecorded &&
+                    dao.countTransactions(order.orderCode, "EXPENSE") == 0 -> dao.insertMerchantTransaction(
+                    MerchantTransactionEntity(
+                        type = "EXPENSE",
+                        category = "Remboursement",
+                        description = "Annulation de la commande ${order.orderCode}",
+                        amountDzd = order.totalDzd,
+                        referenceCode = order.orderCode,
+                        ownerUid = ownerUid,
+                        shopId = shopId
+                    )
+                )
+            }
+        }
+    }
+
+    private fun MerchantProductEntity.belongsTo(ownerUid: String, shopId: String): Boolean =
+        this.ownerUid == ownerUid && (this.shopId == shopId || this.shopId.isEmpty())
 
     private suspend fun newOrderCode(prefix: String): String {
         while (true) {

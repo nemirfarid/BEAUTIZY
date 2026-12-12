@@ -62,11 +62,17 @@ jobs:
                           print(f"FAILED {tc.get('classname')}.{tc.get('name')}: {(x.get('message') or '')[:300]}")
           print(f"TESTS total={t} failures={f} errors={e} skipped={s}")
           PY
+      - name: Room schema must be committed
+        if: always()
+        run: |
+          git status --porcelain app/schemas
+          if [ -n "$(git status --porcelain app/schemas)" ]; then echo "::error::app/schemas differs from the generated Room schema: commit the files from the reports artifact"; exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: reports
           path: |
+            app/schemas/
             app/build/reports/
             app/build/test-results/
             release-deps.txt
