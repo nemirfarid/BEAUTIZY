@@ -97,7 +97,8 @@ object SyncArchitectureManager {
         operation: String,
         payloadJson: String,
         actorRole: String,
-        isRemoteConfigured: Boolean = false
+        isRemoteConfigured: Boolean = false,
+        ownerUid: String = ""
     ): SyncOutboxEntity {
         val now = System.currentTimeMillis()
         val initialStatus = if (isRemoteConfigured) {
@@ -115,7 +116,8 @@ object SyncArchitectureManager {
             actorRole = actorRole,
             createdAt = now,
             updatedAt = now,
-            conflictNote = "Créé localement (Source de vérité : Room)"
+            conflictNote = "Créé localement (Source de vérité : Room)",
+            ownerUid = ownerUid
         )
         dao.upsertSyncOutboxItem(item)
         return item
@@ -127,7 +129,8 @@ object SyncArchitectureManager {
         recordUuid: String,
         operationType: String,
         actorRole: String,
-        payloadSummary: String
+        payloadSummary: String,
+        ownerUid: String = ""
     ): SyncOutboxEntity {
         return enqueueLocalOperation(
             dao = dao,
@@ -135,7 +138,8 @@ object SyncArchitectureManager {
             entityStableId = recordUuid,
             operation = operationType,
             payloadJson = payloadSummary,
-            actorRole = actorRole
+            actorRole = actorRole,
+            ownerUid = ownerUid
         )
     }
 

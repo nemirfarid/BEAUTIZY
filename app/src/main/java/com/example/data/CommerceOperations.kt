@@ -1,0 +1,234 @@
+package com.example.data
+
+import androidx.room.withTransaction
+import java.util.UUID
+
+/**
+ * Money and stock operations for the Marketplace, the POS till and supplier payments.
+ *
+ * Every operation runs in ONE Room transaction: either all of its writes are saved
+ * (stock, order, cash entry, cart, notification, sync queue) or none of them is.
+ * Loyalty points live in DataStore, outside Room: callers add them only after success.
+ */
+class CommerceOperations(private val database: BeautizyDatabase) {
+
+    private val dao get() = database.dao()
+
+    sealed class CommerceError(message: String) : Exception(message) {
+        object EmptyCart : CommerceError("Panier vide")
+        data class ProductUnavailable(val productId: String) : CommerceError("Produit indisponible : $productId")
+        data class InsufficientStock(val productName: String, val available: Int, val requested: Int) :
+            CommerceError("Stock insuffisant pour $productName : $available disponible(s), $requested demandé(s)")
+        object InvalidAmount : CommerceError("Montant invalide")
+        object SupplierNotFound : CommerceError("Fournisseur introuvable")
+        object NothingDue : CommerceError("Aucun solde dû à ce fournisseur")
+    }
+
+    data class MarketplaceOrderRequest(
+        val customerName: String,
+        val customerPhone: String,
+        val wilayaCode: Int,
+        val wilayaNameFr: String,
+        val wilayaNameAr: String,
+        val communeName: String,
+        val deliveryFeeDzd: Int,
+        val discountDzd: Int,
+        val deliveryMode: String,
+        val ownerUid: String
+    )
+
+    data class OrderOutcome(
+        val orderCode: String,
+        val subtotalDzd: Int,
+        val totalDzd: Int,
+        val loyaltyPoints: Int
+    )
+
+    data class SupplierPaymentOutcome(val paidDzd: Int, val newBalanceDzd: Int)
+
+    /**
+     * Checks the stock of every cart line against the database, then writes everything at once.
+     * Nothing is written if one product is missing or short. Prices come from the database,
+     * not from the screen.
+     */
+    suspend fun placeMarketplaceOrder(request: MarketplaceOrderRequest): Result<OrderOutcome> = runCatching {
+        database.withTransaction {
+            val cart = dao.getCartItemsNow().filter { it.quantity > 0 }
+            if (cart.isEmpty()) throw CommerceError.EmptyCart
+
+            val lines = cart.map { line ->
+                val product = dao.getMerchantProductById(line.productId)
+                    ?.takeIf { it.isActive }
+                    ?: throw CommerceError.ProductUnavailable(line.productId)
+                if (product.stockQuantity < line.quantity) {
+                    throw CommerceError.InsufficientStock(product.nameFr, product.stockQuantity, line.quantity)
+                }
+                product to line.quantity
+            }
+
+            val subtotal = lines.sumOf { (product, qty) -> product.salePriceDzd * qty }
+            val discount = request.discountDzd.coerceIn(0, subtotal)
+            val deliveryFee = request.deliveryFeeDzd.coerceAtLeast(0)
+            val total = subtotal - discount + deliveryFee
+            val points = (total / 100).coerceAtLeast(10)
+            val orderCode = newOrderCode("ORD-DZ")
+            val modeSuffix = if (request.deliveryMode == "STOP_DESK") " [Stop-Desk]" else ""
+
+            lines.forEach { (product, qty) ->
+                dao.updateProductStock(product.productId, product.stockQuantity - qty)
+            }
+            dao.insertOrder(
+                OrderEntity(
+                    orderCode = orderCode,
+                    source = "MARKETPLACE",
+                    customerName = request.customerName,
+                    customerPhone = request.customerPhone,
+                    wilayaCode = request.wilayaCode,
+                    communeName = request.communeName,
+                    itemsSummary = lines.joinToString(", ") { (p, q) -> "${q}x ${p.nameFr}" } + modeSuffix,
+                    subtotalDzd = subtotal,
+                    discountDzd = discount,
+                    deliveryFeeDzd = deliveryFee,
+                    totalDzd = total,
+                    paymentMethod = "COD",
+                    status = "PENDING",
+                    loyaltyPointsEarned = points
+                )
+            )
+            dao.insertMerchantTransaction(
+                MerchantTransactionEntity(
+                    type = "REVENUE",
+                    category = "Commande Marketplace",
+                    description = "Commande $orderCode — ${request.wilayaNameFr}$modeSuffix",
+                    amountDzd = total,
+                    referenceCode = orderCode
+                )
+            )
+            dao.clearCart()
+            dao.insertNotification(
+                NotificationEntity(
+                    titleFr = "Commande Cosmétique #$orderCode",
+                    titleAr = "طلب مستحضرات تجميل #$orderCode",
+                    messageFr = "Commande de $total DA enregistrée vers ${request.wilayaNameFr} (Paiement à la livraison).",
+                    messageAr = "تم تسجيل طلبك بقيمة $total د.ج للتوصيل إلى ولاية ${request.wilayaNameAr} (الدفع عند الاستلام).",
+                    timeLabelFr = "À l'instant",
+                    timeLabelAr = "الآن",
+                    isRead = false,
+                    type = "ORDER",
+                    ownerUid = request.ownerUid
+                )
+            )
+            SyncArchitectureManager.enqueueLocalOperation(
+                dao = dao,
+                entityTable = "orders",
+                recordUuid = orderCode,
+                operationType = "CREATE_MARKETPLACE_ORDER",
+                actorRole = "CUSTOMER",
+                payloadSummary = "$orderCode ($total DA - Wilaya ${request.wilayaCode})",
+                ownerUid = request.ownerUid
+            )
+            OrderOutcome(orderCode, subtotal, total, points)
+        }
+    }
+
+    /**
+     * Till sale. As before, a line is capped at the stock on hand; everything is then written at once.
+     */
+    suspend fun recordPosSale(
+        basket: Map<String, Int>,
+        customerName: String,
+        customerPhone: String,
+        discountDzd: Int,
+        wilayaCode: Int,
+        communeName: String,
+        ownerUid: String
+    ): Result<OrderOutcome> = runCatching {
+        database.withTransaction {
+            val lines = basket.mapNotNull { (productId, qty) ->
+                if (qty <= 0) return@mapNotNull null
+                val product = dao.getMerchantProductById(productId) ?: return@mapNotNull null
+                val actualQty = qty.coerceAtMost(product.stockQuantity)
+                if (actualQty > 0) product to actualQty else null
+            }
+            val subtotal = lines.sumOf { (p, q) -> p.salePriceDzd * q }
+            if (subtotal <= 0) throw CommerceError.EmptyCart
+
+            val discount = discountDzd.coerceIn(0, subtotal)
+            val total = subtotal - discount
+            val points = (total / 100).coerceAtLeast(5)
+            val orderCode = newOrderCode("POS")
+            val summary = lines.joinToString(", ") { (p, q) -> "${q}x ${p.nameFr}" }
+
+            lines.forEach { (p, q) -> dao.updateProductStock(p.productId, p.stockQuantity - q) }
+            dao.insertOrder(
+                OrderEntity(
+                    orderCode = orderCode,
+                    source = "POS",
+                    customerName = customerName.ifBlank { "Client Comptoir" },
+                    customerPhone = customerPhone.ifBlank { "+213 550 00 00 00" },
+                    wilayaCode = wilayaCode,
+                    communeName = communeName,
+                    itemsSummary = summary,
+                    subtotalDzd = subtotal,
+                    discountDzd = discount,
+                    deliveryFeeDzd = 0,
+                    totalDzd = total,
+                    paymentMethod = "CASH_POS",
+                    status = "DELIVERED",
+                    loyaltyPointsEarned = points
+                )
+            )
+            dao.insertMerchantTransaction(
+                MerchantTransactionEntity(
+                    type = "REVENUE",
+                    category = "Caisse POS",
+                    description = "Ticket $orderCode ($summary)",
+                    amountDzd = total,
+                    referenceCode = orderCode
+                )
+            )
+            SyncArchitectureManager.enqueueLocalOperation(
+                dao = dao,
+                entityTable = "orders",
+                recordUuid = orderCode,
+                operationType = "CREATE_POS_SALE",
+                actorRole = "MERCHANT",
+                payloadSummary = "$orderCode ($total DA)",
+                ownerUid = ownerUid
+            )
+            OrderOutcome(orderCode, subtotal, total, points)
+        }
+    }
+
+    /**
+     * Pays a supplier. The amount recorded is never more than what is owed,
+     * and the amount typed is recorded as is (no minimum).
+     */
+    suspend fun paySupplier(supplierId: Int, requestedDzd: Int): Result<SupplierPaymentOutcome> = runCatching {
+        if (requestedDzd <= 0) throw CommerceError.InvalidAmount
+        database.withTransaction {
+            val supplier = dao.getSupplierById(supplierId) ?: throw CommerceError.SupplierNotFound
+            if (supplier.balanceDzd <= 0) throw CommerceError.NothingDue
+            val paid = requestedDzd.coerceAtMost(supplier.balanceDzd)
+            val newBalance = supplier.balanceDzd - paid
+            dao.updateSupplierBalance(supplier.id, newBalance)
+            dao.insertMerchantTransaction(
+                MerchantTransactionEntity(
+                    type = "EXPENSE",
+                    category = "Règlement Fournisseur",
+                    description = "Paiement ${supplier.name}",
+                    amountDzd = paid,
+                    referenceCode = "SUP-${supplier.id}-${UUID.randomUUID().toString().take(8).uppercase()}"
+                )
+            )
+            SupplierPaymentOutcome(paid, newBalance)
+        }
+    }
+
+    private suspend fun newOrderCode(prefix: String): String {
+        while (true) {
+            val code = "$prefix-${UUID.randomUUID().toString().replace("-", "").take(8).uppercase()}"
+            if (dao.countOrdersWithCode(code) == 0) return code
+        }
+    }
+}

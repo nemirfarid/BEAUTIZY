@@ -298,7 +298,7 @@ class ExampleRobolectricTest {
             BeautizyDatabase::class.java,
             migDbFile.absolutePath
         )
-            .addMigrations(BeautizyDatabase.MIGRATION_1_2, BeautizyDatabase.MIGRATION_2_3)
+            .addMigrations(BeautizyDatabase.MIGRATION_1_2, BeautizyDatabase.MIGRATION_2_3, BeautizyDatabase.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
 
@@ -315,7 +315,7 @@ class ExampleRobolectricTest {
             sqliteDb = migratedRoomDb.openHelper.writableDatabase,
             dao = migratedDao
         )
-        assertEquals(3, auditReport.schemaVersion)
+        assertEquals(4, auditReport.schemaVersion)
         assertEquals(18, auditReport.expectedTablesCount)
         assertEquals(18, auditReport.verifiedSqliteTablesCount)
         assertTrue(auditReport.all18TablesPresent)
@@ -516,7 +516,7 @@ class ExampleRobolectricTest {
         // Scenario 5: Wrong backup version / incompatible schema version
         val wrongFormatJson = backup.rawJsonContent.replace("BEAUTIZY_BACKUP_V1", "BEAUTIZY_BACKUP_V99")
         assertTrue(BackupRestoreManager.inspectAndValidateBackup(wrongFormatJson) is BackupInspectionResult.Invalid)
-        val wrongSchemaJson = backup.rawJsonContent.replace("\"schemaVersion\": 3", "\"schemaVersion\": 99")
+        val wrongSchemaJson = backup.rawJsonContent.replace("\"schemaVersion\": 4", "\"schemaVersion\": 99")
         assertTrue(BackupRestoreManager.inspectAndValidateBackup(wrongSchemaJson) is BackupInspectionResult.Invalid)
 
         // Scenario 6 & 7: Restore with existing data present + duplicate prevention during MERGE_PRESERVE_EXISTING
@@ -554,7 +554,7 @@ class ExampleRobolectricTest {
         assertEquals(1, apptsAfterMerge.count { it.ticketCode == "VRO-P4-LOCAL-EXTRA" })
 
         // Scenario 8: Restore after schema update (v2 backup restored into v3 database)
-        val v2CompatJson = backup.rawJsonContent.replace("\"schemaVersion\": 3", "\"schemaVersion\": 2")
+        val v2CompatJson = backup.rawJsonContent.replace("\"schemaVersion\": 4", "\"schemaVersion\": 2")
         val v2RestoreRes = BackupRestoreManager.restoreFromBackup(
             dao = dao,
             rawJson = v2CompatJson,

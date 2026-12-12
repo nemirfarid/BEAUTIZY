@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -100,7 +101,9 @@ data class NotificationEntity(
     val timeLabelFr: String,
     val timeLabelAr: String,
     val isRead: Boolean = false,
-    val type: String // "BOOKING", "ORDER", "PROMO", "ADMIN", "POS"
+    val type: String, // "BOOKING", "ORDER", "PROMO", "ADMIN", "POS"
+    // V4: account the notification belongs to ("" = local session without a signed-in account).
+    @ColumnInfo(defaultValue = "") val ownerUid: String = ""
 )
 
 // =====================================================================
@@ -288,6 +291,18 @@ interface BeautizyDao {
     @Query("DELETE FROM cart_items")
     suspend fun clearCart()
 
+    @Query("SELECT * FROM cart_items")
+    suspend fun getCartItemsNow(): List<CartItemEntity>
+
+    @Query("SELECT * FROM merchant_products WHERE productId = :productId LIMIT 1")
+    suspend fun getMerchantProductById(productId: String): MerchantProductEntity?
+
+    @Query("SELECT * FROM suppliers WHERE id = :id LIMIT 1")
+    suspend fun getSupplierById(id: Int): SupplierEntity?
+
+    @Query("SELECT COUNT(*) FROM orders WHERE orderCode = :orderCode")
+    suspend fun countOrdersWithCode(orderCode: String): Int
+
     // --- Pro Custom Services ---
     @Query("SELECT * FROM custom_pro_services ORDER BY id DESC")
     fun getCustomProServices(): Flow<List<CustomServiceEntity>>
@@ -314,6 +329,12 @@ interface BeautizyDao {
     // --- Notifications ---
     @Query("SELECT * FROM notifications ORDER BY id DESC")
     fun getAllNotifications(): Flow<List<NotificationEntity>>
+
+    @Query("SELECT * FROM notifications WHERE ownerUid = :ownerUid ORDER BY id DESC")
+    fun getNotificationsForOwner(ownerUid: String): Flow<List<NotificationEntity>>
+
+    @Query("UPDATE notifications SET isRead = 1 WHERE ownerUid = :ownerUid")
+    suspend fun markNotificationsReadForOwner(ownerUid: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNotification(notification: NotificationEntity)
@@ -433,6 +454,9 @@ interface BeautizyDao {
     @Query("SELECT * FROM sync_outbox ORDER BY updatedAt DESC")
     fun getAllSyncOutboxItems(): Flow<List<SyncOutboxEntity>>
 
+    @Query("SELECT * FROM sync_outbox WHERE ownerUid = :ownerUid ORDER BY updatedAt DESC")
+    fun getSyncOutboxItemsForOwner(ownerUid: String): Flow<List<SyncOutboxEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSyncOutboxItem(item: SyncOutboxEntity)
 
@@ -469,6 +493,43 @@ interface BeautizyDao {
 
     @Query("DELETE FROM pro_clients")
     suspend fun clearProClientsTable()
+
+    @Query("DELETE FROM cart_items")
+    suspend fun clearCartItemsTable()
+
+    @Query("DELETE FROM notifications")
+    suspend fun clearNotificationsTable()
+
+    @Query("DELETE FROM pro_profile")
+    suspend fun clearProProfileTable()
+
+    @Query("DELETE FROM pro_team")
+    suspend fun clearProTeamTable()
+
+    @Query("DELETE FROM pro_gallery")
+    suspend fun clearProGalleryTable()
+
+    @Query("DELETE FROM admin_users")
+    suspend fun clearAdminUsersTable()
+
+    @Query("DELETE FROM admin_categories")
+    suspend fun clearAdminCategoriesTable()
+
+    @Query("DELETE FROM admin_audit_logs")
+    suspend fun clearAdminAuditLogsTable()
+
+    @Query("DELETE FROM sync_outbox")
+    suspend fun clearSyncOutboxTable()
+
+    // Plain reads for backup (all rows, whoever owns them).
+    @Query("SELECT * FROM notifications ORDER BY id")
+    suspend fun getAllNotificationsNow(): List<NotificationEntity>
+
+    @Query("SELECT * FROM pro_profile")
+    suspend fun getAllProProfilesNow(): List<ProProfileEntity>
+
+    @Query("SELECT * FROM sync_outbox ORDER BY createdAt")
+    suspend fun getAllSyncOutboxItemsNow(): List<SyncOutboxEntity>
 }
 
 // =====================================================================
@@ -486,7 +547,9 @@ data class SyncOutboxEntity(
     val actorRole: String,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-    val conflictNote: String = ""
+    val conflictNote: String = "",
+    // V4: account that created the operation ("" = local session without a signed-in account).
+    @ColumnInfo(defaultValue = "") val ownerUid: String = ""
 )
 
 @Database(
@@ -510,7 +573,7 @@ data class SyncOutboxEntity(
         AdminAuditLogEntity::class,
         SyncOutboxEntity::class
     ],
-    version = 3,
+    version = BeautizyDatabaseVersion.CURRENT,
     exportSchema = false
 )
 abstract class BeautizyDatabase : RoomDatabase() {
@@ -713,6 +776,14 @@ abstract class BeautizyDatabase : RoomDatabase() {
             }
         }
 
+        /** V3 -> V4: notifications and sync operations are tied to the account that owns them. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `notifications` ADD COLUMN `ownerUid` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `sync_outbox` ADD COLUMN `ownerUid` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): BeautizyDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -720,7 +791,7 @@ abstract class BeautizyDatabase : RoomDatabase() {
                     BeautizyDatabase::class.java,
                     "beautizy_dz_room.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                 INSTANCE = instance
                 instance

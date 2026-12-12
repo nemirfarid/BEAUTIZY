@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.AuthManager
 import com.example.data.AdminAuditLogEntity
 import com.example.data.DemoDataPolicy
+import com.example.data.CommerceOperations
 import com.example.data.AdminCategoryEntity
 import com.example.data.AdminUserEntity
 import com.example.data.AlgeriaGeoData
@@ -111,6 +112,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     private val appContext = application.applicationContext
     private val database = BeautizyDatabase.getInstance(application)
     private val dao = database.dao()
+    private val commerce = CommerceOperations(database)
     private val prefsRepo = BeautizyPreferencesRepository(application)
     private val dzUiPrefsRepo = DzUiPreferencesRepository(application)
 
@@ -170,11 +172,16 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             initialValue = emptyList()
         )
 
-    val notifications: StateFlow<List<NotificationEntity>> = dao.getAllNotifications().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    // Only the notifications of the account in use ("" = no signed-in account).
+    // Lazy: _currentFirebaseUid is declared further down.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val notifications: StateFlow<List<NotificationEntity>> by lazy {
+        _currentFirebaseUid.flatMapLatest { uid -> dao.getNotificationsForOwner(uid.orEmpty()) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
 
     // --- V2 Flows: Orders, Merchant, Pro, National Admin ---
     val orders: StateFlow<List<OrderEntity>> = dao.getAllOrders().stateIn(
@@ -243,11 +250,15 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         initialValue = emptyList()
     )
 
-    val syncOutboxItems: StateFlow<List<SyncOutboxEntity>> = dao.getAllSyncOutboxItems().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    // Only the pending sync operations of the account in use. Lazy for the same reason as notifications.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val syncOutboxItems: StateFlow<List<SyncOutboxEntity>> by lazy {
+        _currentFirebaseUid.flatMapLatest { uid -> dao.getSyncOutboxItemsForOwner(uid.orEmpty()) }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
 
     private val _backStack = MutableStateFlow(listOf(BeautizyScreen.HOME))
     private val _currentScreen = MutableStateFlow(BeautizyScreen.HOME)
@@ -318,6 +329,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     private val _currentFirebaseUid = MutableStateFlow(firebaseAuth?.currentUser?.uid)
     val currentFirebaseUid: StateFlow<String?> = _currentFirebaseUid.asStateFlow()
+
+    /** Account that owns local notifications and sync operations ("" when nobody is signed in). */
+    private fun currentOwnerUid(): String = _currentFirebaseUid.value.orEmpty()
 
     private val _currentFirebaseEmail = MutableStateFlow(firebaseAuth?.currentUser?.email)
     val currentFirebaseEmail: StateFlow<String?> = _currentFirebaseEmail.asStateFlow()
@@ -618,7 +632,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                         timeLabelFr = "Il y a 10 min",
                         timeLabelAr = "منذ 10 دقائق",
                         isRead = false,
-                        type = "BOOKING"
+                        type = "BOOKING",
+                        ownerUid = currentOwnerUid()
                     )
                 )
                 dao.insertNotification(
@@ -630,7 +645,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                         timeLabelFr = "Aujourd'hui",
                         timeLabelAr = "اليوم",
                         isRead = false,
-                        type = "PROMO"
+                        type = "PROMO",
+                        ownerUid = currentOwnerUid()
                     )
                 )
             }
@@ -1329,11 +1345,13 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     timeLabelFr = "À l'instant",
                     timeLabelAr = "الآن",
                     isRead = false,
-                    type = "BOOKING"
+                    type = "BOOKING",
+                    ownerUid = currentOwnerUid()
                 )
             )
             SyncArchitectureManager.enqueueLocalOperation(
                 dao = dao,
+                ownerUid = currentOwnerUid(),
                 entityTable = "appointments",
                 recordUuid = ticketCode,
                 operationType = "CREATE_APPOINTMENT",
@@ -1412,7 +1430,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     timeLabelFr = "À l'instant",
                     timeLabelAr = "الآن",
                     isRead = false,
-                    type = "BOOKING"
+                    type = "BOOKING",
+                    ownerUid = currentOwnerUid()
                 )
             )
         }
@@ -1480,77 +1499,41 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         discountDzd: Int = 0,
         deliveryMode: String = "DOMICILE"
     ) {
+        // subtotalDzd and totalDzd from the screen are ignored: the order is priced from the
+        // database, inside one transaction that also checks the stock (see CommerceOperations).
         viewModelScope.launch {
-            val currentCart = cartItems.value
-            if (currentCart.isEmpty()) return@launch
-            val orderCode = "ORD-DZ-${(1000..9999).random()}"
-
-            // Decrement real merchant inventory in Room
-            val summaryParts = mutableListOf<String>()
-            val currentStockMap = merchantProducts.value.associateBy { it.productId }
-            currentCart.forEach { line ->
-                val prod = currentStockMap[line.productId]
-                if (prod != null) {
-                    val remaining = (prod.stockQuantity - line.quantity).coerceAtLeast(0)
-                    dao.updateProductStock(prod.productId, remaining)
-                    summaryParts.add("${line.quantity}x ${prod.nameFr}")
-                } else {
-                    summaryParts.add("${line.quantity}x ${line.productId}")
-                }
-            }
-
-            val modeSuffix = if (deliveryMode == "STOP_DESK") " [Stop-Desk]" else ""
-            val earnedPoints = (totalDzd / 100).coerceAtLeast(10)
-            dao.insertOrder(
-                OrderEntity(
-                    orderCode = orderCode,
-                    source = "MARKETPLACE",
+            val result = commerce.placeMarketplaceOrder(
+                CommerceOperations.MarketplaceOrderRequest(
                     customerName = userPrefs.value.userFullName,
                     customerPhone = userPrefs.value.userPhone,
                     wilayaCode = wilayaCode,
+                    wilayaNameFr = wilayaNameFr,
+                    wilayaNameAr = wilayaNameAr,
                     communeName = communeName,
-                    itemsSummary = summaryParts.joinToString(", ") + modeSuffix,
-                    subtotalDzd = subtotalDzd,
-                    discountDzd = discountDzd.coerceAtLeast(0),
                     deliveryFeeDzd = deliveryFeeDzd,
-                    totalDzd = totalDzd,
-                    paymentMethod = "COD",
-                    status = "PENDING",
-                    loyaltyPointsEarned = earnedPoints
+                    discountDzd = discountDzd,
+                    deliveryMode = deliveryMode,
+                    ownerUid = currentOwnerUid()
                 )
             )
-            dao.insertMerchantTransaction(
-                MerchantTransactionEntity(
-                    type = "REVENUE",
-                    category = "Commande Marketplace",
-                    description = "Commande $orderCode — $wilayaNameFr$modeSuffix",
-                    amountDzd = totalDzd,
-                    referenceCode = orderCode
-                )
-            )
-            prefsRepo.addLoyaltyPoints(earnedPoints)
-            dao.clearCart()
-            dao.insertNotification(
-                NotificationEntity(
-                    titleFr = "Commande Cosmétique #$orderCode",
-                    titleAr = "طلب مستحضرات تجميل #$orderCode",
-                    messageFr = "Commande de $totalDzd DA enregistrée vers $wilayaNameFr (Paiement à la livraison).",
-                    messageAr = "تم تسجيل طلبك بقيمة $totalDzd د.ج للتوصيل إلى ولاية $wilayaNameAr (الدفع عند الاستلام).",
-                    timeLabelFr = "À l'instant",
-                    timeLabelAr = "الآن",
-                    isRead = false,
-                    type = "ORDER"
-                )
-            )
-            SyncArchitectureManager.enqueueLocalOperation(
-                dao = dao,
-                entityTable = "orders",
-                recordUuid = orderCode,
-                operationType = "CREATE_MARKETPLACE_ORDER",
-                actorRole = "CUSTOMER",
-                payloadSummary = "$orderCode ($totalDzd DA - Wilaya $wilayaCode)"
-            )
+            result.onSuccess { outcome -> prefsRepo.addLoyaltyPoints(outcome.loyaltyPoints) }
+                .onFailure { error -> showCommerceError(error) }
         }
+    }
+
+    private fun showCommerceError(error: Throwable) {
+        val text = when (error) {
+            is CommerceOperations.CommerceError.InsufficientStock ->
+                "Stock insuffisant pour ${error.productName} (${error.available} disponible(s)). Commande non enregistrée."
+            is CommerceOperations.CommerceError.ProductUnavailable ->
+                "Un produit du panier n'est plus disponible. Commande non enregistrée."
+            is CommerceOperations.CommerceError.EmptyCart -> "Panier vide."
+            is CommerceOperations.CommerceError.NothingDue -> "Aucun montant dû à ce fournisseur."
+            is CommerceOperations.CommerceError.InvalidAmount -> "Montant invalide."
+            is CommerceOperations.CommerceError.SupplierNotFound -> "Fournisseur introuvable."
+            else -> "Opération annulée : rien n'a été enregistré."
+        }
+        _snackbarMessage.value = text
     }
 
     // --- Account & Auth ---
@@ -1626,6 +1609,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             )
             SyncArchitectureManager.enqueueLocalOperation(
                 dao = dao,
+                ownerUid = currentOwnerUid(),
                 entityTable = "custom_pro_services",
                 recordUuid = "srv_${System.currentTimeMillis()}",
                 operationType = "UPSERT_PRO_SERVICE",
@@ -1676,6 +1660,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             dao.upsertProProfile(profile)
             SyncArchitectureManager.enqueueLocalOperation(
                 dao = dao,
+                ownerUid = currentOwnerUid(),
                 entityTable = "pro_profile",
                 recordUuid = profile.id,
                 operationType = "UPDATE_PRO_PROFILE",
@@ -1839,64 +1824,16 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 targetShopId = latestPrefs.ownedMerchantShopId
             ) ?: return@launch
             if (posBasket.isEmpty()) return@launch
-            val stockMap = merchantProducts.value.associateBy { it.productId }
-            var subtotal = 0
-            val summary = mutableListOf<String>()
-
-            posBasket.forEach { (prodId, qty) ->
-                val prod = stockMap[prodId]
-                if (prod != null && qty > 0) {
-                    val actualQty = qty.coerceAtMost(prod.stockQuantity)
-                    if (actualQty > 0) {
-                        subtotal += prod.salePriceDzd * actualQty
-                        dao.updateProductStock(prod.productId, (prod.stockQuantity - actualQty).coerceAtLeast(0))
-                        summary.add("${actualQty}x ${prod.nameFr}")
-                    }
-                }
-            }
-            if (subtotal <= 0) return@launch
-
-            val safeDiscount = discountDzd.coerceIn(0, subtotal)
-            val finalTotal = (subtotal - safeDiscount).coerceAtLeast(0)
-            val orderCode = "POS-${(1000..9999).random()}"
-            val points = (finalTotal / 100).coerceAtLeast(5)
-
-            dao.insertOrder(
-                OrderEntity(
-                    orderCode = orderCode,
-                    source = "POS",
-                    customerName = customerName.ifBlank { "Client Comptoir" },
-                    customerPhone = customerPhone.ifBlank { "+213 550 00 00 00" },
-                    wilayaCode = latestPrefs.selectedWilayaCode,
-                    communeName = AlgeriaGeoData.getWilayaByCode(latestPrefs.selectedWilayaCode).nameFr,
-                    itemsSummary = summary.joinToString(", "),
-                    subtotalDzd = subtotal,
-                    discountDzd = safeDiscount,
-                    deliveryFeeDzd = 0,
-                    totalDzd = finalTotal,
-                    paymentMethod = "CASH_POS",
-                    status = "DELIVERED",
-                    loyaltyPointsEarned = points
-                )
-            )
-            dao.insertMerchantTransaction(
-                MerchantTransactionEntity(
-                    type = "REVENUE",
-                    category = "Caisse POS",
-                    description = "Ticket $orderCode (${summary.joinToString(", ")})",
-                    amountDzd = finalTotal,
-                    referenceCode = orderCode
-                )
-            )
-            prefsRepo.addLoyaltyPoints(points)
-            SyncArchitectureManager.enqueueLocalOperation(
-                dao = dao,
-                entityTable = "orders",
-                recordUuid = orderCode,
-                operationType = "CREATE_POS_SALE",
-                actorRole = "MERCHANT",
-                payloadSummary = "$orderCode ($finalTotal DA)"
-            )
+            commerce.recordPosSale(
+                basket = posBasket,
+                customerName = customerName,
+                customerPhone = customerPhone,
+                discountDzd = discountDzd,
+                wilayaCode = latestPrefs.selectedWilayaCode,
+                communeName = AlgeriaGeoData.getWilayaByCode(latestPrefs.selectedWilayaCode).nameFr,
+                ownerUid = currentOwnerUid()
+            ).onSuccess { outcome -> prefsRepo.addLoyaltyPoints(outcome.loyaltyPoints) }
+                .onFailure { error -> showCommerceError(error) }
         }
     }
 
@@ -1938,6 +1875,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             )
             SyncArchitectureManager.enqueueLocalOperation(
                 dao = dao,
+                ownerUid = currentOwnerUid(),
                 entityTable = "merchant_products",
                 recordUuid = id,
                 operationType = "UPSERT_MERCHANT_PRODUCT",
@@ -2008,18 +1946,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.MERCHANT_MANAGE_OWN_FINANCES_AND_EXPORT,
                 targetShopId = latestPrefs.ownedMerchantShopId
             ) ?: return@launch
-            val paid = paymentDzd.coerceAtLeast(500)
-            val newBalance = (supplier.balanceDzd - paid).coerceAtLeast(0)
-            dao.updateSupplierBalance(supplier.id, newBalance)
-            dao.insertMerchantTransaction(
-                MerchantTransactionEntity(
-                    type = "EXPENSE",
-                    category = "Règlement Fournisseur",
-                    description = "Paiement ${supplier.name}",
-                    amountDzd = paid,
-                    referenceCode = "SUP-${supplier.id}-${(100..999).random()}"
-                )
-            )
+            // The amount typed is recorded as is (no 500 DA minimum) and never more than what is owed.
+            commerce.paySupplier(supplier.id, paymentDzd)
+                .onFailure { error -> showCommerceError(error) }
         }
     }
 
@@ -2104,6 +2033,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             )
             SyncArchitectureManager.enqueueLocalOperation(
                 dao = dao,
+                ownerUid = currentOwnerUid(),
                 entityTable = "moderation_establishments",
                 recordUuid = establishmentId,
                 operationType = "MODERATION_$newStatus",
@@ -2131,6 +2061,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             )
             SyncArchitectureManager.enqueueLocalOperation(
                 dao = dao,
+                ownerUid = currentOwnerUid(),
                 entityTable = "admin_users",
                 recordUuid = "user_${user.id}",
                 operationType = "USER_STATUS_$nextStatus",
@@ -2158,6 +2089,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             )
             SyncArchitectureManager.enqueueLocalOperation(
                 dao = dao,
+                ownerUid = currentOwnerUid(),
                 entityTable = "admin_users",
                 recordUuid = "user_${user.id}",
                 operationType = "USER_VERIFY_$nextVerified",
@@ -2194,6 +2126,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             )
             SyncArchitectureManager.enqueueLocalOperation(
                 dao = dao,
+                ownerUid = currentOwnerUid(),
                 entityTable = "admin_categories",
                 recordUuid = id,
                 operationType = "UPSERT_CATEGORY",
@@ -2220,6 +2153,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             )
             SyncArchitectureManager.enqueueLocalOperation(
                 dao = dao,
+                ownerUid = currentOwnerUid(),
                 entityTable = "admin_categories",
                 recordUuid = cat.id,
                 operationType = "TOGGLE_CATEGORY",
@@ -2231,7 +2165,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     fun markAllNotificationsRead() {
         viewModelScope.launch {
-            dao.markAllNotificationsRead()
+            dao.markNotificationsReadForOwner(currentOwnerUid())
         }
     }
 
@@ -2269,7 +2203,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     dao = dao,
                     rawJson = rawJson,
                     strategy = strategy,
-                    userConfirmedDestructiveReplace = userConfirmedDestructiveReplace
+                    userConfirmedDestructiveReplace = userConfirmedDestructiveReplace,
+                    // One transaction: an interrupted restore leaves the data exactly as it was.
+                    database = database
                 )
             }
             when (result) {

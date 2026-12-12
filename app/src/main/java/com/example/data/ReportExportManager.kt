@@ -17,6 +17,25 @@ object ReportExportManager {
     private val dateFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
     private val fileStampFormatter = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
 
+    /**
+     * One CSV field (RFC 4180): quoted when it holds a comma, quote or line break, with quotes doubled.
+     * Text that a spreadsheet would run as a formula (starting with = + - @, tab or carriage return)
+     * gets a leading apostrophe, so a product or customer name cannot run anything in Excel or Sheets.
+     * Numbers are written as they are.
+     */
+    fun csvField(value: Any?): String {
+        if (value == null) return ""
+        if (value is Number) return value.toString()
+        var text = value.toString()
+        if (text.isNotEmpty() && text[0] in FORMULA_PREFIXES) text = "'$text"
+        val needsQuotes = text.any { it == ',' || it == '"' || it == '\n' || it == '\r' || it == ';' }
+        return if (needsQuotes) "\"" + text.replace("\"", "\"\"") + "\"" else text
+    }
+
+    fun csvRow(vararg values: Any?): String = values.joinToString(",") { csvField(it) }
+
+    private val FORMULA_PREFIXES = setOf('=', '+', '-', '@', '\t', '\r')
+
     fun exportCsv(
         context: Context,
         transactions: List<MerchantTransactionEntity>,
@@ -30,21 +49,19 @@ object ReportExportManager {
         sb.appendLine("SECTION_FINANCES")
         sb.appendLine("ID,TYPE,CATEGORY,DESCRIPTION,AMOUNT_DZD,REFERENCE,DATE")
         transactions.forEach { tx ->
-            val safeDesc = tx.description.replace(",", ";")
-            sb.appendLine("${tx.id},${tx.type},${tx.category},$safeDesc,${tx.amountDzd},${tx.referenceCode},${dateFormatter.format(Date(tx.timestamp))}")
+            sb.appendLine(csvRow(tx.id, tx.type, tx.category, tx.description, tx.amountDzd, tx.referenceCode, dateFormatter.format(Date(tx.timestamp))))
         }
         sb.appendLine()
         sb.appendLine("SECTION_INVENTAIRE")
         sb.appendLine("SKU,NAME_FR,BRAND,COST_DZD,SALE_DZD,STOCK_QTY,MIN_ALERT")
         products.forEach { p ->
-            val safeName = p.nameFr.replace(",", ";")
-            sb.appendLine("${p.sku},$safeName,${p.brand},${p.costPriceDzd},${p.salePriceDzd},${p.stockQuantity},${p.minStockAlert}")
+            sb.appendLine(csvRow(p.sku, p.nameFr, p.brand, p.costPriceDzd, p.salePriceDzd, p.stockQuantity, p.minStockAlert))
         }
         sb.appendLine()
         sb.appendLine("SECTION_COMMANDES")
         sb.appendLine("ORDER_CODE,SOURCE,CUSTOMER,WILAYA,TOTAL_DZD,STATUS")
         orders.forEach { o ->
-            sb.appendLine("${o.orderCode},${o.source},${o.customerName.replace(",", ";")},${o.wilayaCode},${o.totalDzd},${o.status}")
+            sb.appendLine(csvRow(o.orderCode, o.source, o.customerName, o.wilayaCode, o.totalDzd, o.status))
         }
 
         val content = sb.toString()

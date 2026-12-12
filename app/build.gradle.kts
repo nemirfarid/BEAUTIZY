@@ -1,3 +1,5 @@
+import java.time.Duration
+
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
 plugins {
@@ -144,5 +146,5 @@ dependencies {
 tasks.withType<Test>().configureEach {
   testLogging { events("started", "passed", "failed", "skipped") }
   // Un test bloqué fait échouer la tâche au lieu de geler le CI pendant 30 minutes.
-  timeout.set(java.time.Duration.ofMinutes(12))
+  timeout.set(Duration.ofMinutes(12))
 }
