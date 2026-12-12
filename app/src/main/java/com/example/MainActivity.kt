@@ -679,9 +679,6 @@ fun BeautizyAppRoot(
                         firestoreAppointmentsState = firestoreAppointmentsState,
                         firebaseUserEmail = currentFirebaseEmail,
                         onFirebaseGoogleSignIn = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) },
-                                onError = { err -> viewModel.showFeedback(err) }
-                            )
-                        },
                         onCancelCloudAppointment = { apptId ->
                             viewModel.cancelCloudAppointment(apptId)
                         },
