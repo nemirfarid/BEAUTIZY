@@ -1,6 +1,7 @@
 package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -106,22 +107,29 @@ class AdminServerTabTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2400dp")
     fun addSalonForm_refusesInvalidInput_thenSendsValidSalon() {
         val added = mutableListOf<DzSalonInput>()
         render(ServerAdminUiState(isServerMode = true), added = added)
-        val list = composeTestRule.onNodeWithTag("admin_server_tab")
 
-        list.performScrollToNode(hasTestTag("admin_salon_add_btn"))
         composeTestRule.onNodeWithTag("admin_salon_add_btn").performClick()
+        composeTestRule.waitForIdle()
         assertTrue("formulaire vide refusé", added.isEmpty())
 
-        list.performScrollToNode(hasTestTag("admin_salon_name_input"))
-        composeTestRule.onNodeWithTag("admin_salon_name_input").performTextInput("Salon Élégance")
-        composeTestRule.onNodeWithTag("admin_salon_wilaya_input").performTextInput("31")
-        composeTestRule.onNodeWithTag("admin_salon_commune_input").performTextInput("Oran")
-        composeTestRule.onNodeWithTag("admin_salon_address_input").performTextInput("12 rue Larbi Ben M'hidi")
-        list.performScrollToNode(hasTestTag("admin_salon_add_btn"))
+        fun type(tag: String, text: String) {
+            composeTestRule.onNodeWithTag(tag).performClick()
+            composeTestRule.onNodeWithTag(tag).performTextInput(text)
+            composeTestRule.waitForIdle()
+        }
+        type("admin_salon_name_input", "Salon Élégance")
+        type("admin_salon_wilaya_input", "31")
+        type("admin_salon_commune_input", "Oran")
+        type("admin_salon_address_input", "12 rue Larbi Ben M'hidi")
+        composeTestRule.onNodeWithTag("admin_salon_name_input").assertTextContains("Salon Élégance")
+        composeTestRule.onNodeWithTag("admin_salon_wilaya_input").assertTextContains("31")
+
         composeTestRule.onNodeWithTag("admin_salon_add_btn").performClick()
+        composeTestRule.waitForIdle()
 
         assertEquals(1, added.size)
         assertEquals(31, added.single().wilayaCode)
