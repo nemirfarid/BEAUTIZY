@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Version de test : nom visible sous l'icône pour la distinguer de l'ancienne BEAUTIZY. -->
+    <string name="app_name">BEAUTIZY Test DZ</string>
+</resources>
