@@ -1694,7 +1694,11 @@ fun WilayaCommunePickerScreen(
                                     )
                                     Text(
                                         text = if (commune.isVerifiedOfficial) {
-                                            "${strings.verifiedOfficialTag} • CP ${commune.postalCode} • ${commune.verifiedDate}"
+                                            listOfNotNull(
+                                                strings.verifiedOfficialTag,
+                                                commune.postalCode.takeIf { it.isNotBlank() }?.let { "CP $it" },
+                                                commune.verifiedDate
+                                            ).joinToString(" • ")
                                         } else {
                                             "${strings.pendingRegistryTag} • ${commune.verificationState.name}"
                                         },

@@ -394,7 +394,7 @@ object BeautizyCatalog {
             taglineAr = "معهد التجميل الراقي، هيدرافيشل وبالياج احترافي",
             taglineEn = "Haute Beauty Institute, Hydrafacial & Couture Balayage",
             wilayaCode = 16,
-            communeCode = "1611",
+            communeCode = "1628",
             communeNameFr = "Hydra",
             communeNameAr = "حيدرة",
             communeNameEn = "Hydra",
