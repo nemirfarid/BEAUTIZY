@@ -156,7 +156,13 @@ service cloud.firestore {
         isValidId(appointmentId) &&
         isValidAppointment(incoming(), userId) &&
         incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt;
+        incoming().createdAt == existing().createdAt &&
+        // A customer cannot change the price, the salon or the service of a booking
+        // afterwards, and can only move its status to CANCELLED.
+        incoming().priceDzd == existing().priceDzd &&
+        incoming().establishmentId == existing().establishmentId &&
+        incoming().serviceId == existing().serviceId &&
+        (incoming().status == existing().status || incoming().status == 'CANCELLED');
       allow delete: if isOwner(userId);
     }
 

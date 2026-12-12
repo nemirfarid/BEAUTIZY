@@ -113,6 +113,19 @@ test("Authenticated owner: valid Kotlin appointment create, list, and partial st
     })
   );
 
+  // Reject price, salon and service changes after booking
+  const apptRef = aliceDb.collection("users").doc(ALICE_UID).collection("appointments").doc("appt_1");
+  await assertFails(apptRef.update({ priceDzd: 1, updatedAt: new Date(Date.now() - 900) }));
+  await assertFails(apptRef.update({ establishmentId: "est_other", updatedAt: new Date(Date.now() - 900) }));
+  await assertFails(apptRef.update({ serviceId: "srv_other", updatedAt: new Date(Date.now() - 900) }));
+
+  // Status can only move to CANCELLED (not back to UPCOMING, not to COMPLETED)
+  await assertFails(apptRef.update({ status: "UPCOMING", updatedAt: new Date(Date.now() - 800) }));
+  await assertFails(apptRef.update({ status: "COMPLETED", updatedAt: new Date(Date.now() - 800) }));
+
+  // Notes can still be edited
+  await assertSucceeds(apptRef.update({ notes: "Merci", updatedAt: new Date(Date.now() - 700) }));
+
   // Reject immutable createdAt tamper
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).collection("appointments").doc("appt_1").update({
