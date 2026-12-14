@@ -72,7 +72,13 @@ jobs:
             echo "::error::app/schemas differs from the generated Room schema: commit the generated files"; exit 1
           fi
       - name: Build debug APK for testing on a phone
-        run: ./gradlew --no-configuration-cache assembleDebug
+        run: |
+          # The debug keystore is not in git: make a throwaway one with the standard Android debug values.
+          [ -f debug.keystore ] || keytool -genkeypair -v -keystore debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US" -noprompt
+          ./gradlew --no-configuration-cache assembleDebug
+          rm -f debug.keystore
       - uses: actions/upload-artifact@v4
         with:
           name: BEAUTIZY-APK-test
