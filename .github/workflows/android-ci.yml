@@ -71,6 +71,14 @@ jobs:
             echo "SCHEMA_TGZ_B64=$(tar czf - app/schemas | base64 -w0)"
             echo "::error::app/schemas differs from the generated Room schema: commit the generated files"; exit 1
           fi
+      - name: Build debug APK for testing on a phone
+        run: ./gradlew --no-configuration-cache assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BEAUTIZY-APK-test
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:

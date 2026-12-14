@@ -480,8 +480,10 @@ fun ProfileSettingsScreen(
     val wilaya = AlgeriaGeoData.getWilayaByCode(userPrefs.selectedWilayaCode)
     val context = LocalContext.current
     var confirmDestructiveReplace by remember(lastBackupPreview) { mutableStateOf(false) }
+    // Backup and sync diagnostics are technical tools: customers, professionals and merchants never see them.
+    val showDeviceTechnicalTools = RoleSecurityManager.canSeeDeviceTechnicalTools(userPrefs)
 
-    if (lastBackupPreview != null) {
+    if (lastBackupPreview != null && showDeviceTechnicalTools) {
         AlertDialog(
             onDismissRequest = onDismissBackupPreview,
             containerColor = colors.surfaceElevated,
@@ -1227,8 +1229,8 @@ fun ProfileSettingsScreen(
             }
         }
 
-        // Phase O3: Sauvegarde & Restauration Locale (JSON + SHA-256)
-        item {
+        // Phase O3: Sauvegarde & Restauration Locale (JSON + SHA-256) — administrator only
+        if (showDeviceTechnicalTools) item(key = "admin_device_backup_card") {
             PremiumCard(
                 highlighted = true,
                 contentPadding = PaddingValues(16.dp),
@@ -1286,8 +1288,8 @@ fun ProfileSettingsScreen(
             }
         }
 
-        // Phase O2 & O4: Sécurité des Rôles & Architecture de Synchronisation
-        item {
+        // Phase O2 & O4: Sécurité des Rôles & Architecture de Synchronisation — administrator only
+        if (showDeviceTechnicalTools) item(key = "admin_sync_diagnostics_card") {
             PremiumCard(
                 contentPadding = PaddingValues(16.dp),
                 modifier = Modifier.fillMaxWidth()

@@ -2408,6 +2408,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     fun triggerSyncStatusCheck() {
         viewModelScope.launch {
+            verifyPrivilegedAction(ProtectedPermission.ADMIN_VIEW_DEVICE_DIAGNOSTICS) ?: return@launch
             val result = OfflineLocalSyncGateway.pushOutboxBatch(syncOutboxItems.value)
             showFeedback(
                 when (userPrefs.value.languageCode) {

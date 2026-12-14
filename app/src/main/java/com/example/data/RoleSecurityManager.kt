@@ -46,7 +46,9 @@ enum class ProtectedPermission {
     ADMIN_MANAGE_NATIONAL_CATEGORIES,
     ADMIN_VIEW_AUDIT_TRAIL,
     // A device backup holds every account's data on this phone, so only the administrator makes or restores one.
-    ADMIN_MANAGE_DEVICE_BACKUPS
+    ADMIN_MANAGE_DEVICE_BACKUPS,
+    // The local sync queue and the active role/salon/shop identifiers are technical details for the administrator.
+    ADMIN_VIEW_DEVICE_DIAGNOSTICS
 }
 
 sealed class SecurityCheckResult {
@@ -88,7 +90,8 @@ object RoleSecurityManager {
             ProtectedPermission.ADMIN_MODERATE_USER_ACCOUNT,
             ProtectedPermission.ADMIN_MANAGE_NATIONAL_CATEGORIES,
             ProtectedPermission.ADMIN_VIEW_AUDIT_TRAIL,
-            ProtectedPermission.ADMIN_MANAGE_DEVICE_BACKUPS
+            ProtectedPermission.ADMIN_MANAGE_DEVICE_BACKUPS,
+            ProtectedPermission.ADMIN_VIEW_DEVICE_DIAGNOSTICS
         )
     )
 
@@ -145,6 +148,14 @@ object RoleSecurityManager {
             )
         }
     }
+
+    /**
+     * Whether the settings screen shows the device backup card and the sync diagnostics card.
+     * Only an authorized ADMIN sees them; customers, professionals and merchants never do.
+     */
+    fun canSeeDeviceTechnicalTools(prefs: UserPreferencesState): Boolean =
+        checkPermission(prefs, ProtectedPermission.ADMIN_MANAGE_DEVICE_BACKUPS) is SecurityCheckResult.Allowed &&
+            checkPermission(prefs, ProtectedPermission.ADMIN_VIEW_DEVICE_DIAGNOSTICS) is SecurityCheckResult.Allowed
 
     const val LOCAL_AUTH_LIMITATION_NOTICE_FR =
         "Session locale appareil (0 DA) : ce profil est stocké dans DataStore/Room sur cet appareil. Il ne s'agit pas d'une session serveur distante."
