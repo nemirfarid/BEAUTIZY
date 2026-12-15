@@ -19,3 +19,17 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# --- BEAUTIZY release hardening ---
+# Firestore maps documents onto these classes by reflection (toObject / toObjects):
+# keep their names, fields, getters/setters and no-arg constructors.
+-keep class com.example.data.FirestoreAppointment { *; }
+-keep class com.example.data.FirestoreFavoriteSalon { *; }
+-keep class com.example.data.FirestoreEstablishmentDoc { *; }
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
+
+# Debug and verbose logs are removed from the published app.
+-assumenosideeffects class android.util.Log {
+    public static int d(...);
+    public static int v(...);
+}
