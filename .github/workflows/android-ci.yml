@@ -27,7 +27,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Compile release (Play Integrity App Check source set)
         run: ./gradlew --no-configuration-cache --stacktrace compileReleaseKotlin
       - name: Shrink release code with R8 (no signing needed)
