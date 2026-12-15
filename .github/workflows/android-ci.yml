@@ -97,3 +97,21 @@ jobs:
             app/build/test-results/
             release-deps.txt
           retention-days: 14
+
+  firestore-rules:
+    name: Firestore security rules tests (emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install the emulator and the test library (not saved in the repository)
+        run: npm install --no-save --no-audit --no-fund firebase-tools@14 @firebase/rules-unit-testing@4 firebase@11
+      - name: Run firestore.test.js against firestore.rules
+        run: npx firebase emulators:exec --only firestore --project demo-beautizy "node --test firestore.test.js"

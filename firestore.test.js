@@ -294,3 +294,180 @@ test("User favorites: owner can save, list, and remove favorite salon; unauthent
     aliceDb.collection("users").doc(ALICE_UID).collection("favorites").doc("est_oran_vero_akid").delete()
   );
 });
+
+// ---------------------------------------------------------------
+// Professional / merchant requests (proApplications) and admins
+// ---------------------------------------------------------------
+const firestoreLib = require("firebase/firestore");
+const CAROL_ADMIN_UID = "carol_admin";
+
+function proRequest(uid, overrides = {}) {
+  return {
+    uid,
+    email: `${uid}@example.dz`,
+    requestedRole: "PROFESSIONAL",
+    activityType: "HAIR_SALON",
+    businessName: "Salon Yasmine",
+    contactName: "Yasmine B.",
+    phone: "+213 555 12 34 56",
+    wilayaCode: 31,
+    communeCode: "3101",
+    address: "12 rue Larbi Ben M'hidi",
+    tradeRegisterNumber: "",
+    message: "",
+    status: "PENDING",
+    createdAt: firestoreLib.serverTimestamp(),
+    updatedAt: firestoreLib.serverTimestamp(),
+    ...overrides,
+  };
+}
+
+async function seed(path, data) {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(path).set(data);
+  });
+}
+
+function userDb(uid) {
+  return testEnv.authenticatedContext(uid, { email: `${uid}@example.dz` }).firestore();
+}
+
+test("Pro request: owner can send a PENDING request and read it, others cannot", async () => {
+  const alice = userDb(ALICE_UID);
+  const bob = userDb(BOB_UID);
+  await assertSucceeds(alice.doc(`proApplications/${ALICE_UID}`).set(proRequest(ALICE_UID)));
+  await assertSucceeds(alice.doc(`proApplications/${ALICE_UID}`).get());
+  await assertFails(bob.doc(`proApplications/${ALICE_UID}`).get());
+  await assertFails(bob.collection("proApplications").get());
+  await assertFails(testEnv.unauthenticatedContext().firestore().doc(`proApplications/${ALICE_UID}`).get());
+});
+
+test("Pro request: owner cannot approve themselves or write for someone else", async () => {
+  const alice = userDb(ALICE_UID);
+  await assertFails(alice.doc(`proApplications/${ALICE_UID}`).set(proRequest(ALICE_UID, { status: "APPROVED" })));
+  await assertFails(
+    alice.doc(`proApplications/${ALICE_UID}`).set(
+      proRequest(ALICE_UID, { decisionReason: "ok", decidedBy: ALICE_UID, decidedAt: firestoreLib.serverTimestamp() })
+    )
+  );
+  await assertFails(alice.doc(`proApplications/${BOB_UID}`).set(proRequest(BOB_UID)));
+  await assertFails(alice.doc(`proApplications/${ALICE_UID}`).set(proRequest(BOB_UID)));
+  // Wrong e-mail, unknown role, activity of another role, extra field.
+  await assertFails(alice.doc(`proApplications/${ALICE_UID}`).set(proRequest(ALICE_UID, { email: "other@x.dz" })));
+  await assertFails(alice.doc(`proApplications/${ALICE_UID}`).set(proRequest(ALICE_UID, { requestedRole: "ADMIN" })));
+  await assertFails(
+    alice.doc(`proApplications/${ALICE_UID}`).set(proRequest(ALICE_UID, { requestedRole: "MERCHANT", activityType: "HAIR_SALON" }))
+  );
+  await assertFails(alice.doc(`proApplications/${ALICE_UID}`).set(proRequest(ALICE_UID, { roles: ["ADMIN"] })));
+
+  await assertSucceeds(alice.doc(`proApplications/${ALICE_UID}`).set(proRequest(ALICE_UID)));
+  // Once sent, the owner cannot change a pending request, approve it or delete it.
+  await assertFails(alice.doc(`proApplications/${ALICE_UID}`).update({ status: "APPROVED" }));
+  await assertFails(alice.doc(`proApplications/${ALICE_UID}`).update({ businessName: "Autre nom" }));
+  await assertFails(alice.doc(`proApplications/${ALICE_UID}`).delete());
+});
+
+test("Admins collection: nobody can add themselves; an account can only check its own entry", async () => {
+  const alice = userDb(ALICE_UID);
+  await assertFails(alice.doc(`admins/${ALICE_UID}`).set({ note: "me" }));
+  await seed(`admins/${CAROL_ADMIN_UID}`, { note: "set in console" });
+  await assertSucceeds(alice.doc(`admins/${ALICE_UID}`).get());
+  await assertFails(alice.doc(`admins/${CAROL_ADMIN_UID}`).get());
+  await assertFails(alice.collection("admins").get());
+  await assertSucceeds(userDb(CAROL_ADMIN_UID).doc(`admins/${CAROL_ADMIN_UID}`).get());
+});
+
+test("Pro request: an admin listed in /admins can list, approve and reject with a reason", async () => {
+  await seed(`admins/${CAROL_ADMIN_UID}`, { note: "set in console" });
+  const alice = userDb(ALICE_UID);
+  const carol = userDb(CAROL_ADMIN_UID);
+  const bob = userDb(BOB_UID);
+  await assertSucceeds(alice.doc(`proApplications/${ALICE_UID}`).set(proRequest(ALICE_UID)));
+
+  await assertSucceeds(carol.collection("proApplications").get());
+  // A non-admin cannot decide.
+  await assertFails(
+    bob.doc(`proApplications/${ALICE_UID}`).update({
+      status: "APPROVED",
+      decisionReason: "Dossier complet",
+      decidedBy: BOB_UID,
+      decidedAt: firestoreLib.serverTimestamp(),
+    })
+  );
+  // A decision needs a reason, the admin's own UID and the server time.
+  await assertFails(
+    carol.doc(`proApplications/${ALICE_UID}`).update({
+      status: "APPROVED",
+      decidedBy: CAROL_ADMIN_UID,
+      decidedAt: firestoreLib.serverTimestamp(),
+    })
+  );
+  await assertFails(
+    carol.doc(`proApplications/${ALICE_UID}`).update({
+      status: "APPROVED",
+      decisionReason: "Dossier complet",
+      decidedBy: BOB_UID,
+      decidedAt: firestoreLib.serverTimestamp(),
+    })
+  );
+  // The admin cannot rewrite what the applicant typed.
+  await assertFails(
+    carol.doc(`proApplications/${ALICE_UID}`).update({
+      status: "APPROVED",
+      requestedRole: "MERCHANT",
+      activityType: "PERFUMERY",
+      decisionReason: "Dossier complet",
+      decidedBy: CAROL_ADMIN_UID,
+      decidedAt: firestoreLib.serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    carol.doc(`proApplications/${ALICE_UID}`).update({
+      status: "APPROVED",
+      decisionReason: "Dossier complet",
+      decidedBy: CAROL_ADMIN_UID,
+      decidedAt: firestoreLib.serverTimestamp(),
+    })
+  );
+  // The custom claim admin == true works too.
+  const claimAdmin = testEnv.authenticatedContext("claim_admin", { admin: true }).firestore();
+  await assertSucceeds(claimAdmin.doc(`proApplications/${ALICE_UID}`).get());
+});
+
+test("Pro request: after a rejection the owner can correct and send again, as PENDING", async () => {
+  const alice = userDb(ALICE_UID);
+  await assertSucceeds(alice.doc(`proApplications/${ALICE_UID}`).set(proRequest(ALICE_UID)));
+  await seed(`admins/${CAROL_ADMIN_UID}`, { note: "set in console" });
+  await assertSucceeds(
+    userDb(CAROL_ADMIN_UID).doc(`proApplications/${ALICE_UID}`).update({
+      status: "REJECTED",
+      decisionReason: "Adresse incomplète",
+      decidedBy: CAROL_ADMIN_UID,
+      decidedAt: firestoreLib.serverTimestamp(),
+    })
+  );
+  // Sending again as APPROVED, or keeping the old decision, is refused.
+  await assertFails(
+    alice.doc(`proApplications/${ALICE_UID}`).update({
+      status: "APPROVED",
+      updatedAt: firestoreLib.serverTimestamp(),
+    })
+  );
+  await assertFails(
+    alice.doc(`proApplications/${ALICE_UID}`).update({
+      status: "PENDING",
+      address: "12 rue Larbi Ben M'hidi, Oran centre",
+      updatedAt: firestoreLib.serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    alice.doc(`proApplications/${ALICE_UID}`).update({
+      status: "PENDING",
+      address: "12 rue Larbi Ben M'hidi, Oran centre",
+      updatedAt: firestoreLib.serverTimestamp(),
+      decisionReason: firestoreLib.deleteField(),
+      decidedBy: firestoreLib.deleteField(),
+      decidedAt: firestoreLib.deleteField(),
+    })
+  );
+});

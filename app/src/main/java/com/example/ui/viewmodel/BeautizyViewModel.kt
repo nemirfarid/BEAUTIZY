@@ -61,6 +61,13 @@ import com.example.data.FirestoreEstablishmentRepository
 import com.example.data.FirestoreFavoriteSalon
 import com.example.data.FirestoreFavoritesRepository
 import com.example.data.FirestoreFavoritesUiState
+import com.example.data.FirestoreProApplicationsRepository
+import com.example.data.ProApplicationDraft
+import com.example.data.ProApplicationLocalStore
+import com.example.data.ProApplicationPolicy
+import com.example.data.ProApplicationRecord
+import com.example.data.ProApplicationStatus
+import com.example.data.ProApplicationUiState
 import com.example.data.filterEstablishments
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -107,7 +114,8 @@ enum class BeautizyScreen {
     MERCHANT_DASHBOARD,
     ADMIN_MODERATION,
     AI_BEAUTY_ASSISTANT,
-    FIRESTORE_SALONS
+    FIRESTORE_SALONS,
+    PRO_APPLICATION
 }
 
 class BeautizyViewModel(application: Application) : AndroidViewModel(application) {
@@ -612,6 +620,252 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             }
         }
         seedInitialDemoRecordsIfNeeded()
+    }
+
+    // --- Professional / merchant registration ---
+    // A salon or a shop sends a request; only an administrator's decision, read back from the
+    // server, grants the PROFESSIONAL or MERCHANT workspace. Nothing typed on the phone does.
+
+    private val proApplicationsRepo: FirestoreProApplicationsRepository? =
+        if (firestoreDb != null && firebaseAuth != null) {
+            FirestoreProApplicationsRepository(firestoreDb, firebaseAuth)
+        } else null
+
+    private val proApplicationLocalStore = ProApplicationLocalStore(application)
+
+    /** True when this build can reach the server at all (Firebase configured). */
+    val proApplicationServerAvailable: Boolean get() = proApplicationsRepo != null
+
+    private data class ProServerSnapshot(
+        val record: ProApplicationRecord? = null,
+        val error: String? = null
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val proServerSnapshot: StateFlow<ProServerSnapshot> =
+        _currentFirebaseUid.flatMapLatest { uid ->
+            val repo = proApplicationsRepo
+            if (uid.isNullOrBlank() || repo == null) {
+                flowOf(ProServerSnapshot())
+            } else {
+                repo.observeOwnApplication(uid)
+                    .map { ProServerSnapshot(record = it) }
+                    .catch { error ->
+                        if (error is CancellationException) throw error
+                        emit(ProServerSnapshot(error = error.localizedMessage ?: "server error"))
+                    }
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, ProServerSnapshot())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val isServerAdmin: StateFlow<Boolean> =
+        _currentFirebaseUid.flatMapLatest { uid ->
+            val repo = proApplicationsRepo
+            if (uid.isNullOrBlank() || repo == null) flowOf(false) else repo.observeIsAdmin(uid)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Where the applicant's own request stands: nothing, kept on the phone, or on the server. */
+    val proApplicationState: StateFlow<ProApplicationUiState> =
+        combine(proApplicationLocalStore.draftFlow, proServerSnapshot) { localDraft, server ->
+            when {
+                server.record != null && (localDraft == null || server.record.status != ProApplicationStatus.REJECTED) ->
+                    ProApplicationUiState.OnServer(server.record)
+                localDraft != null -> ProApplicationUiState.SavedOnPhone(localDraft)
+                else -> ProApplicationUiState.None
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ProApplicationUiState.None)
+
+    val proApplicationServerError: StateFlow<String?> =
+        proServerSnapshot.map { it.error }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
+    private val _proApplicationSending = MutableStateFlow(false)
+    val proApplicationSending: StateFlow<Boolean> = _proApplicationSending.asStateFlow()
+
+    /** Every request, for the administrator only (empty for everyone else). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val adminProApplications: StateFlow<List<ProApplicationRecord>> =
+        isServerAdmin.flatMapLatest { admin ->
+            val repo = proApplicationsRepo
+            if (!admin || repo == null) {
+                flowOf(emptyList())
+            } else {
+                repo.observeAllApplications().catch { error ->
+                    if (error is CancellationException) throw error
+                    emit(emptyList())
+                }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private fun pickLang(fr: String, ar: String, en: String): String = when (latestPersistedPrefs.languageCode) {
+        "ar" -> ar
+        "en" -> en
+        else -> fr
+    }
+
+    init {
+        // Keep the phone's list of workspaces equal to what the server grants. When the server
+        // cannot be reached from this build (no Firebase), the list is left as it is.
+        if (proApplicationsRepo != null) {
+            viewModelScope.launch {
+                combine(_currentFirebaseUid, proServerSnapshot, isServerAdmin) { uid, server, admin ->
+                    if (uid.isNullOrBlank()) {
+                        BusinessRole.CUSTOMER.code
+                    } else {
+                        ProApplicationPolicy.authorizedRolesCsvFromServer(server.record, admin)
+                    }
+                }.collect { csv -> applyServerGrantedRoles(csv) }
+            }
+            viewModelScope.launch {
+                _currentFirebaseUid.collect { uid ->
+                    if (!uid.isNullOrBlank()) sendProApplicationSavedOnPhone(uid)
+                }
+            }
+        }
+    }
+
+    private suspend fun applyServerGrantedRoles(csv: String) {
+        val prefs = prefsRepo.preferencesFlow.first()
+        if (prefs.authorizedRolesCsv != csv) prefsRepo.setAuthorizedRolesCsv(csv)
+        val granted = RoleSecurityManager.parseAuthorizedRoles(csv)
+        if (BusinessRole.fromCode(prefs.activeRole) !in granted) {
+            prefsRepo.setActiveRole(BusinessRole.CUSTOMER.code)
+            activeRoleInMemory = BusinessRole.CUSTOMER.code
+        }
+        val screenRole = requiredRoleForScreen(_currentScreen.value)
+        if (screenRole != null && screenRole !in granted) {
+            _backStack.value = listOf(BeautizyScreen.HOME)
+            _currentScreen.value = BeautizyScreen.HOME
+        }
+    }
+
+    /** Sends a request that was filled in before signing in with Google. */
+    private suspend fun sendProApplicationSavedOnPhone(uid: String) {
+        val repo = proApplicationsRepo ?: return
+        val draft = proApplicationLocalStore.current() ?: return
+        val onServer = try {
+            repo.observeOwnApplication(uid).first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        if (onServer != null && onServer.status != ProApplicationStatus.REJECTED) {
+            // The server already has a request that is pending or approved: the phone copy is stale.
+            proApplicationLocalStore.clear()
+            return
+        }
+        if (repo.submit(draft).isSuccess) {
+            proApplicationLocalStore.clear()
+            showFeedback(
+                pickLang(
+                    "Votre demande professionnelle a été envoyée. Elle attend la validation de l'administrateur.",
+                    "تم إرسال طلبك المهني. ينتظر موافقة المشرف.",
+                    "Your professional request was sent. It is waiting for the administrator."
+                )
+            )
+        }
+    }
+
+    fun openProApplication() {
+        navigateTo(BeautizyScreen.PRO_APPLICATION)
+    }
+
+    fun submitProApplication(draft: ProApplicationDraft) {
+        val clean = ProApplicationPolicy.normalized(draft)
+        val errors = ProApplicationPolicy.validate(clean)
+        if (errors.isNotEmpty()) {
+            showFeedback(ProApplicationPolicy.errorMessage(errors.first(), ::pickLang))
+            return
+        }
+        if (!ProApplicationPolicy.canSubmit(proApplicationState.value)) {
+            showFeedback(
+                pickLang(
+                    "Une demande est déjà en cours ou validée.",
+                    "يوجد طلب قيد المراجعة أو مقبول.",
+                    "A request is already pending or approved."
+                )
+            )
+            return
+        }
+        viewModelScope.launch {
+            proApplicationLocalStore.save(clean)
+            val repo = proApplicationsRepo
+            if (repo == null || firebaseAuth?.currentUser == null) {
+                showFeedback(
+                    pickLang(
+                        "Demande enregistrée sur ce téléphone. Connectez-vous avec Google pour l'envoyer.",
+                        "تم حفظ الطلب على هذا الهاتف. سجلي الدخول بحساب Google لإرساله.",
+                        "Request saved on this phone. Sign in with Google to send it."
+                    )
+                )
+                return@launch
+            }
+            _proApplicationSending.value = true
+            val result = repo.submit(clean)
+            _proApplicationSending.value = false
+            if (result.isSuccess) {
+                proApplicationLocalStore.clear()
+                showFeedback(
+                    pickLang(
+                        "Demande envoyée. Elle attend la validation de l'administrateur.",
+                        "تم إرسال الطلب. ينتظر موافقة المشرف.",
+                        "Request sent. It is waiting for the administrator."
+                    )
+                )
+            } else {
+                showFeedback(
+                    pickLang(
+                        "Envoi impossible pour le moment. La demande reste enregistrée sur ce téléphone.",
+                        "تعذر الإرسال حالياً. يبقى الطلب محفوظاً على هذا الهاتف.",
+                        "Could not send for now. The request stays saved on this phone."
+                    )
+                )
+            }
+        }
+    }
+
+    fun discardProApplicationSavedOnPhone() {
+        viewModelScope.launch { proApplicationLocalStore.clear() }
+    }
+
+    /** Administrator decision; the server refuses it for anyone not listed in `admins`. */
+    fun decideProApplication(applicantUid: String, approve: Boolean, reason: String) {
+        if (!ProApplicationPolicy.isValidDecisionReason(reason)) {
+            showFeedback(
+                pickLang(
+                    "Indiquez un motif (au moins 4 caractères).",
+                    "أدخلي سبباً (4 أحرف على الأقل).",
+                    "Enter a reason (at least 4 characters)."
+                )
+            )
+            return
+        }
+        val repo = proApplicationsRepo
+        if (repo == null || !isServerAdmin.value) {
+            showFeedback(
+                pickLang(
+                    "Seul un administrateur reconnu par le serveur peut décider.",
+                    "فقط المشرف المعتمد من الخادم يمكنه اتخاذ القرار.",
+                    "Only an administrator known to the server can decide."
+                )
+            )
+            return
+        }
+        viewModelScope.launch {
+            val result = repo.decide(applicantUid, approve, reason)
+            showFeedback(
+                when {
+                    result.isFailure -> pickLang(
+                        "Le serveur a refusé la décision.",
+                        "رفض الخادم القرار.",
+                        "The server refused the decision."
+                    )
+                    approve -> pickLang("Demande validée.", "تم قبول الطلب.", "Request approved.")
+                    else -> pickLang("Demande refusée.", "تم رفض الطلب.", "Request rejected.")
+                }
+            )
+        }
     }
 
     /**

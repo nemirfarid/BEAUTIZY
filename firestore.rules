@@ -136,15 +136,69 @@ service cloud.firestore {
       data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    // An administrator is either an account with the custom claim admin == true, or an
+    // account whose UID has a document in /admins (created by hand in the Firebase console).
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.get('admin', false) == true ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function proActivityMatchesRole(role, activity) {
+      return (role == 'PROFESSIONAL' && activity in [
+          'HAIR_SALON', 'BEAUTY_INSTITUTE', 'BARBER', 'NAIL_BAR',
+          'SPA_HAMMAM', 'MAKEUP_ARTIST', 'HOME_BEAUTICIAN'
+        ]) ||
+        (role == 'MERCHANT' && activity in ['COSMETICS_SHOP', 'PERFUMERY', 'BEAUTY_WHOLESALER']);
+    }
+
+    // What the applicant fills in. The status and the decision are checked separately.
+    function isValidProApplication(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'email', 'requestedRole', 'activityType', 'businessName', 'contactName',
+        'phone', 'wilayaCode', 'communeCode', 'address', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'email', 'requestedRole', 'activityType', 'businessName', 'contactName',
+        'phone', 'wilayaCode', 'communeCode', 'address', 'tradeRegisterNumber', 'message',
+        'status', 'createdAt', 'updatedAt', 'decisionReason', 'decidedBy', 'decidedAt'
+      ]) &&
+      data.uid == userId &&
+      data.email is string && data.email.size() <= 200 &&
+      data.requestedRole in ['PROFESSIONAL', 'MERCHANT'] &&
+      proActivityMatchesRole(data.requestedRole, data.activityType) &&
+      isNonEmptyString(data.businessName, 2, 120) &&
+      isNonEmptyString(data.contactName, 2, 80) &&
+      isNonEmptyString(data.phone, 9, 40) && data.phone.matches('^[+0-9 ]+$') &&
+      data.wilayaCode is int && data.wilayaCode >= 1 && data.wilayaCode <= 58 &&
+      isNonEmptyString(data.communeCode, 1, 10) && data.communeCode.matches('^[0-9A-Za-z_-]+$') &&
+      isNonEmptyString(data.address, 5, 240) &&
+      isOptionalString(data, 'tradeRegisterNumber', 40) &&
+      isOptionalString(data, 'message', 500) &&
+      data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // A request sent (or sent again) by its owner: always PENDING, never with a decision.
+    function isOwnerSubmission(data, userId) {
+      return isValidProApplication(data, userId) &&
+        data.status == 'PENDING' &&
+        !data.keys().hasAny(['decisionReason', 'decidedBy', 'decidedAt']) &&
+        data.email == request.auth.token.get('email', '') &&
+        data.updatedAt == request.time;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
 
     match /establishments/{establishmentId} {
       allow get, list: if true;
-      // Only an account with the custom claim admin == true (set from the Firebase
-      // Admin SDK or console) can create or edit salons. Normal users read only.
-      allow create, update: if isAuthenticated() && request.auth.token.admin == true &&
+      // Only an administrator (custom claim admin == true, or a document in /admins)
+      // can create or edit salons. Normal users read only.
+      allow create, update: if isAdmin() &&
         isValidId(establishmentId) && isValidEstablishment(incoming());
       allow delete: if false;
     }
@@ -179,6 +233,43 @@ service cloud.firestore {
         incoming().establishmentId == existing().establishmentId &&
         incoming().createdAt == existing().createdAt;
       allow delete: if isOwner(userId);
+    }
+
+    // Administrators. Created only by hand in the Firebase console (document ID = the
+    // account's UID). An account may check whether it is listed; nobody can write here
+    // from the app.
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid);
+      allow list, create, update, delete: if false;
+    }
+
+    // Requests from professionals and merchants. The owner sends a PENDING request (or sends
+    // it again after a rejection); only an administrator can approve or reject it. The app
+    // opens a workspace only when this document says APPROVED.
+    match /proApplications/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isOwnerSubmission(incoming(), userId) &&
+        incoming().createdAt == request.time;
+      allow update: if
+        (
+          isOwner(userId) &&
+          existing().status == 'REJECTED' &&
+          isOwnerSubmission(incoming(), userId) &&
+          incoming().createdAt == existing().createdAt
+        ) || (
+          isAdmin() &&
+          isValidProApplication(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys()
+            .hasOnly(['status', 'decisionReason', 'decidedBy', 'decidedAt', 'updatedAt']) &&
+          incoming().status in ['APPROVED', 'REJECTED'] &&
+          isNonEmptyString(incoming().decisionReason, 4, 300) &&
+          incoming().decidedBy == request.auth.uid &&
+          incoming().decidedAt == request.time
+        );
+      allow delete: if false;
     }
 
     // Default deny for everything else

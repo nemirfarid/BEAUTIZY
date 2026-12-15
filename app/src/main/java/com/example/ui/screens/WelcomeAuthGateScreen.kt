@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +40,8 @@ fun WelcomeAuthGateScreen(
     onSignIn: () -> Unit,
     onRegister: () -> Unit,
     onBrowseAsGuest: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onProRegistration: (() -> Unit)? = null
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -118,6 +120,21 @@ fun WelcomeAuthGateScreen(
                     .fillMaxWidth()
                     .testTag("welcome_guest_btn")
             )
+            if (onProRegistration != null) {
+                PremiumButton(
+                    text = strings.pick(
+                        "Je suis un professionnel",
+                        "أنا مهني",
+                        "I am a professional"
+                    ),
+                    onClick = onProRegistration,
+                    style = PremiumButtonStyle.OUTLINED,
+                    leadingIcon = Icons.Filled.Storefront,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("welcome_pro_btn")
+                )
+            }
             Text(
                 text = strings.pick(
                     "Sans compte, vous pouvez parcourir les salons et la boutique, mais les numéros et adresses restent cachés.",

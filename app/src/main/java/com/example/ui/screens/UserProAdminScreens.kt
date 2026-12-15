@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import com.example.data.PasswordPolicy
+import com.example.data.PasswordCheck
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -477,7 +485,8 @@ fun ProfileSettingsScreen(
     onRebookFirestoreAppointment: (FirestoreAppointment) -> Unit = {},
     firestoreFavoritesState: FirestoreFavoritesUiState = FirestoreFavoritesUiState.Unauthenticated,
     onRemoveFirestoreFavorite: (String) -> Unit = {},
-    onOpenFirestoreFavoriteSalon: (String) -> Unit = {}
+    onOpenFirestoreFavoriteSalon: (String) -> Unit = {},
+    onOpenProApplication: (() -> Unit)? = null
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -1203,6 +1212,24 @@ fun ProfileSettingsScreen(
                         .fillMaxWidth()
                         .testTag("profile_open_wilaya_btn")
                 )
+                if (onOpenProApplication != null &&
+                    !RoleSecurityManager.canOpenWorkspace(userPrefs, BusinessRole.PROFESSIONAL) &&
+                    !RoleSecurityManager.canOpenWorkspace(userPrefs, BusinessRole.MERCHANT)
+                ) {
+                    PremiumButton(
+                        text = strings.pick(
+                            "Je suis un professionnel ou un commerçant",
+                            "أنا مهني أو تاجر",
+                            "I am a professional or a merchant"
+                        ),
+                        onClick = onOpenProApplication,
+                        style = PremiumButtonStyle.OUTLINED,
+                        leadingIcon = Icons.Default.Storefront,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_open_pro_application_btn")
+                    )
+                }
                 if (RoleSecurityManager.canOpenWorkspace(userPrefs, BusinessRole.PROFESSIONAL)) {
                     PremiumButton(
                         text = strings.proDashboardTitle,
@@ -1380,7 +1407,12 @@ fun AuthAccountScreen(
     var fullName by remember { mutableStateOf(userPrefs.userFullName) }
     var phone by remember { mutableStateOf(userPrefs.userPhone) }
     var email by remember { mutableStateOf(userPrefs.userEmail) }
-    var password by remember { mutableStateOf("••••••••") }
+    // The password is never stored: sign-in is Google only for now (see docs/INSCRIPTION_PRO.md).
+    var password by remember { mutableStateOf("") }
+    var passwordConfirmation by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    val askPassword = !userPrefs.isLoggedIn
+    val passwordCheck = PasswordPolicy.check(password, passwordConfirmation)
     var validationMessage by remember { mutableStateOf<String?>(null) }
     var isSuccess by remember { mutableStateOf(false) }
 
@@ -1456,12 +1488,59 @@ fun AuthAccountScreen(
                         label = strings.emailLabel,
                         modifier = Modifier.testTag("auth_email_input")
                     )
-                    PremiumTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = strings.passwordLabel,
-                        modifier = Modifier.testTag("auth_password_input")
-                    )
+                    if (askPassword) {
+                        val eyeToggle: @Composable () -> Unit = {
+                            IconButton(
+                                onClick = { passwordVisible = !passwordVisible },
+                                modifier = Modifier.testTag("auth_password_visibility_toggle")
+                            ) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (passwordVisible) {
+                                        strings.pick("Masquer le mot de passe", "إخفاء كلمة المرور", "Hide password")
+                                    } else {
+                                        strings.pick("Afficher le mot de passe", "إظهار كلمة المرور", "Show password")
+                                    }
+                                )
+                            }
+                        }
+                        val transformation = if (passwordVisible) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        }
+                        PremiumTextField(
+                            value = password,
+                            onValueChange = { password = it.take(128) },
+                            label = strings.passwordLabel,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            visualTransformation = transformation,
+                            trailingIcon = eyeToggle,
+                            isError = password.isNotEmpty() &&
+                                (passwordCheck == PasswordCheck.TOO_SHORT || passwordCheck == PasswordCheck.NEEDS_LETTER_AND_DIGIT),
+                            supportingText = strings.pick(
+                                "Au moins ${PasswordPolicy.MIN_LENGTH} caractères, avec une lettre et un chiffre.",
+                                "${PasswordPolicy.MIN_LENGTH} أحرف على الأقل، مع حرف ورقم.",
+                                "At least ${PasswordPolicy.MIN_LENGTH} characters, with a letter and a digit."
+                            ),
+                            modifier = Modifier.testTag("auth_password_input")
+                        )
+                        val mismatch = passwordConfirmation.isNotEmpty() && passwordConfirmation != password
+                        PremiumTextField(
+                            value = passwordConfirmation,
+                            onValueChange = { passwordConfirmation = it.take(128) },
+                            label = strings.pick("Confirmer le mot de passe", "تأكيد كلمة المرور", "Confirm the password"),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            visualTransformation = transformation,
+                            isError = mismatch,
+                            supportingText = if (mismatch) {
+                                PasswordPolicy.message(PasswordCheck.MISMATCH) { fr, ar, en -> strings.pick(fr, ar, en) }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.testTag("auth_password_confirm_input")
+                        )
+                    }
                 }
             }
         }
@@ -1503,7 +1582,14 @@ fun AuthAccountScreen(
                             isSuccess = false
                             validationMessage = strings.authErrorInvalidEmail
                         }
+                        askPassword && passwordCheck != PasswordCheck.OK -> {
+                            isSuccess = false
+                            validationMessage = PasswordPolicy.message(passwordCheck) { fr, ar, en -> strings.pick(fr, ar, en) }
+                        }
                         else -> {
+                            // The password is checked but never saved or sent.
+                            password = ""
+                            passwordConfirmation = ""
                             phone = formattedPhone
                             onSaveAccount(fullName, formattedPhone, email)
                             isSuccess = true

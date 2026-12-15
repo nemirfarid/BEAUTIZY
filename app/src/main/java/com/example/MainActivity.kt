@@ -81,6 +81,7 @@ import com.example.ui.screens.CartCheckoutScreen
 import com.example.ui.screens.EstablishmentDetailScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.WelcomeAuthGateScreen
+import com.example.ui.screens.ProApplicationScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.FirestoreSalonsScreen
 import com.example.ui.screens.HomeScreen
@@ -166,6 +167,12 @@ fun BeautizyAppRoot(
     val firestoreSearchQuery by viewModel.firestoreSearchQuery.collectAsStateWithLifecycle()
     val selectedFirestoreWilayaCode by viewModel.selectedFirestoreWilayaCode.collectAsStateWithLifecycle()
     val selectedFirestoreCategoryId by viewModel.selectedFirestoreCategoryId.collectAsStateWithLifecycle()
+    val proApplicationState by viewModel.proApplicationState.collectAsStateWithLifecycle()
+    val proApplicationSending by viewModel.proApplicationSending.collectAsStateWithLifecycle()
+    val proApplicationServerError by viewModel.proApplicationServerError.collectAsStateWithLifecycle()
+    val adminProApplications by viewModel.adminProApplications.collectAsStateWithLifecycle()
+    val isServerAdmin by viewModel.isServerAdmin.collectAsStateWithLifecycle()
+    val currentFirebaseUidForPro by viewModel.currentFirebaseUid.collectAsStateWithLifecycle()
     val firestoreAppointmentsState by viewModel.firestoreAppointmentsState.collectAsStateWithLifecycle()
     val firestoreFavoritesState by viewModel.firestoreFavoritesState.collectAsStateWithLifecycle()
     val favoriteSalonIds by viewModel.favoriteSalonIds.collectAsStateWithLifecycle()
@@ -262,7 +269,11 @@ fun BeautizyAppRoot(
                                 welcomeGateOpen = false
                                 viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT)
                             },
-                            onBrowseAsGuest = { welcomeGateOpen = false }
+                            onBrowseAsGuest = { welcomeGateOpen = false },
+                            onProRegistration = {
+                                welcomeGateOpen = false
+                                viewModel.openProApplication()
+                            }
                         )
                     }
                 }
@@ -307,6 +318,7 @@ fun BeautizyAppRoot(
             BeautizyScreen.ADMIN_MODERATION -> strings.adminModerationTitle
             BeautizyScreen.AI_BEAUTY_ASSISTANT -> strings.pick("Concierge Beauty AI", "مستشار الجمال الذكي", "Beauty AI Concierge")
             BeautizyScreen.FIRESTORE_SALONS -> strings.pick("Tous les salons", "كل الصالونات", "All salons")
+            BeautizyScreen.PRO_APPLICATION -> strings.pick("Espace professionnel", "الفضاء المهني", "Professional space")
             BeautizyScreen.ONBOARDING -> strings.appName
         }
 
@@ -750,7 +762,8 @@ fun BeautizyAppRoot(
                         },
                         onOpenFirestoreFavoriteSalon = { estId ->
                             viewModel.openEstablishmentDetail(estId)
-                        }
+                        },
+                        onOpenProApplication = { viewModel.openProApplication() }
                     )
 
                     BeautizyScreen.AUTH_ACCOUNT -> AuthAccountScreen(
@@ -862,7 +875,13 @@ fun BeautizyAppRoot(
                         onToggleUserStatus = { viewModel.adminToggleUserStatus(it) },
                         onToggleUserVerified = { viewModel.adminToggleUserVerified(it) },
                         onAddCategory = { fr, ar, en -> viewModel.adminAddCategory(fr, ar, en) },
-                        onToggleCategory = { viewModel.adminToggleCategory(it) }
+                        onToggleCategory = { viewModel.adminToggleCategory(it) },
+                        proApplications = adminProApplications,
+                        onDecideProApplication = if (isServerAdmin) {
+                            { uid, approve, reason -> viewModel.decideProApplication(uid, approve, reason) }
+                        } else {
+                            null
+                        }
                     )
 
                     BeautizyScreen.AI_BEAUTY_ASSISTANT -> AiBeautyAssistantScreen(
@@ -882,6 +901,30 @@ fun BeautizyAppRoot(
                         onResetFilters = { viewModel.resetFirestoreFilters() },
                         favoriteSalonIds = favoriteSalonIds,
                         onToggleFavorite = { est -> viewModel.toggleEstablishmentFavorite(est) }
+                    )
+
+                    BeautizyScreen.PRO_APPLICATION -> ProApplicationScreen(
+                        strings = strings,
+                        state = proApplicationState,
+                        isSignedInWithGoogle = !currentFirebaseUidForPro.isNullOrBlank(),
+                        serverAvailable = viewModel.proApplicationServerAvailable,
+                        sending = proApplicationSending,
+                        serverError = proApplicationServerError,
+                        defaultWilayaCode = userPrefs.selectedWilayaCode,
+                        defaultContactName = if (CustomerAccessPolicy.isGuest(userPrefs)) "" else userPrefs.userFullName,
+                        onSubmit = { viewModel.submitProApplication(it) },
+                        onSignInWithGoogle = {
+                            viewModel.signInWithGoogle(
+                                context = context,
+                                onSuccess = {
+                                    viewModel.showFeedback(
+                                        strings.pick("Connecté avec Google", "تم تسجيل الدخول بجوجل", "Signed in with Google")
+                                    )
+                                },
+                                onError = { err -> viewModel.showFeedback(err) }
+                            )
+                        },
+                        onDiscardSavedOnPhone = { viewModel.discardProApplicationSavedOnPhone() }
                     )
 
                     BeautizyScreen.ONBOARDING -> Unit

@@ -865,7 +865,12 @@ fun PremiumTextField(
     minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else 4,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation =
+        androidx.compose.ui.text.input.VisualTransformation.None,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    isError: Boolean = false,
+    supportingText: String? = null
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -880,6 +885,10 @@ fun PremiumTextField(
         minLines = minLines,
         maxLines = maxLines,
         keyboardOptions = keyboardOptions,
+        visualTransformation = visualTransformation,
+        trailingIcon = trailingIcon,
+        isError = isError,
+        supportingText = supportingText?.let { { Text(text = it, style = MaterialTheme.typography.labelSmall) } },
         shape = shape,
         label = {
             Text(

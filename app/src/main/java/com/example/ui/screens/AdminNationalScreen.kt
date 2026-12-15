@@ -84,7 +84,9 @@ fun AdminModerationScreen(
     onToggleUserStatus: (AdminUserEntity) -> Unit,
     onToggleUserVerified: (AdminUserEntity) -> Unit,
     onAddCategory: (String, String, String) -> Unit,
-    onToggleCategory: (AdminCategoryEntity) -> Unit
+    onToggleCategory: (AdminCategoryEntity) -> Unit,
+    proApplications: List<com.example.data.ProApplicationRecord> = emptyList(),
+    onDecideProApplication: ((String, Boolean, String) -> Unit)? = null
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -98,7 +100,15 @@ fun AdminModerationScreen(
         strings.adminTabUsers,
         strings.adminTabCategories,
         strings.adminTabAudit
-    )
+    ) + if (onDecideProApplication != null) {
+        listOf(
+            strings.pick("Demandes pro", "طلبات المهنيين", "Pro requests") +
+                proApplications.count { it.status == com.example.data.ProApplicationStatus.PENDING }
+                    .let { if (it > 0) " ($it)" else "" }
+        )
+    } else {
+        emptyList()
+    }
 
     Column(
         modifier = Modifier
@@ -137,6 +147,14 @@ fun AdminModerationScreen(
         }
 
         when (selectedTab) {
+            5 -> if (onDecideProApplication != null) {
+                AdminProApplicationsPanel(
+                    strings = strings,
+                    applications = proApplications,
+                    onDecide = onDecideProApplication
+                )
+            }
+
             0 -> AdminNationalStatsTab(
                 strings = strings,
                 establishments = establishments,
