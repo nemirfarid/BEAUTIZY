@@ -272,7 +272,7 @@ fun AiBeautyAssistantScreen(
         ) {
             OutlinedTextField(
                 value = promptInput,
-                onValueChange = { promptInput = it },
+                onValueChange = { promptInput = it.take(com.example.ui.viewmodel.AI_MAX_PROMPT_CHARS) },
                 placeholder = { Text("Demandez un conseil beauté sur mesure...", color = colors.inkSecondary) },
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(

@@ -26,6 +26,9 @@ private const val TAG = "AiBeautyAssistantViewModel"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
+/** Longest question sent to the AI assistant; longer text is cut, to limit cost and abuse. */
+const val AI_MAX_PROMPT_CHARS = 1_000
+
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
@@ -102,13 +105,16 @@ class AiBeautyAssistantViewModel : ViewModel() {
 
     fun consultBeautyAssistant(userPrompt: String) {
         if (userPrompt.isBlank()) return
+        // One question at a time: taps while an answer is coming are ignored.
+        if (_uiState.value is AiUiState.Loading || _uiState.value is AiUiState.Streaming) return
+        val prompt = userPrompt.trim().take(AI_MAX_PROMPT_CHARS)
         viewModelScope.launch {
             _uiState.value = AiUiState.Loading
             try {
                 val systemPrompt = "Tu es le Directeur Artistique et Expert Beauté en chef de BEAUTIZY DZ. " +
                     "Tu proposes des conseils personnalisés haut de gamme (skincare, parfumerie, rituels de spa, coiffure) " +
                     "adaptés aux spécificités du marché algérien (climat, produits d'exception, traditions de soin). " +
-                    "Sois inspirant, élégant, professionnel et concis.\n\nDemande de l'utilisatrice/utilisateur : $userPrompt"
+                    "Sois inspirant, élégant, professionnel et concis.\n\nDemande de l'utilisatrice/utilisateur : $prompt"
 
                 val fullText = runWithFallback { model ->
                     val accumulated = StringBuilder()
