@@ -371,9 +371,7 @@ fun DzPremiumSettingsSection(
                 DzRenderTierOptionRow(
                     tier = DzRenderTier.LITE,
                     icon = Icons.Filled.BatterySaver,
-                    title = strings.pick(
-                        tierLabel(DzRenderTier.LITE)
-                    ),
+                    title = tierLabel(DzRenderTier.LITE),
                     description = strings.pick(
                         "Plus rapide, idéal pour les téléphones simples et pour économiser la batterie",
                         "أسرع، مثالي للهواتف البسيطة ولتوفير البطارية",
@@ -390,9 +388,7 @@ fun DzPremiumSettingsSection(
                 DzRenderTierOptionRow(
                     tier = DzRenderTier.BALANCED,
                     icon = Icons.Filled.Tune,
-                    title = strings.pick(
-                        tierLabel(DzRenderTier.BALANCED)
-                    ),
+                    title = tierLabel(DzRenderTier.BALANCED),
                     description = strings.pick(
                         "Beaux effets et bonne fluidité, idéal au quotidien",
                         "تأثيرات جميلة وسلاسة جيدة، مثالي للاستخدام اليومي",
@@ -409,9 +405,7 @@ fun DzPremiumSettingsSection(
                 DzRenderTierOptionRow(
                     tier = DzRenderTier.REALISTIC,
                     icon = Icons.Filled.Diamond,
-                    title = strings.pick(
-                        tierLabel(DzRenderTier.REALISTIC)
-                    ),
+                    title = tierLabel(DzRenderTier.REALISTIC),
                     description = strings.pick(
                         "Effets les plus riches, pour les téléphones puissants",
                         "أغنى التأثيرات، للهواتف القوية",
