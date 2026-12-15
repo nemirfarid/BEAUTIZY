@@ -63,6 +63,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AlgeriaGeoData
 import com.example.data.BeautizyCatalog
 import com.example.data.BeautyProduct
+import com.example.data.CustomerAccessPolicy
 import com.example.data.SalonOffer
 import com.example.ui.components.VeroTopBar
 import com.example.ui.factory.DzRenderTier
@@ -79,6 +80,7 @@ import com.example.ui.screens.BookingWizardScreen
 import com.example.ui.screens.CartCheckoutScreen
 import com.example.ui.screens.EstablishmentDetailScreen
 import com.example.ui.screens.ExploreScreen
+import com.example.ui.screens.WelcomeAuthGateScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.FirestoreSalonsScreen
 import com.example.ui.screens.HomeScreen
@@ -115,9 +117,12 @@ private fun isRunningUnderRobolectric(): Boolean {
 @Composable
 fun BeautizyAppRoot(
     viewModel: BeautizyViewModel = viewModel(),
-    showIntroOnLaunch: Boolean = !isRunningUnderRobolectric()
+    showIntroOnLaunch: Boolean = !isRunningUnderRobolectric(),
+    showWelcomeOnLaunch: Boolean = !isRunningUnderRobolectric()
 ) {
     var showGoldenIntro by rememberSaveable { mutableStateOf(showIntroOnLaunch) }
+    // Welcome screen (sign in / create account / continue without account), once per launch.
+    var welcomeGateOpen by rememberSaveable { mutableStateOf(showWelcomeOnLaunch) }
     val context = LocalContext.current
     val userPrefs by viewModel.userPrefs.collectAsStateWithLifecycle()
     val dzUiPrefs by viewModel.dzUiPrefs.collectAsStateWithLifecycle()
@@ -237,6 +242,30 @@ fun BeautizyAppRoot(
                     renderTier = dzUiPrefs.renderTier,
                     onIntroComplete = { showGoldenIntro = false }
                 )
+            } else if (
+                welcomeGateOpen &&
+                CustomerAccessPolicy.isGuest(userPrefs) &&
+                currentScreen != BeautizyScreen.ONBOARDING
+            ) {
+                Scaffold(
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    containerColor = colors.canvasBackground
+                ) { innerPadding ->
+                    Box(modifier = Modifier.padding(innerPadding)) {
+                        WelcomeAuthGateScreen(
+                            strings = strings,
+                            onSignIn = {
+                                welcomeGateOpen = false
+                                viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT)
+                            },
+                            onRegister = {
+                                welcomeGateOpen = false
+                                viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT)
+                            },
+                            onBrowseAsGuest = { welcomeGateOpen = false }
+                        )
+                    }
+                }
             } else if (currentScreen == BeautizyScreen.ONBOARDING) {
                 Scaffold(
                     contentWindowInsets = WindowInsets.safeDrawing,
@@ -277,7 +306,7 @@ fun BeautizyAppRoot(
             BeautizyScreen.MERCHANT_DASHBOARD -> strings.merchantSpaceTitle
             BeautizyScreen.ADMIN_MODERATION -> strings.adminModerationTitle
             BeautizyScreen.AI_BEAUTY_ASSISTANT -> strings.pick("Concierge Beauty AI", "مستشار الجمال الذكي", "Beauty AI Concierge")
-            BeautizyScreen.FIRESTORE_SALONS -> strings.pick("Salons Cloud (Firestore)", "الصالونات السحابية", "Cloud Salons (Firestore)")
+            BeautizyScreen.FIRESTORE_SALONS -> strings.pick("Tous les salons", "كل الصالونات", "All salons")
             BeautizyScreen.ONBOARDING -> strings.appName
         }
 
@@ -506,7 +535,9 @@ fun BeautizyAppRoot(
                             onOpenFullGallery = { viewModel.openPhotoGallery(est.id) },
                             onDirectBook = defaultServiceId?.let { srvId ->
                                 { viewModel.startBookingForService(est.id, srvId) }
-                            }
+                            },
+                            showContactDetails = CustomerAccessPolicy.canSeeEstablishmentContacts(userPrefs),
+                            onRequestAccount = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) }
                         )
                     }
 
@@ -594,9 +625,9 @@ fun BeautizyAppRoot(
                                 nameFr = merchantProd.nameFr,
                                 nameAr = merchantProd.nameAr,
                                 nameEn = merchantProd.nameEn,
-                                descriptionFr = "Produit géré par l'Espace Commerçant (${merchantProd.sku}) — Fournisseur : ${merchantProd.supplierName}.",
-                                descriptionAr = "منتج مسير عبر فضاء التاجر (${merchantProd.sku}) — المورد: ${merchantProd.supplierName}.",
-                                descriptionEn = "Merchant-managed product (${merchantProd.sku}) — Supplier: ${merchantProd.supplierName}.",
+                                descriptionFr = "Produit vendu par une boutique partenaire en Algérie.",
+                                descriptionAr = "منتج يبيعه متجر شريك في الجزائر.",
+                                descriptionEn = "Sold by a partner shop in Algeria.",
                                 originFr = "Algérie • Stock local",
                                 originAr = "الجزائر • مخزون محلي",
                                 originEn = "Algeria • Local Stock",
@@ -649,7 +680,8 @@ fun BeautizyAppRoot(
                         onOpenEstablishment = { viewModel.openEstablishmentDetail(it) },
                         onOpenProduct = { viewModel.openProductDetail(it) },
                         onRemoveFavorite = { id, type -> viewModel.toggleFavorite(id, type) },
-                        establishments = firestoreEstablishments
+                        establishments = firestoreEstablishments,
+                        showContactDetails = CustomerAccessPolicy.canSeeEstablishmentContacts(userPrefs)
                     )
 
                     BeautizyScreen.NOTIFICATIONS -> NotificationsScreen(

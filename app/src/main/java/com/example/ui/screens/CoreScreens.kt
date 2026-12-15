@@ -67,6 +67,7 @@ import com.example.data.BeautizyCatalog
 import com.example.data.BeautyProduct
 import com.example.data.Establishment
 import com.example.data.FavoriteEntity
+import com.example.data.RoleSecurityManager
 import com.example.data.UserPreferencesState
 import com.example.ui.components.DemoRecordBadge
 import com.example.ui.components.RoleSwitcherBar
@@ -391,11 +392,15 @@ fun HomeScreen(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                RoleSwitcherBar(
-                    activeRole = userPrefs.activeRole,
-                    strings = strings,
-                    onRoleSelected = onSwitchRole
-                )
+                // Customers only have one space: the workspace switcher shows only to a profile granted several.
+                if (RoleSecurityManager.showsWorkspaceSwitcher(userPrefs)) {
+                    RoleSwitcherBar(
+                        activeRole = userPrefs.activeRole,
+                        strings = strings,
+                        onRoleSelected = onSwitchRole,
+                        visibleRoleCodes = RoleSecurityManager.switchableRoles(userPrefs).map { it.code }
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

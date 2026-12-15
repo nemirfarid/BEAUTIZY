@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AlgeriaGeoData
 import com.example.data.AlgerianValidation
 import com.example.data.BackupPreviewSummary
+import com.example.data.BusinessRole
 import com.example.data.BeautizyCatalog
 import com.example.data.DzUiPreferencesState
 import com.example.data.Establishment
@@ -130,7 +131,9 @@ fun FavoritesScreen(
     onOpenEstablishment: (String) -> Unit,
     onOpenProduct: (String) -> Unit,
     onRemoveFavorite: (String, String) -> Unit,
-    establishments: List<Establishment> = BeautizyCatalog.establishments
+    establishments: List<Establishment> = BeautizyCatalog.establishments,
+    // Guests see the commune only; the street address is for registered customers.
+    showContactDetails: Boolean = true
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -243,7 +246,8 @@ fun FavoritesScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = when {
-                                est != null -> strings.pick(est.addressFr, est.addressAr, est.addressEn)
+                                est != null && showContactDetails -> strings.pick(est.addressFr, est.addressAr, est.addressEn)
+                                est != null -> strings.pick(est.communeNameFr, est.communeNameAr, est.communeNameEn)
                                 prod != null -> "${strings.pick(prod.brandFr, prod.brandAr, prod.brandEn)} • ${formatDzd(prod.priceDzd, strings.currencySuffix)}"
                                 else -> ""
                             },
@@ -847,9 +851,9 @@ fun ProfileSettingsScreen(
                         )
                         Text(
                             text = strings.pick(
-                                "Conseils sur mesure propulsés par Gemini",
+                                "Des conseils beauté sur mesure",
                                 "استشارات مخصصة مدعومة بالذكاء الاصطناعي",
-                                "Personalized luxury advice powered by Gemini"
+                                "Personalized beauty advice"
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkSecondary
@@ -894,16 +898,16 @@ fun ProfileSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = strings.pick("Salons Cloud (Firestore)", "الصالونات السحابية", "Cloud Salons (Firestore)"),
+                            text = strings.pick("Tous les salons", "كل الصالونات", "All salons"),
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.inkPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = strings.pick(
-                                "Liste LazyColumn synchronisée en temps réel",
-                                "قائمة تفاعلية متزامنة لحظياً من السحابة",
-                                "Real-time synchronized LazyColumn salon list"
+                                "Parcourez les instituts partenaires en Algérie",
+                                "تصفحي الصالونات الشريكة في الجزائر",
+                                "Browse partner beauty salons across Algeria"
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkSecondary
@@ -1106,6 +1110,8 @@ fun ProfileSettingsScreen(
                         )
                     )
                 }
+                // The offline switch only changes a demo banner: a test tool for the administrator.
+                if (showDeviceTechnicalTools) {
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(
                     thickness = 0.75.dp,
@@ -1147,6 +1153,7 @@ fun ProfileSettingsScreen(
                         )
                     )
                 }
+                }
             }
         }
 
@@ -1166,13 +1173,18 @@ fun ProfileSettingsScreen(
         // 4-Role Switcher + Direct Access to All Spaces
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PremiumSectionHeader(title = strings.switchRoleTitle)
-                RoleSwitcherBar(
-                    activeRole = userPrefs.activeRole,
-                    strings = strings,
-                    onRoleSelected = onRoleChange
-                )
-                Spacer(modifier = Modifier.height(4.dp))
+                // Pro, Merchant and Admin entries appear only for a profile granted that workspace;
+                // a customer sees none of them.
+                if (RoleSecurityManager.showsWorkspaceSwitcher(userPrefs)) {
+                    PremiumSectionHeader(title = strings.switchRoleTitle)
+                    RoleSwitcherBar(
+                        activeRole = userPrefs.activeRole,
+                        strings = strings,
+                        onRoleSelected = onRoleChange,
+                        visibleRoleCodes = RoleSecurityManager.switchableRoles(userPrefs).map { it.code }
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
                 PremiumButton(
                     text = "${strings.favoritesTitle} ($favoritesCount)",
                     onClick = onOpenFavorites,
@@ -1191,33 +1203,39 @@ fun ProfileSettingsScreen(
                         .fillMaxWidth()
                         .testTag("profile_open_wilaya_btn")
                 )
-                PremiumButton(
-                    text = strings.proDashboardTitle,
-                    onClick = onOpenProDashboard,
-                    style = PremiumButtonStyle.OUTLINED,
-                    leadingIcon = Icons.Default.Storefront,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_open_pro_dashboard_btn")
-                )
-                PremiumButton(
-                    text = strings.merchantSpaceTitle,
-                    onClick = onOpenMerchantDashboard,
-                    style = PremiumButtonStyle.OUTLINED,
-                    leadingIcon = Icons.Default.PointOfSale,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_open_merchant_btn")
-                )
-                PremiumButton(
-                    text = strings.adminModerationTitle,
-                    onClick = onOpenAdminModeration,
-                    style = PremiumButtonStyle.OUTLINED,
-                    leadingIcon = Icons.Default.AdminPanelSettings,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_open_admin_btn")
-                )
+                if (RoleSecurityManager.canOpenWorkspace(userPrefs, BusinessRole.PROFESSIONAL)) {
+                    PremiumButton(
+                        text = strings.proDashboardTitle,
+                        onClick = onOpenProDashboard,
+                        style = PremiumButtonStyle.OUTLINED,
+                        leadingIcon = Icons.Default.Storefront,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_open_pro_dashboard_btn")
+                    )
+                }
+                if (RoleSecurityManager.canOpenWorkspace(userPrefs, BusinessRole.MERCHANT)) {
+                    PremiumButton(
+                        text = strings.merchantSpaceTitle,
+                        onClick = onOpenMerchantDashboard,
+                        style = PremiumButtonStyle.OUTLINED,
+                        leadingIcon = Icons.Default.PointOfSale,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_open_merchant_btn")
+                    )
+                }
+                if (RoleSecurityManager.canOpenWorkspace(userPrefs, BusinessRole.ADMIN)) {
+                    PremiumButton(
+                        text = strings.adminModerationTitle,
+                        onClick = onOpenAdminModeration,
+                        style = PremiumButtonStyle.OUTLINED,
+                        leadingIcon = Icons.Default.AdminPanelSettings,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_open_admin_btn")
+                    )
+                }
                 PremiumButton(
                     text = strings.reopenOnboardingLabel,
                     onClick = onOpenOnboarding,
@@ -1390,23 +1408,27 @@ fun AuthAccountScreen(
                 color = colors.inkPrimary,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = colors.surfaceBeige,
-                border = if (colors.isDark) BorderStroke(0.75.dp, colors.accentLightGold.copy(alpha = 0.45f)) else null
-            ) {
-                Text(
-                    text = strings.pick(
-                        RoleSecurityManager.LOCAL_AUTH_LIMITATION_NOTICE_FR,
-                        RoleSecurityManager.LOCAL_AUTH_LIMITATION_NOTICE_AR,
-                        RoleSecurityManager.LOCAL_AUTH_LIMITATION_NOTICE_EN
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.accentGoldInk,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(14.dp)
-                )
+            // Storage details (DataStore/Room, no server session) are for the administrator only.
+            if (RoleSecurityManager.canSeeDeviceTechnicalTools(userPrefs)) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.surfaceBeige,
+                    border = if (colors.isDark) BorderStroke(0.75.dp, colors.accentLightGold.copy(alpha = 0.45f)) else null,
+                    modifier = Modifier.testTag("auth_local_storage_notice")
+                ) {
+                    Text(
+                        text = strings.pick(
+                            RoleSecurityManager.LOCAL_AUTH_LIMITATION_NOTICE_FR,
+                            RoleSecurityManager.LOCAL_AUTH_LIMITATION_NOTICE_AR,
+                            RoleSecurityManager.LOCAL_AUTH_LIMITATION_NOTICE_EN
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.accentGoldInk,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
             }
         }
 
@@ -1497,7 +1519,7 @@ fun AuthAccountScreen(
             )
             Spacer(modifier = Modifier.height(10.dp))
             PremiumButton(
-                text = strings.pick("Se connecter avec Google (Firebase Auth)", "تسجيل الدخول بواسطة جوجل (Firebase Auth)", "Sign in with Google (Firebase Auth)"),
+                text = strings.pick("Se connecter avec Google", "تسجيل الدخول بواسطة جوجل", "Sign in with Google"),
                 leadingIcon = Icons.Default.Star,
                 onClick = onGoogleSignIn,
                 style = PremiumButtonStyle.OUTLINED,
@@ -1609,15 +1631,15 @@ private fun ProfileFirebaseAppointmentsSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         PremiumSectionHeader(
-            eyebrow = strings.pick("HISTORIQUE CLOUD FIREBASE", "سجل المواعيد السحابي", "FIREBASE BOOKING HISTORY"),
+            eyebrow = strings.pick("HISTORIQUE", "السجل", "HISTORY"),
             title = strings.pick("Mes Rendez-vous (À venir & Passés)", "مواعيدي (القادمة والسابقة)", "My Appointments (Upcoming & Past)"),
             subtitle = if (!firebaseUserEmail.isNullOrBlank()) {
-                strings.pick("Synchronisé pour $firebaseUserEmail", "متزامن للحساب $firebaseUserEmail", "Synced for $firebaseUserEmail")
+                strings.pick("Compte $firebaseUserEmail", "الحساب $firebaseUserEmail", "Account $firebaseUserEmail")
             } else {
                 strings.pick(
-                    "Connectez-vous via Google pour synchroniser vos réservations passées et à venir",
-                    "سجّل الدخول بجوجل لمزامنة مواعيدك القادمة والسابقة",
-                    "Sign in with Google to sync your past and upcoming salon bookings"
+                    "Connectez-vous avec Google pour retrouver vos réservations passées et à venir",
+                    "سجّلي الدخول بجوجل لتجدي مواعيدك القادمة والسابقة",
+                    "Sign in with Google to find your past and upcoming salon bookings"
                 )
             }
         )
@@ -1634,9 +1656,9 @@ private fun ProfileFirebaseAppointmentsSection(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = strings.pick(
-                                "Accédez à votre historique de rendez-vous Firebase depuis n'importe quel appareil.",
-                                "اعرض سجل مواعيدك السحابي في أي وقت ومن أي جهاز.",
-                                "Access your past and upcoming Firestore booking history across devices."
+                                "Retrouvez vos rendez-vous depuis n'importe quel téléphone.",
+                                "اعثري على مواعيدك من أي هاتف.",
+                                "Find your appointments from any phone."
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.inkSecondary
@@ -1672,9 +1694,9 @@ private fun ProfileFirebaseAppointmentsSection(
                         )
                         Text(
                             text = strings.pick(
-                                "Synchronisation de vos rendez-vous Firebase...",
-                                "جاري مزامنة مواعيدك من السحابة...",
-                                "Syncing your Firebase appointments..."
+                                "Chargement de vos rendez-vous...",
+                                "جاري تحميل مواعيدك...",
+                                "Loading your appointments..."
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.inkSecondary
@@ -1692,12 +1714,17 @@ private fun ProfileFirebaseAppointmentsSection(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = state.message,
+                            // Raw service errors stay out of the customer's view.
+                            text = strings.pick(
+                                "Impossible de charger vos rendez-vous pour le moment.",
+                                "تعذر تحميل مواعيدك حالياً.",
+                                "Your appointments could not be loaded right now."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.statusError
                         )
                         PremiumButton(
-                            text = strings.pick("Voir le cache local", "عرض السجل المحلي", "Open Local Bookings"),
+                            text = strings.pick("Voir mes rendez-vous sur ce téléphone", "عرض مواعيدي على هذا الهاتف", "Open bookings on this phone"),
                             onClick = onOpenFullAppointments,
                             style = PremiumButtonStyle.OUTLINED,
                             modifier = Modifier.fillMaxWidth()
@@ -1750,9 +1777,9 @@ private fun ProfileFirebaseAppointmentsSection(
                                 )
                             } else {
                                 strings.pick(
-                                    "Aucun rendez-vous passé dans votre historique Firebase.",
-                                    "لا توجد مواعيد سابقة في سجلك السحابي.",
-                                    "No past appointments in your Firebase history yet."
+                                    "Aucun rendez-vous passé pour le moment.",
+                                    "لا توجد مواعيد سابقة بعد.",
+                                    "No past appointments yet."
                                 )
                             },
                             style = MaterialTheme.typography.bodyMedium,
@@ -1885,19 +1912,19 @@ private fun ProfileFirebaseFavoritesSection(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         PremiumSectionHeader(
-            eyebrow = strings.pick("SALONS FAVORIS FIRESTORE", "الصالونات المفضلة السحابية", "FIREBASE SAVED SALONS"),
+            eyebrow = strings.pick("FAVORIS", "المفضلة", "SAVED"),
             title = strings.pick("Mes Salons Favoris", "صالوناتي المفضلة", "My Favorite Salons"),
             subtitle = if (!firebaseUserEmail.isNullOrBlank()) {
                 strings.pick(
-                    "Enregistrés dans votre profil cloud ($firebaseUserEmail)",
-                    "محفوظة في ملفك السحابي ($firebaseUserEmail)",
-                    "Saved in your cloud profile ($firebaseUserEmail)"
+                    "Enregistrés dans votre compte ($firebaseUserEmail)",
+                    "محفوظة في حسابك ($firebaseUserEmail)",
+                    "Saved in your account ($firebaseUserEmail)"
                 )
             } else {
                 strings.pick(
-                    "Sauvegardez vos instituts préférés dans Firestore avec Google",
-                    "احفظ صالوناتك المفضلة في السحابة باستخدام جوجل",
-                    "Save your preferred beauty salons to Firestore with Google Sign-In"
+                    "Connectez-vous avec Google pour garder vos instituts préférés",
+                    "سجّلي الدخول بجوجل لحفظ صالوناتك المفضلة",
+                    "Sign in with Google to keep your favourite salons"
                 )
             }
         )
@@ -1972,7 +1999,11 @@ private fun ProfileFirebaseFavoritesSection(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = state.message,
+                            text = strings.pick(
+                                "Impossible de charger vos favoris pour le moment.",
+                                "تعذر تحميل المفضلة حالياً.",
+                                "Your favourites could not be loaded right now."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.statusError
                         )
@@ -1997,9 +2028,9 @@ private fun ProfileFirebaseFavoritesSection(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = strings.pick(
-                                    "Aucun salon favori enregistré dans Firestore pour le moment. Touchez le cœur sur une fiche salon pour l'ajouter.",
-                                    "لا توجد صالونات مفضلة محفوظة في السحابة بعد. اضغط على القلب في بطاقة أي صالون لحفظه.",
-                                    "No favorite salons saved to Firestore yet. Tap the heart icon on any salon card to save it here."
+                                    "Aucun salon favori pour le moment. Touchez le cœur sur une fiche salon pour l'ajouter.",
+                                    "لا توجد صالونات مفضلة بعد. اضغطي على القلب في بطاقة أي صالون لحفظه.",
+                                    "No favourite salons yet. Tap the heart on any salon card to save it here."
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.inkSecondary

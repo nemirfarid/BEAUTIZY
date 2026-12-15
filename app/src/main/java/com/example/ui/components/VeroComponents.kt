@@ -234,7 +234,9 @@ fun RoleSwitcherBar(
     activeRole: String,
     strings: BilingualStrings,
     onRoleSelected: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Only the workspaces this profile is granted; callers hide the bar when there is just one.
+    visibleRoleCodes: List<String> = listOf("CUSTOMER", "PROFESSIONAL", "MERCHANT", "ADMIN")
 ) {
     val tokens = LocalDzDesignTokens.current
     val tier = LocalDzRenderTier.current
@@ -244,7 +246,7 @@ fun RoleSwitcherBar(
         "PROFESSIONAL" to strings.rolePro,
         "MERCHANT" to strings.roleMerchant,
         "ADMIN" to strings.roleAdmin
-    )
+    ).filter { (code, _) -> code in visibleRoleCodes }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(tokens.radius.button),

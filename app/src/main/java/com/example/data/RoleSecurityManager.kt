@@ -157,6 +157,19 @@ object RoleSecurityManager {
         checkPermission(prefs, ProtectedPermission.ADMIN_MANAGE_DEVICE_BACKUPS) is SecurityCheckResult.Allowed &&
             checkPermission(prefs, ProtectedPermission.ADMIN_VIEW_DEVICE_DIAGNOSTICS) is SecurityCheckResult.Allowed
 
+    /** Workspaces this profile may open, in display order. A plain customer only gets CUSTOMER. */
+    fun switchableRoles(prefs: UserPreferencesState): List<BusinessRole> {
+        val allowed = parseAuthorizedRoles(prefs.authorizedRolesCsv)
+        return BusinessRole.entries.filter { it in allowed }
+    }
+
+    /** Whether the Pro, Merchant or Admin entry for [role] is shown: only to a profile granted that workspace. */
+    fun canOpenWorkspace(prefs: UserPreferencesState, role: BusinessRole): Boolean =
+        role in parseAuthorizedRoles(prefs.authorizedRolesCsv)
+
+    /** The workspace switcher only appears when there is more than one workspace to switch between. */
+    fun showsWorkspaceSwitcher(prefs: UserPreferencesState): Boolean = switchableRoles(prefs).size > 1
+
     const val LOCAL_AUTH_LIMITATION_NOTICE_FR =
         "Session locale appareil (0 DA) : ce profil est stocké dans DataStore/Room sur cet appareil. Il ne s'agit pas d'une session serveur distante."
     const val LOCAL_AUTH_LIMITATION_NOTICE_AR =
@@ -327,3 +340,18 @@ object RoleSecurityManager {
     )
 }
 
+
+
+/**
+ * What a visitor without an account may see. Browsing stays open to everyone; a salon's phone
+ * number and street address are shown only once the person has an account, to encourage sign-up.
+ */
+object CustomerAccessPolicy {
+    /** Signed in with Google, or saved their own account details on this phone. */
+    fun isRegistered(prefs: UserPreferencesState): Boolean = prefs.isLoggedIn || prefs.hasRegisteredProfile
+
+    fun isGuest(prefs: UserPreferencesState): Boolean = !isRegistered(prefs)
+
+    /** Salon phone numbers and street addresses. */
+    fun canSeeEstablishmentContacts(prefs: UserPreferencesState): Boolean = isRegistered(prefs)
+}

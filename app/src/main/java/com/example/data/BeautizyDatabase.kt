@@ -1064,7 +1064,10 @@ data class UserPreferencesState(
     val ownedMerchantShopId: String = "shop_vero_botanica_dz",
     // Security: a new or unconfigured account is a customer only. Professional,
     // merchant and admin workspaces must be granted explicitly (setAuthorizedRolesCsv).
-    val authorizedRolesCsv: String = DEFAULT_AUTHORIZED_ROLES_CSV
+    val authorizedRolesCsv: String = DEFAULT_AUTHORIZED_ROLES_CSV,
+    // True once the person has saved their own account details or signed in; a visitor browsing
+    // without an account keeps the default demo profile and stays false.
+    val hasRegisteredProfile: Boolean = false
 )
 
 const val DEFAULT_AUTHORIZED_ROLES_CSV = "CUSTOMER"
@@ -1087,6 +1090,7 @@ class BeautizyPreferencesRepository(private val context: Context) {
     private val KEY_OWNED_SHOP = stringPreferencesKey("owned_merchant_shop_id")
     private val KEY_AUTHORIZED_ROLES = stringPreferencesKey("authorized_roles_csv")
     private val KEY_LEGACY_ROWS_CLAIMED = booleanPreferencesKey("legacy_rows_claimed_v5")
+    private val KEY_PROFILE_REGISTERED = booleanPreferencesKey("has_registered_profile")
 
     val preferencesFlow: Flow<UserPreferencesState> = context.beautizyPrefsData
         .catch { exception ->
@@ -1113,7 +1117,8 @@ class BeautizyPreferencesRepository(private val context: Context) {
             lastBackupLabel = prefs[KEY_LAST_BACKUP] ?: "",
             ownedEstablishmentId = prefs[KEY_OWNED_EST] ?: "est_oran_vero_akid",
             ownedMerchantShopId = prefs[KEY_OWNED_SHOP] ?: "shop_vero_botanica_dz",
-            authorizedRolesCsv = prefs[KEY_AUTHORIZED_ROLES] ?: DEFAULT_AUTHORIZED_ROLES_CSV
+            authorizedRolesCsv = prefs[KEY_AUTHORIZED_ROLES] ?: DEFAULT_AUTHORIZED_ROLES_CSV,
+            hasRegisteredProfile = prefs[KEY_PROFILE_REGISTERED] ?: false
         )
     }
 
@@ -1143,6 +1148,8 @@ class BeautizyPreferencesRepository(private val context: Context) {
     suspend fun updateAccount(isLoggedIn: Boolean, fullName: String, phone: String, email: String) {
         context.editBeautizyPrefs {
             it[KEY_LOGGED_IN] = isLoggedIn
+            // Signing in registers the person; signing out returns the device to visitor mode.
+            it[KEY_PROFILE_REGISTERED] = isLoggedIn
             it[KEY_USER_NAME] = fullName
             it[KEY_USER_PHONE] = phone
             it[KEY_USER_EMAIL] = email
@@ -1155,6 +1162,7 @@ class BeautizyPreferencesRepository(private val context: Context) {
             it[KEY_USER_NAME] = fullName
             it[KEY_USER_PHONE] = phone
             it[KEY_USER_EMAIL] = email
+            it[KEY_PROFILE_REGISTERED] = true
         }
     }
 

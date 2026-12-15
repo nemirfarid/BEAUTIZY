@@ -128,10 +128,19 @@ fun EstablishmentDetailScreen(
     onSelectServiceForBooking: (String) -> Unit,
     onOpenProfessional: (String) -> Unit,
     onOpenFullGallery: () -> Unit,
-    onDirectBook: (() -> Unit)? = null
+    onDirectBook: (() -> Unit)? = null,
+    // Guests (no account) see the commune only: phone and street address are for registered customers.
+    showContactDetails: Boolean = true,
+    onRequestAccount: () -> Unit = {}
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
+    val communeLabel = strings.pick(establishment.communeNameFr, establishment.communeNameAr, establishment.communeNameEn)
+    val hiddenContactText = strings.pick(
+        "Connectez-vous pour voir le numéro et l'adresse",
+        "سجّلي الدخول لرؤية الرقم والعنوان",
+        "Sign in to see the phone number and address"
+    )
     val darkOverlay = DzPaletteRegistry.BeautyLuxuryDark.canvasBackground
     val lightInk = DzPaletteRegistry.BeautyLuxuryDark.inkPrimary
 
@@ -231,7 +240,11 @@ fun EstablishmentDetailScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = strings.pick(establishment.addressFr, establishment.addressAr, establishment.addressEn),
+                        text = if (showContactDetails) {
+                            strings.pick(establishment.addressFr, establishment.addressAr, establishment.addressEn)
+                        } else {
+                            communeLabel
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.inkSecondary
                     )
@@ -258,12 +271,17 @@ fun EstablishmentDetailScreen(
                                 Icon(Icons.Default.Phone, contentDescription = null, tint = colors.accentGoldInk, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = establishment.phone,
+                                    text = if (showContactDetails) {
+                                        establishment.phone
+                                    } else {
+                                        strings.pick("Numéro masqué", "الرقم مخفي", "Number hidden")
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.accentGoldInk,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("est_phone_chip_text")
                                 )
                             }
                         }
@@ -287,6 +305,17 @@ fun EstablishmentDetailScreen(
                                 )
                             }
                         }
+                    }
+                    if (!showContactDetails) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        PremiumButton(
+                            text = hiddenContactText,
+                            onClick = onRequestAccount,
+                            style = PremiumButtonStyle.OUTLINED,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("est_contact_signin_btn")
+                        )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     // Detailed Working Hours Schedule Card
@@ -619,18 +648,35 @@ fun EstablishmentDetailScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             DemoRecordBadge(label = strings.demoBannerNotice)
-                            Text(
-                                text = strings.pick(establishment.addressFr, establishment.addressAr, establishment.addressEn),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = colors.inkPrimary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "${strings.phoneLabel} : ${establishment.phone}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.accentGoldInk,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            if (showContactDetails) {
+                                Text(
+                                    text = strings.pick(establishment.addressFr, establishment.addressAr, establishment.addressEn),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.inkPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "${strings.phoneLabel} : ${establishment.phone}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.accentGoldInk,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else {
+                                Text(
+                                    text = communeLabel,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.inkPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                PremiumButton(
+                                    text = hiddenContactText,
+                                    onClick = onRequestAccount,
+                                    style = PremiumButtonStyle.OUTLINED,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("est_contact_tab_signin_btn")
+                                )
+                            }
                             Text(
                                 text = strings.pick(establishment.openingHoursFr, establishment.openingHoursAr, establishment.openingHoursEn),
                                 style = MaterialTheme.typography.bodyMedium,

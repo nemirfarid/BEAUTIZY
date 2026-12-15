@@ -180,7 +180,7 @@ fun FirestoreSalonsScreen(
             .padding(16.dp)
     ) {
         Text(
-            text = strings.pick("SALONS CLOUD (FIRESTORE)", "الصالونات السحابية", "CLOUD SALONS (FIRESTORE)"),
+            text = strings.pick("TOUS LES SALONS", "كل الصالونات", "ALL SALONS"),
             style = MaterialTheme.typography.labelMedium,
             color = colors.accentGoldInk,
             fontWeight = FontWeight.Bold
@@ -188,9 +188,9 @@ fun FirestoreSalonsScreen(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = strings.pick(
-                "Établissements de beauté synchronisés en temps réel depuis Firestore",
-                "المؤسسات المتزامنة في الوقت الفعلي من قاعدة بيانات Firestore",
-                "Real-time synchronized beauty establishments from Firestore"
+                "Instituts et salons de beauté partenaires en Algérie",
+                "صالونات ومعاهد التجميل الشريكة في الجزائر",
+                "Partner beauty salons and institutes across Algeria"
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.inkSecondary
@@ -229,7 +229,7 @@ fun FirestoreSalonsScreen(
                         CircularProgressIndicator(color = colors.accentGoldInk)
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = strings.pick("Chargement des salons cloud...", "جاري تحميل الصالونات...", "Loading cloud salons..."),
+                            text = strings.pick("Chargement des salons...", "جاري تحميل الصالونات...", "Loading salons..."),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.inkSecondary
                         )

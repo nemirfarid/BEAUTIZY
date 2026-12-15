@@ -90,6 +90,14 @@ fun DzPremiumSettingsSection(
     } else {
         detectedAutoTier
     }
+    // Customer-facing names for the display levels (technical keys stay internal).
+    val tierLabel: (DzRenderTier) -> String = { option ->
+        when (option) {
+            DzRenderTier.LITE -> strings.pick("Léger", "خفيف", "Light")
+            DzRenderTier.BALANCED -> strings.pick("Équilibré", "متوازن", "Balanced")
+            DzRenderTier.REALISTIC -> strings.pick("Haute qualité", "جودة عالية", "High quality")
+        }
+    }
 
     Surface(
         modifier = modifier
@@ -134,9 +142,9 @@ fun DzPremiumSettingsSection(
                         Icon(
                             imageVector = Icons.Filled.AutoAwesome,
                             contentDescription = strings.pick(
-                                "Studio visuel Premium",
-                                "استوديو المظهر الفاخر",
-                                "Premium visual studio"
+                                "Apparence de l'application",
+                                "مظهر التطبيق",
+                                "App appearance"
                             ),
                             tint = colors.inkPrimary,
                             modifier = Modifier.size(20.dp)
@@ -145,9 +153,9 @@ fun DzPremiumSettingsSection(
                     Column {
                         Text(
                             text = strings.pick(
-                                "Studio Visuel & Rendu PREMIUM",
-                                "استوديو المظهر والأداء الفاخر",
-                                "PREMIUM Visual & Render Studio"
+                                "Apparence de l'application",
+                                "مظهر التطبيق",
+                                "App appearance"
                             ),
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.inkPrimary,
@@ -155,9 +163,9 @@ fun DzPremiumSettingsSection(
                         )
                         Text(
                             text = strings.pick(
-                                "3 univers haute couture & qualité adaptative (hors ligne • 0 DA)",
-                                "3 عوالم فاخرة وجودة عرض تكيفية (محلي • 0 دج)",
-                                "3 haute-couture visual universes & adaptive render (offline • 0 DA)"
+                                "Choisissez vos couleurs et la fluidité de l'affichage",
+                                "اختاري الألوان وسلاسة العرض",
+                                "Choose your colours and how smooth the display is"
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkSecondary
@@ -281,9 +289,9 @@ fun DzPremiumSettingsSection(
                 ) {
                     Text(
                         text = strings.pick(
-                            "Niveau de rendu visuel",
-                            "مستوى العرض البصري",
-                            "Visual Render Tier"
+                            "Fluidité de l'affichage",
+                            "سلاسة العرض",
+                            "Display smoothness"
                         ),
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.inkPrimary,
@@ -331,9 +339,9 @@ fun DzPremiumSettingsSection(
                     ) {
                         Text(
                             text = strings.pick(
-                                "Niveau détecté automatiquement : ${safeAutoTier.key}",
-                                "المستوى المكتشف تلقائياً: ${safeAutoTier.key}",
-                                "Auto-detected tier: ${safeAutoTier.key}"
+                                "Conseillé pour votre téléphone : ${tierLabel(safeAutoTier)}",
+                                "المناسب لهاتفك: ${tierLabel(safeAutoTier)}",
+                                "Recommended for your phone: ${tierLabel(safeAutoTier)}"
                             ),
                             style = MaterialTheme.typography.labelLarge,
                             color = colors.inkPrimary,
@@ -342,15 +350,15 @@ fun DzPremiumSettingsSection(
                         Text(
                             text = if (dzUiPrefs.isAutoDetectedTier) {
                                 strings.pick(
-                                    "Mode automatique actif (${dzUiPrefs.renderTier.key}). REALISTIC n'est jamais activé automatiquement.",
-                                    "الوضع التلقائي نشط (${dzUiPrefs.renderTier.key}). لا يتم تفعيل REALISTIC تلقائياً أبداً.",
-                                    "Automatic mode active (${dzUiPrefs.renderTier.key}). REALISTIC is never auto-enabled."
+                                    "Réglage automatique : ${tierLabel(dzUiPrefs.renderTier)}.",
+                                    "ضبط تلقائي: ${tierLabel(dzUiPrefs.renderTier)}.",
+                                    "Automatic setting: ${tierLabel(dzUiPrefs.renderTier)}."
                                 )
                             } else {
                                 strings.pick(
-                                    "Choix manuel actif : ${dzUiPrefs.renderTier.key}. Vous pouvez revenir au mode automatique à tout moment.",
-                                    "الاختيار اليدوي نشط: ${dzUiPrefs.renderTier.key}. يمكنك العودة إلى الوضع التلقائي في أي وقت.",
-                                    "Manual selection active: ${dzUiPrefs.renderTier.key}. You can return to automatic mode anytime."
+                                    "Votre choix : ${tierLabel(dzUiPrefs.renderTier)}. Vous pouvez revenir au réglage automatique à tout moment.",
+                                    "اختيارك: ${tierLabel(dzUiPrefs.renderTier)}. يمكنك العودة إلى الضبط التلقائي في أي وقت.",
+                                    "Your choice: ${tierLabel(dzUiPrefs.renderTier)}. You can return to the automatic setting anytime."
                                 )
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -364,14 +372,12 @@ fun DzPremiumSettingsSection(
                     tier = DzRenderTier.LITE,
                     icon = Icons.Filled.BatterySaver,
                     title = strings.pick(
-                        "LITE — Fluide & Économe",
-                        "LITE — سلس ومقتصد",
-                        "LITE — Fast & Lightweight"
+                        tierLabel(DzRenderTier.LITE)
                     ),
                     description = strings.pick(
-                        "Rendu 2D allégé, recommandé pour <= 3 Go RAM et économie batterie",
-                        "عرض 2D خفيف، موصى به للأجهزة <= 3 غيغابايت وتوفير البطارية",
-                        "Lightweight 2D UI, recommended for <= 3 GB RAM & battery saving"
+                        "Plus rapide, idéal pour les téléphones simples et pour économiser la batterie",
+                        "أسرع، مثالي للهواتف البسيطة ولتوفير البطارية",
+                        "Faster, ideal for basic phones and to save battery"
                     ),
                     selected = dzUiPrefs.renderTier == DzRenderTier.LITE,
                     isAutoRecommended = safeAutoTier == DzRenderTier.LITE,
@@ -385,14 +391,12 @@ fun DzPremiumSettingsSection(
                     tier = DzRenderTier.BALANCED,
                     icon = Icons.Filled.Tune,
                     title = strings.pick(
-                        "BALANCED — Satin Équilibré",
-                        "BALANCED — ساتان متوازن",
-                        "BALANCED — Balanced Satin"
+                        tierLabel(DzRenderTier.BALANCED)
                     ),
                     description = strings.pick(
-                        "Effets satinés 2.5D fluides, idéal pour un usage quotidien",
-                        "تأثيرات ساتان 2.5D سلسة، مثالي للاستخدام اليومي",
-                        "Smooth 2.5D satin UI effects, ideal for everyday devices"
+                        "Beaux effets et bonne fluidité, idéal au quotidien",
+                        "تأثيرات جميلة وسلاسة جيدة، مثالي للاستخدام اليومي",
+                        "Nice effects and smooth, ideal for everyday use"
                     ),
                     selected = dzUiPrefs.renderTier == DzRenderTier.BALANCED,
                     isAutoRecommended = safeAutoTier == DzRenderTier.BALANCED,
@@ -406,14 +410,12 @@ fun DzPremiumSettingsSection(
                     tier = DzRenderTier.REALISTIC,
                     icon = Icons.Filled.Diamond,
                     title = strings.pick(
-                        "REALISTIC — Haute Fidélité (Manuel)",
-                        "REALISTIC — دقة عالية (يدوي)",
-                        "REALISTIC — High Fidelity (Manual)"
+                        tierLabel(DzRenderTier.REALISTIC)
                     ),
                     description = strings.pick(
-                        "Activation manuelle uniquement pour appareils performants",
-                        "تفعيل يدوي فقط للأجهزة القوية",
-                        "Manual opt-in only for high-performance devices"
+                        "Effets les plus riches, pour les téléphones puissants",
+                        "أغنى التأثيرات، للهواتف القوية",
+                        "Richest effects, for powerful phones"
                     ),
                     selected = dzUiPrefs.renderTier == DzRenderTier.REALISTIC,
                     isAutoRecommended = false,
@@ -427,9 +429,9 @@ fun DzPremiumSettingsSection(
                 AnimatedVisibility(visible = !dzUiPrefs.isAutoDetectedTier) {
                     PremiumButton(
                         text = strings.pick(
-                            "Revenir à la détection automatique (${safeAutoTier.key})",
-                            "العودة إلى الكشف التلقائي (${safeAutoTier.key})",
-                            "Return to automatic detection (${safeAutoTier.key})"
+                            "Revenir au réglage automatique (${tierLabel(safeAutoTier)})",
+                            "العودة إلى الضبط التلقائي (${tierLabel(safeAutoTier)})",
+                            "Return to the automatic setting (${tierLabel(safeAutoTier)})"
                         ),
                         onClick = onResetRenderTierAuto,
                         style = PremiumButtonStyle.OUTLINED,

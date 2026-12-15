@@ -255,7 +255,7 @@ class DzPhase2CIntegrationTest {
         assertEquals(DzThemePreset.WARM_LUXE, observedPreset)
         assertEquals(DzRenderTier.BALANCED, observedTier)
         assertEquals(DzPaletteRegistry.WarmLuxeLight.canvasBackground, observedBackground)
-        composeTestRule.onNodeWithText("Niveau détecté automatiquement : BALANCED")
+        composeTestRule.onNodeWithText("Conseillé pour votre téléphone : Équilibré")
             .performScrollTo()
             .assertIsDisplayed()
 
@@ -343,10 +343,10 @@ class DzPhase2CIntegrationTest {
         assertEquals(DzThemePreset.BEAUTY_LUXURY, observedPreset)
         assertEquals(true, observedIsDark)
         assertEquals(DzRenderTier.LITE, observedTier)
-        composeTestRule.onNodeWithText("استوديو المظهر والأداء الفاخر")
+        composeTestRule.onNodeWithText("اختاري الألوان وسلاسة العرض")
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("المستوى المكتشف تلقائياً: LITE")
+        composeTestRule.onNodeWithText("المناسب لهاتفك: خفيف")
             .performScrollTo()
             .assertIsDisplayed()
     }

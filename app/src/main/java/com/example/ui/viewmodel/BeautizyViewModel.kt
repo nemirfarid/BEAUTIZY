@@ -745,8 +745,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     NotificationEntity(
                         titleFr = "BEAUTIZY DZ — Oran & 58 Wilayas",
                         titleAr = "BEAUTIZY DZ — وهران و58 ولاية",
-                        messageFr = "4 espaces métiers actifs (Client, Pro, Commerçant POS & Admin National) en FR / AR / EN.",
-                        messageAr = "4 فضاءات مهنية نشطة (زبون، مهني، تاجر POS وإدارة وطنية) بثلاث لغات.",
+                        messageFr = "Bienvenue ! Trouvez un salon près de chez vous et réservez en quelques secondes.",
+                        messageAr = "مرحباً! ابحثي عن صالون قريب منك واحجزي في ثوانٍ.",
                         timeLabelFr = "Aujourd'hui",
                         timeLabelAr = "اليوم",
                         isRead = false,
@@ -1345,22 +1345,22 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     showFeedback(
                         if (isCurrentlyFavorite) {
                             when (lang) {
-                                "ar" -> "تمت إزالة الصالون من المفضلة السحابية"
-                                "en" -> "Salon removed from Firestore favorites"
-                                else -> "Salon retiré de vos favoris Firestore"
+                                "ar" -> "تمت إزالة الصالون من المفضلة"
+                                "en" -> "Salon removed from your favourites"
+                                else -> "Salon retiré de vos favoris"
                             }
                         } else {
                             when (lang) {
-                                "ar" -> "تم حفظ الصالون في ملفك السحابي"
-                                "en" -> "Salon saved to your Firestore profile"
-                                else -> "Salon enregistré dans votre profil Firestore"
+                                "ar" -> "تم حفظ الصالون في حسابك"
+                                "en" -> "Salon saved to your account"
+                                else -> "Salon enregistré dans votre compte"
                             }
                         }
                     )
                 } else {
                     showFeedback(
                         result.exceptionOrNull()?.localizedMessage
-                            ?: "Erreur de synchronisation Firestore"
+                            ?: "Le salon n'a pas pu être enregistré. Réessayez plus tard."
                     )
                 }
             } else {
@@ -1373,9 +1373,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                         }
                     } else {
                         when (lang) {
-                            "ar" -> "تم الحفظ محلياً • سجّل الدخول بجوجل للمزامنة مع السحابة"
-                            "en" -> "Saved locally • Sign in with Google in Profile to sync"
-                            else -> "Enregistré localement • Connectez-vous avec Google dans Profil pour synchroniser"
+                            "ar" -> "تم الحفظ على هذا الهاتف • سجّلي الدخول بجوجل لتجديه على كل هواتفك"
+                            "en" -> "Saved on this phone • Sign in with Google in Profile to keep it on every phone"
+                            else -> "Enregistré sur ce téléphone • Connectez-vous avec Google dans Profil pour le retrouver partout"
                         }
                     }
                 )
@@ -1397,7 +1397,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     }
                 )
             } else if (res != null && res.isFailure) {
-                showFeedback(res.exceptionOrNull()?.localizedMessage ?: "Erreur lors de la suppression Firestore")
+                showFeedback(res.exceptionOrNull()?.localizedMessage ?: "Le salon n'a pas pu être retiré. Réessayez plus tard.")
             }
         }
     }
@@ -1495,13 +1495,13 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             if (res?.isSuccess == true) {
                 showFeedback(
                     when (userPrefs.value.languageCode) {
-                        "ar" -> "تم إلغاء الموعد في السحابة"
-                        "en" -> "Appointment cancelled in Firebase"
-                        else -> "Rendez-vous annulé dans Firebase"
+                        "ar" -> "تم إلغاء الموعد"
+                        "en" -> "Appointment cancelled"
+                        else -> "Rendez-vous annulé"
                     }
                 )
             } else {
-                showFeedback(res?.exceptionOrNull()?.localizedMessage ?: "Erreur lors de l'annulation Firebase")
+                showFeedback(res?.exceptionOrNull()?.localizedMessage ?: "Le rendez-vous n'a pas pu être annulé. Réessayez plus tard.")
             }
         }
     }
