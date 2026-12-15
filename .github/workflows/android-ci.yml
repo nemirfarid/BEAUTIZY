@@ -30,6 +30,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Compile release (Play Integrity App Check source set)
         run: ./gradlew --no-configuration-cache --stacktrace compileReleaseKotlin
+      - name: Shrink release code with R8 (no signing needed)
+        run: ./gradlew --no-configuration-cache --stacktrace :app:minifyReleaseWithR8
       - name: Release classpath must not contain firebase-appcheck-debug
         if: always()
         run: |
