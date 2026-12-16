@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.example.AuthManager
+import com.example.BuildConfig
 import com.example.data.AdminAuditLogEntity
 import com.example.data.DemoDataPolicy
 import com.example.data.CommerceOperations
@@ -62,6 +63,12 @@ import com.example.data.FirestoreFavoriteSalon
 import com.example.data.FirestoreFavoritesRepository
 import com.example.data.FirestoreFavoritesUiState
 import com.example.data.FirestoreProApplicationsRepository
+import com.example.data.PocketBaseTestServer
+import com.example.data.ProApplicationsServer
+import com.example.data.SharedPrefsTestServerStore
+import com.example.data.TestServerAddress
+import com.example.data.TestServerException
+import com.example.data.TestServerState
 import com.example.data.ProApplicationDraft
 import com.example.data.ProApplicationLocalStore
 import com.example.data.ProApplicationPolicy
@@ -87,6 +94,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -589,6 +598,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     )
 
     private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
+        // While a test server is set (test builds), its account is the one in use.
+        if (testServerActive) return@AuthStateListener
         val user = auth.currentUser
         _currentFirebaseUid.value = user?.uid
         _currentFirebaseEmail.value = user?.email
@@ -626,15 +637,34 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     // A salon or a shop sends a request; only an administrator's decision, read back from the
     // server, grants the PROFESSIONAL or MERCHANT workspace. Nothing typed on the phone does.
 
-    private val proApplicationsRepo: FirestoreProApplicationsRepository? =
+    private val firestoreProApplicationsRepo: FirestoreProApplicationsRepository? =
         if (firestoreDb != null && firebaseAuth != null) {
             FirestoreProApplicationsRepository(firestoreDb, firebaseAuth)
         } else null
 
+    /**
+     * Test builds only: a PocketBase server on a computer of the same Wi-Fi
+     * (server/pocketbase/test-pc). The published app never creates it.
+     */
+    private val testServer: PocketBaseTestServer? =
+        if (BuildConfig.DEBUG) PocketBaseTestServer(SharedPrefsTestServerStore(application)) else null
+
+    /** Address and account of the test server; null in the published app. */
+    val testServerState: StateFlow<TestServerState>? = testServer?.state
+
+    private val testServerActive: Boolean get() = testServer?.state?.value?.isActive == true
+
+    /** The server that keeps the requests: the test server when one is set, otherwise Firestore. */
+    private val proApplicationsRepo: ProApplicationsServer?
+        get() = if (testServerActive) testServer else firestoreProApplicationsRepo
+
     private val proApplicationLocalStore = ProApplicationLocalStore(application)
 
-    /** True when this build can reach the server at all (Firebase configured). */
+    /** True when this build can reach a server at all (Firebase configured, or a test server set). */
     val proApplicationServerAvailable: Boolean get() = proApplicationsRepo != null
+
+    /** True when the requests go to the test server, whose accounts are e-mail + password. */
+    val proApplicationUsesTestServer: Boolean get() = testServerActive
 
     private data class ProServerSnapshot(
         val record: ProApplicationRecord? = null,
@@ -648,11 +678,19 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             if (uid.isNullOrBlank() || repo == null) {
                 flowOf(ProServerSnapshot())
             } else {
+                // On an error the last decision read from the server is kept, and reading starts
+                // again a little later: a Wi-Fi hiccup must not close or reopen a workspace.
+                var lastRecord: ProApplicationRecord? = null
                 repo.observeOwnApplication(uid)
-                    .map { ProServerSnapshot(record = it) }
-                    .catch { error ->
-                        if (error is CancellationException) throw error
-                        emit(ProServerSnapshot(error = error.localizedMessage ?: "server error"))
+                    .map { record ->
+                        lastRecord = record
+                        ProServerSnapshot(record = record)
+                    }
+                    .retryWhen { error, _ ->
+                        if (error is CancellationException) return@retryWhen false
+                        emit(ProServerSnapshot(record = lastRecord, error = error.localizedMessage ?: "server error"))
+                        delay(15_000L)
+                        true
                     }
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, ProServerSnapshot())
@@ -704,17 +742,33 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     }
 
     init {
-        // Keep the phone's list of workspaces equal to what the server grants. When the server
-        // cannot be reached from this build (no Firebase), the list is left as it is.
-        if (proApplicationsRepo != null) {
+        // The test server's account is the account in use while a test server is set.
+        val server = testServer
+        if (server != null) {
             viewModelScope.launch {
-                combine(_currentFirebaseUid, proServerSnapshot, isServerAdmin) { uid, server, admin ->
-                    if (uid.isNullOrBlank()) {
-                        BusinessRole.CUSTOMER.code
+                server.state.collect { state ->
+                    if (state.isActive) {
+                        _currentFirebaseUid.value = state.user?.id
+                        _currentFirebaseEmail.value = state.user?.email
                     } else {
-                        ProApplicationPolicy.authorizedRolesCsvFromServer(server.record, admin)
+                        _currentFirebaseUid.value = firebaseAuth?.currentUser?.uid
+                        _currentFirebaseEmail.value = firebaseAuth?.currentUser?.email
                     }
-                }.collect { csv -> applyServerGrantedRoles(csv) }
+                }
+            }
+        }
+        // Keep the phone's list of workspaces equal to what the server grants. When the server
+        // cannot be reached from this build (no Firebase, no test server), the list is left as it is.
+        if (firestoreProApplicationsRepo != null || testServer != null) {
+            val serverState = testServer?.state ?: flowOf(TestServerState())
+            viewModelScope.launch {
+                combine(_currentFirebaseUid, proServerSnapshot, isServerAdmin, serverState) { uid, server, admin, _ ->
+                    when {
+                        proApplicationsRepo == null -> null
+                        uid.isNullOrBlank() -> BusinessRole.CUSTOMER.code
+                        else -> ProApplicationPolicy.authorizedRolesCsvFromServer(server.record, admin)
+                    }
+                }.collect { csv -> if (csv != null) applyServerGrantedRoles(csv) }
             }
             viewModelScope.launch {
                 _currentFirebaseUid.collect { uid ->
@@ -791,13 +845,21 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             proApplicationLocalStore.save(clean)
             val repo = proApplicationsRepo
-            if (repo == null || firebaseAuth?.currentUser == null) {
+            if (repo == null || _currentFirebaseUid.value.isNullOrBlank()) {
                 showFeedback(
-                    pickLang(
-                        "Demande enregistrée sur ce téléphone. Connectez-vous avec Google pour l'envoyer.",
-                        "تم حفظ الطلب على هذا الهاتف. سجلي الدخول بحساب Google لإرساله.",
-                        "Request saved on this phone. Sign in with Google to send it."
-                    )
+                    if (testServerActive) {
+                        pickLang(
+                            "Demande enregistrée sur ce téléphone. Connectez-vous à votre compte BEAUTIZY pour l'envoyer.",
+                            "تم حفظ الطلب على هذا الهاتف. سجلي الدخول إلى حسابك في BEAUTIZY لإرساله.",
+                            "Request saved on this phone. Sign in to your BEAUTIZY account to send it."
+                        )
+                    } else {
+                        pickLang(
+                            "Demande enregistrée sur ce téléphone. Connectez-vous avec Google pour l'envoyer.",
+                            "تم حفظ الطلب على هذا الهاتف. سجلي الدخول بحساب Google لإرساله.",
+                            "Request saved on this phone. Sign in with Google to send it."
+                        )
+                    }
                 )
                 return@launch
             }
@@ -1940,6 +2002,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     fun logoutUser(context: android.content.Context? = null) {
         viewModelScope.launch {
+            testServer?.signOut()
             if (context != null) {
                 AuthManager(context).signOut()
             } else {
@@ -1951,6 +2014,114 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 phone = "+213 ",
                 email = ""
             )
+        }
+    }
+
+    // --- Test server (test builds only): address, e-mail + password accounts ---
+
+    /** Checks that a test server answers at this address, then uses it. */
+    fun saveTestServerAddress(raw: String) {
+        val server = testServer ?: return
+        val url = TestServerAddress.normalize(raw)
+        if (url == null) {
+            showFeedback(
+                pickLang(
+                    "Adresse non valable. Tapez l'adresse affichée sur l'ordinateur, par exemple 192.168.1.15:8090.",
+                    "العنوان غير صالح. اكتبي العنوان الظاهر على الحاسوب، مثلاً 192.168.1.15:8090.",
+                    "Invalid address. Type the address shown on the computer, for example 192.168.1.15:8090."
+                )
+            )
+            return
+        }
+        viewModelScope.launch {
+            if (server.isReachable(url)) {
+                server.setServer(url)
+                showFeedback(
+                    pickLang(
+                        "Serveur de test trouvé. Créez votre compte ou connectez-vous.",
+                        "تم العثور على خادم التجربة. أنشئي حسابك أو سجلي الدخول.",
+                        "Test server found. Create your account or sign in."
+                    )
+                )
+            } else {
+                showFeedback(
+                    pickLang(
+                        "Le serveur ne répond pas. Vérifiez que la fenêtre du serveur est ouverte sur l'ordinateur et que le téléphone est sur le même Wi-Fi.",
+                        "الخادم لا يستجيب. تأكدي أن نافذة الخادم مفتوحة على الحاسوب وأن الهاتف على نفس شبكة Wi-Fi.",
+                        "The server does not answer. Check that the server window is open on the computer and that the phone is on the same Wi-Fi."
+                    )
+                )
+            }
+        }
+    }
+
+    /** Stops using the test server: the app goes back to working on this phone only. */
+    fun clearTestServer() {
+        val server = testServer ?: return
+        server.clearServer()
+        viewModelScope.launch {
+            prefsRepo.updateAccount(isLoggedIn = false, fullName = "Invité BEAUTIZY DZ", phone = "+213 ", email = "")
+        }
+    }
+
+    private fun testServerErrorMessage(error: Throwable?): String = when {
+        error is TestServerException && error.field == "email" && error.code == "validation_not_unique" -> pickLang(
+            "Cette adresse e-mail a déjà un compte. Choisissez « J'ai déjà un compte ».",
+            "هذا البريد الإلكتروني لديه حساب. اختاري « لدي حساب ».",
+            "This e-mail address already has an account. Choose “I already have an account”."
+        )
+        error is TestServerException && error.field == "password" -> pickLang(
+            "Le serveur refuse ce mot de passe (au moins 8 caractères).",
+            "يرفض الخادم كلمة المرور هذه (8 أحرف على الأقل).",
+            "The server refuses this password (at least 8 characters)."
+        )
+        error is TestServerException && error.httpStatus == 400 -> pickLang(
+            "E-mail ou mot de passe incorrect.",
+            "البريد الإلكتروني أو كلمة المرور غير صحيحة.",
+            "Wrong e-mail or password."
+        )
+        else -> pickLang(
+            "Le serveur ne répond pas. Vérifiez que la fenêtre du serveur est ouverte sur l'ordinateur et que le téléphone est sur le même Wi-Fi.",
+            "الخادم لا يستجيب. تأكدي أن نافذة الخادم مفتوحة على الحاسوب وأن الهاتف على نفس شبكة Wi-Fi.",
+            "The server does not answer. Check that the server window is open on the computer and that the phone is on the same Wi-Fi."
+        )
+    }
+
+    /** Creates an account on the test server. The password goes to the server only, never into storage. */
+    fun registerOnTestServer(fullName: String, phone: String, email: String, password: String, onSuccess: () -> Unit) {
+        val server = testServer ?: return
+        viewModelScope.launch {
+            val result = server.signUp(fullName, email, password)
+            val user = result.getOrNull()
+            if (user == null) {
+                showFeedback(testServerErrorMessage(result.exceptionOrNull()))
+                return@launch
+            }
+            prefsRepo.updateAccount(isLoggedIn = true, fullName = fullName.trim(), phone = phone.trim(), email = user.email)
+            showFeedback(pickLang("Compte créé. Vous êtes connectée.", "تم إنشاء الحساب. تم تسجيل دخولك.", "Account created. You are signed in."))
+            withContext(Dispatchers.Main) { onSuccess() }
+        }
+    }
+
+    /** Signs in to an existing account of the test server. */
+    fun signInOnTestServer(email: String, password: String, onSuccess: () -> Unit) {
+        val server = testServer ?: return
+        viewModelScope.launch {
+            val result = server.signIn(email, password)
+            val user = result.getOrNull()
+            if (user == null) {
+                showFeedback(testServerErrorMessage(result.exceptionOrNull()))
+                return@launch
+            }
+            val prefs = prefsRepo.preferencesFlow.first()
+            prefsRepo.updateAccount(
+                isLoggedIn = true,
+                fullName = user.name.ifBlank { user.email.substringBefore('@') },
+                phone = prefs.userPhone,
+                email = user.email
+            )
+            showFeedback(pickLang("Vous êtes connectée.", "تم تسجيل دخولك.", "You are signed in."))
+            withContext(Dispatchers.Main) { onSuccess() }
         }
     }
 

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Test builds only (debug). The release build keeps src/main's config, which refuses plain HTTP.
+    The test server on the owner's own computer speaks plain HTTP on the home network, so the
+    debug build allows it. The app itself only accepts plain HTTP for private addresses
+    (10.x, 172.16-31.x, 192.168.x): see TestServerAddress.normalize.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

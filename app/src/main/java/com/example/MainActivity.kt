@@ -126,6 +126,7 @@ fun BeautizyAppRoot(
     var welcomeGateOpen by rememberSaveable { mutableStateOf(showWelcomeOnLaunch) }
     val context = LocalContext.current
     val userPrefs by viewModel.userPrefs.collectAsStateWithLifecycle()
+    val testServerState = viewModel.testServerState?.collectAsStateWithLifecycle()?.value
     val dzUiPrefs by viewModel.dzUiPrefs.collectAsStateWithLifecycle()
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val appointments by viewModel.appointments.collectAsStateWithLifecycle()
@@ -763,7 +764,11 @@ fun BeautizyAppRoot(
                         onOpenFirestoreFavoriteSalon = { estId ->
                             viewModel.openEstablishmentDetail(estId)
                         },
-                        onOpenProApplication = { viewModel.openProApplication() }
+                        onOpenProApplication = { viewModel.openProApplication() },
+                        testServerState = testServerState,
+                        onSaveTestServer = { viewModel.saveTestServerAddress(it) },
+                        onClearTestServer = { viewModel.clearTestServer() },
+                        onOpenTestServerAccount = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) }
                     )
 
                     BeautizyScreen.AUTH_ACCOUNT -> AuthAccountScreen(
@@ -777,6 +782,17 @@ fun BeautizyAppRoot(
                                 onSuccess = { viewModel.switchBottomTab(BeautizyScreen.PROFILE_SETTINGS) },
                                 onError = { err -> viewModel.showFeedback(err) }
                             )
+                        },
+                        testServerActive = testServerState?.isActive == true,
+                        onRegisterOnServer = { name, phone, email, password ->
+                            viewModel.registerOnTestServer(name, phone, email, password) {
+                                viewModel.switchBottomTab(BeautizyScreen.PROFILE_SETTINGS)
+                            }
+                        },
+                        onSignInOnServer = { email, password ->
+                            viewModel.signInOnTestServer(email, password) {
+                                viewModel.switchBottomTab(BeautizyScreen.PROFILE_SETTINGS)
+                            }
                         }
                     )
 
@@ -924,7 +940,9 @@ fun BeautizyAppRoot(
                                 onError = { err -> viewModel.showFeedback(err) }
                             )
                         },
-                        onDiscardSavedOnPhone = { viewModel.discardProApplicationSavedOnPhone() }
+                        onDiscardSavedOnPhone = { viewModel.discardProApplicationSavedOnPhone() },
+                        usesAccountSignIn = testServerState?.isActive == true,
+                        onOpenAccount = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) }
                     )
 
                     BeautizyScreen.ONBOARDING -> Unit

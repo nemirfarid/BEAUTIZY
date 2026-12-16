@@ -81,7 +81,10 @@ fun ProApplicationScreen(
     onSubmit: (ProApplicationDraft) -> Unit,
     onSignInWithGoogle: () -> Unit,
     onDiscardSavedOnPhone: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Test server (test builds): accounts are BEAUTIZY e-mail + password accounts, not Google.
+    usesAccountSignIn: Boolean = false,
+    onOpenAccount: () -> Unit = {}
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -120,7 +123,13 @@ fun ProApplicationScreen(
         if (state is ProApplicationUiState.SavedOnPhone) {
             PremiumCard(modifier = Modifier.testTag("pro_application_send_hint")) {
                 Text(
-                    text = if (serverAvailable) {
+                    text = if (serverAvailable && usesAccountSignIn) {
+                        strings.pick(
+                            "Connectez-vous à votre compte BEAUTIZY pour envoyer cette demande. Elle partira toute seule après la connexion.",
+                            "سجلي الدخول إلى حسابك في BEAUTIZY لإرسال هذا الطلب. سيُرسل تلقائياً بعد تسجيل الدخول.",
+                            "Sign in to your BEAUTIZY account to send this request. It is sent automatically after signing in."
+                        )
+                    } else if (serverAvailable) {
                         strings.pick(
                             "Connectez-vous avec Google pour envoyer cette demande. Elle partira toute seule après la connexion.",
                             "سجلي الدخول بحساب Google لإرسال هذا الطلب. سيُرسل تلقائياً بعد تسجيل الدخول.",
@@ -138,8 +147,12 @@ fun ProApplicationScreen(
                 )
                 if (serverAvailable && !isSignedInWithGoogle) {
                     PremiumButton(
-                        text = strings.pick("Se connecter avec Google", "الدخول بحساب Google", "Sign in with Google"),
-                        onClick = onSignInWithGoogle,
+                        text = if (usesAccountSignIn) {
+                            strings.pick("Créer mon compte ou me connecter", "إنشاء حساب أو تسجيل الدخول", "Create my account or sign in")
+                        } else {
+                            strings.pick("Se connecter avec Google", "الدخول بحساب Google", "Sign in with Google")
+                        },
+                        onClick = if (usesAccountSignIn) onOpenAccount else onSignInWithGoogle,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)

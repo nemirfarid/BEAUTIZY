@@ -1,0 +1,57 @@
+BEAUTIZY - SERVEUR DE TEST SUR VOTRE ORDINATEUR
+===============================================
+
+Ce dossier fait tourner un petit serveur BEAUTIZY sur votre ordinateur, pour essayer
+l'inscription et la connexion des professionnels avant le serveur ICOSNET.
+Toutes les donnees restent dans le dossier "donnees", sur cet ordinateur, en Algerie.
+Rien n'est envoye a Google ni a un autre service.
+
+Le serveur s'appelle PocketBase (pocketbase.exe, version 0.40.6, logiciel libre).
+
+
+A FAIRE UNE SEULE FOIS
+----------------------
+1. Double-cliquez sur 1-Creer-mon-compte-admin.bat
+   Si Windows affiche "Windows a protege votre ordinateur" : cliquez sur
+   "Informations complementaires", puis "Executer quand meme".
+2. Une page s'ouvre dans le navigateur : choisissez un e-mail et un mot de passe
+   d'administrateur, puis validez. Notez ce mot de passe sur papier.
+3. Fermez la fenetre noire.
+
+
+A CHAQUE FOIS QUE VOUS VOULEZ TESTER
+------------------------------------
+1. Double-cliquez sur 2-Demarrer-le-serveur.bat
+   La premiere fois, Windows demande l'autorisation du pare-feu :
+   cochez "Reseaux prives", puis cliquez sur "Autoriser l'acces".
+2. La fenetre noire affiche une adresse du type 192.168.1.15:8090.
+   Laissez cette fenetre ouverte pendant tout le test.
+3. Sur le telephone (meme Wi-Fi que l'ordinateur), dans l'appli BEAUTIZY de test :
+   Profil, tout en bas, "Serveur de test" : tapez cette adresse, puis "Enregistrer et tester".
+
+
+VALIDER UNE DEMANDE PROFESSIONNELLE
+-----------------------------------
+1. Dans le navigateur de l'ordinateur, page http://127.0.0.1:8090/_/
+   (connectez-vous avec votre compte administrateur).
+2. A gauche, cliquez sur "proApplications".
+3. Cliquez sur la demande, changez "status" de PENDING a APPROVED (ou REJECTED,
+   avec un motif dans "decisionReason"), puis "Save changes".
+4. Sur le telephone, l'espace professionnel s'ouvre dans la minute (Profil).
+
+
+SI LE TELEPHONE NE TROUVE PAS LE SERVEUR
+----------------------------------------
+- Verifiez que la fenetre noire est toujours ouverte.
+- Verifiez que le telephone et l'ordinateur sont sur le meme Wi-Fi
+  (pas les donnees mobiles).
+- Dans Windows : Parametres, Reseau et Internet, Wi-Fi, cliquez sur votre reseau,
+  "Type de profil reseau" : choisissez "Prive".
+- Si plusieurs adresses s'affichent, essayez celle qui commence par 192.168.
+
+
+ARRETER OU TOUT EFFACER
+-----------------------
+- Fermer la fenetre noire arrete le serveur.
+- Supprimer le dossier "donnees" efface tous les comptes et demandes de test
+  (il faudra recreer le compte administrateur avec 1-Creer-mon-compte-admin.bat).

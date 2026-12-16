@@ -1,0 +1,3 @@
+# Windows scripts of the test server must keep CRLF line endings.
+*.bat text eol=crlf
+server/pocketbase/test-pc/*.txt text eol=crlf

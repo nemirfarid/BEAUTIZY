@@ -115,3 +115,50 @@ jobs:
         run: npm install --no-save --no-audit --no-fund firebase-tools@14 @firebase/rules-unit-testing@4 firebase@11
       - name: Run firestore.test.js against firestore.rules
         run: npx firebase emulators:exec --only firestore --project demo-beautizy "node --test firestore.test.js"
+
+  pocketbase-test-server:
+    name: Test server (PocketBase) rules and Windows folder
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PB_VERSION: "0.40.6"
+      PB_LINUX_SHA256: "0e1f609158ed945f809f8a02ae012aa0427129c66ebb63c1aee76f2c0309373f"
+      PB_WINDOWS_SHA256: "33a2a1d255cadded77346fc7f5de37dca21ba4bad0d9cae0235a50b3b703d6d9"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Download PocketBase (checksums pinned)
+        run: |
+          base="https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}"
+          curl -fsSL -o pb_linux.zip "$base/pocketbase_${PB_VERSION}_linux_amd64.zip"
+          curl -fsSL -o pb_windows.zip "$base/pocketbase_${PB_VERSION}_windows_amd64.zip"
+          echo "${PB_LINUX_SHA256}  pb_linux.zip" | sha256sum -c -
+          echo "${PB_WINDOWS_SHA256}  pb_windows.zip" | sha256sum -c -
+          mkdir -p pb_linux && unzip -q pb_linux.zip -d pb_linux
+      - name: Rules contract test against a real PocketBase
+        run: |
+          export PB_ADMIN_EMAIL="ci-admin@example.test"
+          export PB_ADMIN_PASSWORD="$(openssl rand -hex 16)"
+          ./pb_linux/pocketbase superuser upsert "$PB_ADMIN_EMAIL" "$PB_ADMIN_PASSWORD" \
+            --dir=pb_ci_data --migrationsDir=server/pocketbase/pb_migrations
+          ./pb_linux/pocketbase serve --http=127.0.0.1:8090 --dir=pb_ci_data \
+            --migrationsDir=server/pocketbase/pb_migrations --hooksDir=server/pocketbase/pb_hooks > pb.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8090/api/health >/dev/null && break; sleep 1; done
+          PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/pro_applications_contract.mjs || { cat pb.log; exit 1; }
+      - name: Assemble the Windows test server folder
+        run: |
+          out=serveur-test-beautizy
+          mkdir -p "$out"
+          unzip -q -j pb_windows.zip pocketbase.exe -d "$out"
+          cp -r server/pocketbase/pb_migrations server/pocketbase/pb_hooks "$out/"
+          cp server/pocketbase/test-pc/*.bat server/pocketbase/test-pc/LISEZ-MOI.txt "$out/"
+          ls -la "$out" "$out/pb_migrations" "$out/pb_hooks"
+          file "$out"/*.bat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: serveur-test-beautizy-windows
+          path: serveur-test-beautizy/
+          if-no-files-found: error
+          retention-days: 14

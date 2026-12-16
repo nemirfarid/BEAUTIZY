@@ -120,6 +120,7 @@ import com.example.ui.factory.PremiumButtonStyle
 import com.example.ui.factory.PremiumCard
 import com.example.ui.factory.PremiumEmptyState
 import com.example.ui.factory.PremiumFilterChip
+import com.example.data.TestServerState
 import com.example.ui.factory.PremiumSectionHeader
 import com.example.ui.factory.PremiumTextField
 import com.example.ui.strings.BilingualStrings
@@ -486,7 +487,12 @@ fun ProfileSettingsScreen(
     firestoreFavoritesState: FirestoreFavoritesUiState = FirestoreFavoritesUiState.Unauthenticated,
     onRemoveFirestoreFavorite: (String) -> Unit = {},
     onOpenFirestoreFavoriteSalon: (String) -> Unit = {},
-    onOpenProApplication: (() -> Unit)? = null
+    onOpenProApplication: (() -> Unit)? = null,
+    // Test builds only (null in the published app): the test server on a computer of the same Wi-Fi.
+    testServerState: TestServerState? = null,
+    onSaveTestServer: (String) -> Unit = {},
+    onClearTestServer: () -> Unit = {},
+    onOpenTestServerAccount: () -> Unit = {}
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -1274,6 +1280,16 @@ fun ProfileSettingsScreen(
             }
         }
 
+        if (testServerState != null) item(key = "test_server_card") {
+            TestServerCard(
+                strings = strings,
+                state = testServerState,
+                onSave = onSaveTestServer,
+                onClear = onClearTestServer,
+                onOpenAccount = onOpenTestServerAccount
+            )
+        }
+
         // Phase O3: Sauvegarde & Restauration Locale (JSON + SHA-256) — administrator only
         if (showDeviceTechnicalTools) item(key = "admin_device_backup_card") {
             PremiumCard(
@@ -1399,15 +1415,23 @@ fun AuthAccountScreen(
     strings: BilingualStrings,
     onSaveAccount: (String, String, String) -> Unit,
     onLogout: () -> Unit,
-    onGoogleSignIn: () -> Unit = {}
+    onGoogleSignIn: () -> Unit = {},
+    // Test builds with a test server set: real e-mail + password accounts on that server.
+    testServerActive: Boolean = false,
+    onRegisterOnServer: (fullName: String, phone: String, email: String, password: String) -> Unit = { _, _, _, _ -> },
+    onSignInOnServer: (email: String, password: String) -> Unit = { _, _ -> }
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
 
+    // "J'ai déjà un compte": e-mail + password only (test server).
+    var signInMode by remember { mutableStateOf(false) }
+    val showSignIn = testServerActive && !userPrefs.isLoggedIn && signInMode
     var fullName by remember { mutableStateOf(userPrefs.userFullName) }
     var phone by remember { mutableStateOf(userPrefs.userPhone) }
     var email by remember { mutableStateOf(userPrefs.userEmail) }
-    // The password is never stored: sign-in is Google only for now (see docs/INSCRIPTION_PRO.md).
+    // The password is never stored. Without a test server it is not used at all (sign-in is
+    // Google only for now, see docs/INSCRIPTION_PRO.md); with one, it is sent to that server only.
     var password by remember { mutableStateOf("") }
     var passwordConfirmation by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -1464,24 +1488,51 @@ fun AuthAccountScreen(
             }
         }
 
+        if (testServerActive && !userPrefs.isLoggedIn) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PremiumFilterChip(
+                        selected = !signInMode,
+                        onClick = {
+                            signInMode = false
+                            validationMessage = null
+                        },
+                        label = strings.pick("Créer un compte", "إنشاء حساب", "Create an account"),
+                        modifier = Modifier.testTag("auth_mode_register_chip")
+                    )
+                    PremiumFilterChip(
+                        selected = signInMode,
+                        onClick = {
+                            signInMode = true
+                            validationMessage = null
+                        },
+                        label = strings.pick("J'ai déjà un compte", "لدي حساب", "I already have an account"),
+                        modifier = Modifier.testTag("auth_mode_sign_in_chip")
+                    )
+                }
+            }
+        }
+
         item {
             PremiumCard(
                 contentPadding = PaddingValues(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PremiumTextField(
-                        value = fullName,
-                        onValueChange = { fullName = it },
-                        label = strings.fullNameLabel,
-                        modifier = Modifier.testTag("auth_fullname_input")
-                    )
-                    PremiumTextField(
-                        value = phone,
-                        onValueChange = { phone = it },
-                        label = strings.phoneLabel,
-                        modifier = Modifier.testTag("auth_phone_input")
-                    )
+                    if (!showSignIn) {
+                        PremiumTextField(
+                            value = fullName,
+                            onValueChange = { fullName = it },
+                            label = strings.fullNameLabel,
+                            modifier = Modifier.testTag("auth_fullname_input")
+                        )
+                        PremiumTextField(
+                            value = phone,
+                            onValueChange = { phone = it },
+                            label = strings.phoneLabel,
+                            modifier = Modifier.testTag("auth_phone_input")
+                        )
+                    }
                     PremiumTextField(
                         value = email,
                         onValueChange = { email = it },
@@ -1525,8 +1576,8 @@ fun AuthAccountScreen(
                             ),
                             modifier = Modifier.testTag("auth_password_input")
                         )
-                        val mismatch = passwordConfirmation.isNotEmpty() && passwordConfirmation != password
-                        PremiumTextField(
+                        val mismatch = !showSignIn && passwordConfirmation.isNotEmpty() && passwordConfirmation != password
+                        if (!showSignIn) PremiumTextField(
                             value = passwordConfirmation,
                             onValueChange = { passwordConfirmation = it.take(128) },
                             label = strings.pick("Confirmer le mot de passe", "تأكيد كلمة المرور", "Confirm the password"),
@@ -1565,6 +1616,31 @@ fun AuthAccountScreen(
         }
 
         item {
+            if (showSignIn) {
+                PremiumButton(
+                    text = strings.pick("Se connecter", "تسجيل الدخول", "Sign in"),
+                    onClick = {
+                        if (!AlgerianValidation.isValidEmail(email) || password.isEmpty()) {
+                            isSuccess = false
+                            validationMessage = strings.pick(
+                                "Tapez votre e-mail et votre mot de passe.",
+                                "اكتبي بريدك الإلكتروني وكلمة المرور.",
+                                "Type your e-mail and your password."
+                            )
+                        } else {
+                            validationMessage = null
+                            onSignInOnServer(email.trim(), password)
+                            password = ""
+                        }
+                    },
+                    style = PremiumButtonStyle.PRIMARY,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("auth_sign_in_submit_btn")
+                )
+                return@item
+            }
             PremiumButton(
                 text = if (userPrefs.isLoggedIn) strings.saveProfileBtn else strings.registerBtn,
                 onClick = {
@@ -1586,6 +1662,15 @@ fun AuthAccountScreen(
                             isSuccess = false
                             validationMessage = PasswordPolicy.message(passwordCheck) { fr, ar, en -> strings.pick(fr, ar, en) }
                         }
+                        askPassword && testServerActive -> {
+                            // Sent to the test server to create the account, never saved on the phone.
+                            val typedPassword = password
+                            password = ""
+                            passwordConfirmation = ""
+                            phone = formattedPhone
+                            validationMessage = null
+                            onRegisterOnServer(fullName.trim(), formattedPhone, email.trim(), typedPassword)
+                        }
                         else -> {
                             // The password is checked but never saved or sent.
                             password = ""
@@ -1603,17 +1688,19 @@ fun AuthAccountScreen(
                     .height(52.dp)
                     .testTag("auth_save_submit_btn")
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            PremiumButton(
-                text = strings.pick("Se connecter avec Google", "تسجيل الدخول بواسطة جوجل", "Sign in with Google"),
-                leadingIcon = Icons.Default.Star,
-                onClick = onGoogleSignIn,
-                style = PremiumButtonStyle.OUTLINED,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("google_sign_in_btn")
-            )
+            if (!testServerActive) {
+                Spacer(modifier = Modifier.height(10.dp))
+                PremiumButton(
+                    text = strings.pick("Se connecter avec Google", "تسجيل الدخول بواسطة جوجل", "Sign in with Google"),
+                    leadingIcon = Icons.Default.Star,
+                    onClick = onGoogleSignIn,
+                    style = PremiumButtonStyle.OUTLINED,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("google_sign_in_btn")
+                )
+            }
             Spacer(modifier = Modifier.height(10.dp))
             if (userPrefs.isLoggedIn) {
                 PremiumButton(

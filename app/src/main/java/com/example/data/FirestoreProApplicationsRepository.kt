@@ -27,7 +27,7 @@ import org.json.JSONObject
 class FirestoreProApplicationsRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth
-) {
+) : ProApplicationsServer {
     companion object {
         const val COLLECTION = "proApplications"
         const val ADMINS_COLLECTION = "admins"
@@ -77,11 +77,11 @@ class FirestoreProApplicationsRepository(
     }
 
     /** The signed-in applicant's own request (null when there is none). */
-    fun observeOwnApplication(uid: String): Flow<ProApplicationRecord?> =
+    override fun observeOwnApplication(uid: String): Flow<ProApplicationRecord?> =
         db.collection(COLLECTION).document(uid).snapshots().map { toRecord(it) }
 
     /** Whether the server lists this account as an administrator. */
-    fun observeIsAdmin(uid: String): Flow<Boolean> =
+    override fun observeIsAdmin(uid: String): Flow<Boolean> =
         db.collection(ADMINS_COLLECTION).document(uid).snapshots()
             .map { it.exists() }
             .catch { error ->
@@ -90,7 +90,7 @@ class FirestoreProApplicationsRepository(
             }
 
     /** Every request, newest first. Only an administrator is allowed to read this list. */
-    fun observeAllApplications(): Flow<List<ProApplicationRecord>> =
+    override fun observeAllApplications(): Flow<List<ProApplicationRecord>> =
         db.collection(COLLECTION)
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .limit(200)
@@ -98,7 +98,7 @@ class FirestoreProApplicationsRepository(
             .map { snap -> snap.documents.mapNotNull { toRecord(it) } }
 
     /** Sends (or sends again after a rejection) the signed-in account's request, as PENDING. */
-    suspend fun submit(draft: ProApplicationDraft): Result<Unit> {
+    override suspend fun submit(draft: ProApplicationDraft): Result<Unit> {
         return try {
             val user = auth.currentUser ?: return Result.failure(IllegalStateException("not signed in"))
             val clean = ProApplicationPolicy.normalized(draft)
@@ -130,7 +130,7 @@ class FirestoreProApplicationsRepository(
     }
 
     /** Administrator decision. The server refuses it unless the caller is listed in `admins`. */
-    suspend fun decide(applicantUid: String, approve: Boolean, reason: String): Result<Unit> {
+    override suspend fun decide(applicantUid: String, approve: Boolean, reason: String): Result<Unit> {
         return try {
             val adminUid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("not signed in"))
             require(ProApplicationPolicy.isValidDecisionReason(reason)) { "reason required" }
