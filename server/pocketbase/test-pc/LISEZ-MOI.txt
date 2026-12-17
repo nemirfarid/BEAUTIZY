@@ -40,6 +40,32 @@ VALIDER UNE DEMANDE PROFESSIONNELLE
 4. Sur le telephone, l'espace professionnel s'ouvre dans la minute (Profil).
 
 
+METTRE VOTRE LISTE D'ETABLISSEMENTS SUR LA CARTE
+------------------------------------------------
+1. Dans Excel, votre liste doit avoir une premiere ligne de titres. Les titres reconnus
+   (ordre libre, majuscules et accents sans importance) :
+     nom         obligatoire
+     latitude    obligatoire, par exemple 35.6971   (ou une seule colonne "gps" : 35.6971, -0.6308)
+     longitude   obligatoire, par exemple -0.6308
+     activite    Coiffure, Barbier, Esthetique, Onglerie, Hammam, Spa, Maquillage, Mariee,
+                 Cosmetiques, Parfumerie... (choisit l'icone sur la carte)
+     wilaya      le numero (31) ou le nom (Oran)
+     commune     Bir El Djir, Es Senia...
+     adresse
+     telephone
+     ref         facultatif : votre numero de fiche, pour mettre a jour sans doubler
+   Le fichier modele-etablissements.csv contient ces titres.
+2. Dans Excel : Fichier, Enregistrer sous, type "CSV UTF-8 (delimite par des virgules)".
+   (Ce type garde les accents et l'arabe.)
+3. Fermez la fenetre noire du serveur si elle est ouverte.
+4. Glissez votre fichier CSV sur 3-Importer-mes-etablissements.bat.
+   Le nombre de fiches importees s'affiche ; le detail (lignes refusees et pourquoi)
+   est dans rapport-import.txt.
+5. Relancez 2-Demarrer-le-serveur.bat, puis ouvrez "Carte des salons" dans l'appli.
+Vous pouvez corriger votre fichier et le reimporter autant de fois que vous voulez :
+les fiches deja importees sont mises a jour, pas doublees.
+Sans compte connecte, l'appli montre les fiches sur la carte sans adresse ni telephone.
+
 SI LE TELEPHONE NE TROUVE PAS LE SERVEUR
 ----------------------------------------
 - Verifiez que la fenetre noire est toujours ouverte.

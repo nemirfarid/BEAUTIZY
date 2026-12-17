@@ -143,18 +143,32 @@ jobs:
           export PB_ADMIN_PASSWORD="$(openssl rand -hex 16)"
           ./pb_linux/pocketbase superuser upsert "$PB_ADMIN_EMAIL" "$PB_ADMIN_PASSWORD" \
             --dir=pb_ci_data --migrationsDir=server/pocketbase/pb_migrations
+          # Import of the establishments list (fictional test rows), twice: the second must update, not duplicate.
+          node server/pocketbase/tests/etablissements_csv_test.mjs
+          for pass in 1 2; do
+            ./pb_linux/pocketbase importer-etablissements server/pocketbase/tests/etablissements_test.csv \
+              --dir=pb_ci_data --migrationsDir=server/pocketbase/pb_migrations --hooksDir=server/pocketbase/pb_hooks
+            cat rapport-import.txt
+            cp rapport-import.txt "rapport-$pass.txt"
+          done
+          grep -q "Nouvelles fiches   : 3" rapport-1.txt
+          grep -q "Lignes refusees    : 2" rapport-1.txt
+          grep -q "Nouvelles fiches   : 0" rapport-2.txt
+          grep -q "Fiches mises a jour: 3" rapport-2.txt
           ./pb_linux/pocketbase serve --http=127.0.0.1:8090 --dir=pb_ci_data \
             --migrationsDir=server/pocketbase/pb_migrations --hooksDir=server/pocketbase/pb_hooks > pb.log 2>&1 &
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:8090/api/health >/dev/null && break; sleep 1; done
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/pro_applications_contract.mjs || { cat pb.log; exit 1; }
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/salon_catalog_contract.mjs || { cat pb.log; exit 1; }
+          PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/etablissements_contract.mjs || { cat pb.log; exit 1; }
       - name: Assemble the Windows test server folder
         run: |
           out=serveur-test-beautizy
           mkdir -p "$out"
           unzip -q -j pb_windows.zip pocketbase.exe -d "$out"
           cp -r server/pocketbase/pb_migrations server/pocketbase/pb_hooks "$out/"
-          cp server/pocketbase/test-pc/*.bat server/pocketbase/test-pc/LISEZ-MOI.txt "$out/"
+          cp server/pocketbase/test-pc/*.bat server/pocketbase/test-pc/LISEZ-MOI.txt \
+            server/pocketbase/test-pc/modele-etablissements.csv "$out/"
           ls -la "$out" "$out/pb_migrations" "$out/pb_hooks"
           file "$out"/*.bat
       - uses: actions/upload-artifact@v4

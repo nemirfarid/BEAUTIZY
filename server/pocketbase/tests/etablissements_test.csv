@@ -1,0 +1,7 @@
+﻿Ref;Nom;Activité;Adresse;Wilaya;Commune;Latitude;Longitude;Téléphone
+T1;[TEST] Salon Alpha;Coiffure dame;1 rue de test;31;Oran;35,7001;-0,6301;0550000001
+T2;[TEST] Barbier Beta;Barbier;2 rue de test;Oran;Es Senia;35.6501;-0.6201;661000002
+T3;[TEST] Hammam Gamma;Hammam;3 rue de test;16 - Alger;Hydra;3.0301;36.7401;
+T4;[TEST] Onglerie Delta;Onglerie;4 rue de test;31;Oran;48.85;2.35;
+T5;[TEST] Spa Epsilon;Spa;5 rue de test;31;Oran;;;
+T1;[TEST] Salon Alpha;Coiffure dame;"1 bis rue ""de test""; Oran";31;Oran;35,7001;-0,6301;0550000001

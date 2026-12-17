@@ -267,6 +267,33 @@ class PocketBaseTestServer(
         const val PRODUCTS = "salonProducts"
         const val PHOTOS = "salonPhotos"
         private const val MAX_PAGES = 20
+        const val ESTABLISHMENTS = "etablissements"
+        const val ESTABLISHMENTS_MAP = "etablissementsCarte"
+        private const val MAP_PAGE_SIZE = 1000
+        private const val MAX_MAP_PAGES = 100
+
+        /** One record of the imported list → a map place (null when its position is unusable). */
+        fun parseEstablishment(o: JSONObject): MapPlace? {
+            val lat = o.optDouble("latitude", Double.NaN)
+            val lon = o.optDouble("longitude", Double.NaN)
+            if (lat.isNaN() || lon.isNaN() || !GeoMath.isInAlgeria(lat, lon)) return null
+            val name = o.optString("nom").trim()
+            if (name.isEmpty()) return null
+            val activity = o.optString("activite").trim()
+            val wilaya = o.optInt("wilaya", 0).takeIf { it in 1..58 }
+            return MapPlace(
+                id = o.optString("id"),
+                name = name,
+                activity = MapActivity.fromText(activity),
+                activityLabel = activity,
+                wilayaCode = wilaya,
+                commune = o.optString("commune").trim(),
+                address = o.optString("adresse").trim(),
+                phone = o.optString("telephone").trim(),
+                latitude = lat,
+                longitude = lon
+            )
+        }
         const val MAX_PICTURE_BYTES = 6 * 1024 * 1024
 
         private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
@@ -456,6 +483,30 @@ class PocketBaseTestServer(
         listAll(SALONS, null, "name").map(::parseSalon)
     }
 
+    /**
+     * Establishments of the owner's imported list, for the map. Signed in: the full records
+     * (address and phone included). Not signed in: the public map view, without address and phone.
+     */
+    suspend fun listEstablishments(): Result<ServerEstablishments> = runOnIo {
+        val signedIn = token != null
+        val collection = if (signedIn) ESTABLISHMENTS else ESTABLISHMENTS_MAP
+        val fields = if (signedIn) "id,nom,activite,adresse,wilaya,commune,latitude,longitude,telephone"
+        else "id,nom,activite,wilaya,commune,latitude,longitude"
+        val places = mutableListOf<MapPlace>()
+        var page = 1
+        var complete = false
+        while (page <= MAX_MAP_PAGES) {
+            val path = "/api/collections/$collection/records?perPage=$MAP_PAGE_SIZE&page=$page&skipTotal=1&fields=$fields"
+            val json = request("GET", path, null, auth = signedIn)
+            val items = json.optJSONArray("items")
+            if (items == null) { complete = true; break }
+            for (i in 0 until items.length()) parseEstablishment(items.getJSONObject(i))?.let(places::add)
+            if (items.length() < MAP_PAGE_SIZE) { complete = true; break }
+            page++
+        }
+        ServerEstablishments(places, withContacts = signedIn, complete = complete)
+    }
+
     /** One professional's salon, services, products and photos. */
     suspend fun fetchCatalog(ownerId: String): Result<ServerCatalog> = runOnIo { fetchCatalogNow(ownerId) }
 
@@ -636,3 +687,10 @@ class PocketBaseTestServer(
         throw TestServerException(response.status, field, code)
     }
 }
+
+/** The imported list as the map receives it. [complete] is false when the list was cut short. */
+data class ServerEstablishments(
+    val places: List<MapPlace>,
+    val withContacts: Boolean,
+    val complete: Boolean
+)
