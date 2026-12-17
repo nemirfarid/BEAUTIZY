@@ -178,18 +178,23 @@ jobs:
           cp -r "assets/fonts/Noto Sans Regular" "assets/fonts/Noto Sans Medium" "assets/fonts/Noto Sans Italic" pb_public/carte/fonts/
           cp assets/sprites/v4/light.json assets/sprites/v4/light.png assets/sprites/v4/light@2x.json assets/sprites/v4/light@2x.png pb_public/carte/sprites/
           du -sh pb_public/carte
-          # pmtiles tool (Linux for this test, Windows for the folder), checked against the release checksums.
-          rel=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/protomaps/go-pmtiles/releases/latest)
-          url_of() { echo "$rel" | jq -r --arg re "$1" '.assets[] | select(.name | test($re)) | .browser_download_url' | head -n1; }
-          lin=$(url_of '_Linux_x86_64\.tar\.gz$'); win=$(url_of '_Windows_x86_64\.zip$'); sums=$(url_of 'checksums\.txt$')
-          echo "pmtiles: $(echo "$rel" | jq -r .tag_name)"
-          curl -fsSL -o checksums.txt "$sums"
-          curl -fsSL -o "$(basename "$lin")" "$lin"
-          curl -fsSL -o "$(basename "$win")" "$win"
-          grep -E " ($(basename "$lin")|$(basename "$win"))$" checksums.txt | sha256sum -c -
+          # pmtiles tool (Linux for this test, Windows for the folder), pinned version, checked against
+          # the SHA-256 that GitHub records for each release file (the release has no checksums file).
+          rel=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/protomaps/go-pmtiles/releases/tags/v1.31.2)
+          echo "$rel" | jq -r '.assets[] | "\(.name) \(.digest)"'
+          fetch() {
+            name="$1"
+            url=$(echo "$rel" | jq -r --arg n "$name" '.assets[] | select(.name == $n) | .browser_download_url')
+            digest=$(echo "$rel" | jq -r --arg n "$name" '.assets[] | select(.name == $n) | .digest')
+            case "$digest" in sha256:*) ;; *) echo "no SHA-256 for $name"; exit 1 ;; esac
+            curl -fsSL -o "$name" "$url"
+            echo "${digest#sha256:}  $name" | sha256sum -c -
+          }
+          lin=go-pmtiles_1.31.2_Linux_x86_64.tar.gz; win=go-pmtiles_1.31.2_Windows_x86_64.zip
+          fetch "$lin"; fetch "$win"
           mkdir -p pmt_linux pmt_windows
-          tar -xzf "$(basename "$lin")" -C pmt_linux
-          unzip -q -o "$(basename "$win")" -d pmt_windows
+          tar -xzf "$lin" -C pmt_linux
+          unzip -q -o "$win" -d pmt_windows
           test -f pmt_windows/pmtiles.exe
           # The server command finds the latest OpenStreetMap edition, as on the owner's PC.
           ./pb_linux/pocketbase plan-algerie --dir=pb_plan_data --migrationsDir=server/pocketbase/pb_migrations \
