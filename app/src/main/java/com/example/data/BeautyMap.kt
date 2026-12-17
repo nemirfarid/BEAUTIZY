@@ -51,7 +51,7 @@ enum class MapActivity(
 
         // Checked in this order: "salon de coiffure homme" is a barber, "spa ongles" is nails.
         private val keywords: List<Pair<MapActivity, List<String>>> = listOf(
-            BARBIER to listOf("barbier", "barber", "coiffeur homme", "coiffure homme", "homme", "حلاق رجال", "رجالي", "حلاق"),
+            BARBIER to listOf("barbier", "barber", "coiffeur homme", "coiffure homme", "homme", "حلاق رجال", "رجالي"),
             ONGLERIE to listOf("onglerie", "ongle", "manucure", "pedicure", "nail", "اظافر", "أظافر", "مانيكير"),
             HAMMAM_SPA to listOf("hammam", "spa", "sauna", "massage", "حمام", "سبا", "تدليك"),
             MAQUILLAGE to listOf("maquill", "make up", "makeup", "mariee", "mariage", "bridal", "henne", "مكياج", "عروس", "عرائس", "حنة"),

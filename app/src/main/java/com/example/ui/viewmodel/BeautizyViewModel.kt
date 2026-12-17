@@ -23,6 +23,9 @@ import com.example.data.BusinessRole
 import com.example.data.CartItemEntity
 import com.example.data.CommuneInfo
 import com.example.data.CustomServiceEntity
+import com.example.data.DemoMapPlaces
+import com.example.data.MapFilter
+import com.example.data.MapPlace
 import com.example.data.Establishment
 import com.example.data.EstablishmentModerationEntity
 import com.example.data.ExportedReportResult
@@ -141,7 +144,8 @@ enum class BeautizyScreen {
     FIRESTORE_SALONS,
     PRO_APPLICATION,
     TEST_SERVER_SALONS,
-    TEST_SERVER_SALON_DETAIL
+    TEST_SERVER_SALON_DETAIL,
+    BEAUTY_MAP
 }
 
 class BeautizyViewModel(application: Application) : AndroidViewModel(application) {
@@ -1205,6 +1209,108 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         } ?: return null
         synchronized(serverPictures) { serverPictures.put(url, bitmap) }
         return bitmap
+    }
+
+    // ---------- Map of beauty establishments ----------
+
+    /** Where the places on the map come from. */
+    enum class MapSource { DEMO, SERVER }
+
+    data class BeautyMapUiState(
+        val loading: Boolean = false,
+        val places: List<MapPlace> = DemoMapPlaces.all(),
+        val source: MapSource = MapSource.DEMO,
+        /** The server sent addresses and phones (signed in to the test server). */
+        val serverContacts: Boolean = false,
+        /** The test server could not be reached: the demo salons are shown instead. */
+        val serverFailed: Boolean = false,
+        /** The test server answered but has no establishment yet. */
+        val serverEmpty: Boolean = false,
+        /** The list was too long and was cut. */
+        val truncated: Boolean = false,
+        val filter: MapFilter = MapFilter(),
+        val satellite: Boolean = false,
+        val showList: Boolean = false,
+        val selectedId: String? = null,
+        /** Last known position of the phone (kept only in memory, never sent). */
+        val userLatitude: Double? = null,
+        val userLongitude: Double? = null,
+        val nearMe: Boolean = false,
+        val locating: Boolean = false
+    )
+
+    private val _beautyMap = MutableStateFlow(BeautyMapUiState())
+    val beautyMap: StateFlow<BeautyMapUiState> = _beautyMap.asStateFlow()
+
+    fun openBeautyMap() {
+        navigateTo(BeautizyScreen.BEAUTY_MAP)
+        refreshBeautyMap()
+    }
+
+    fun refreshBeautyMap() {
+        val server = testServer
+        if (server == null || !testServerActive) {
+            _beautyMap.value = _beautyMap.value.copy(
+                loading = false, places = DemoMapPlaces.all(), source = MapSource.DEMO,
+                serverContacts = false, serverFailed = false, serverEmpty = false, truncated = false
+            )
+            return
+        }
+        viewModelScope.launch {
+            _beautyMap.value = _beautyMap.value.copy(loading = true)
+            val result = server.listEstablishments()
+            val list = result.getOrNull()
+            _beautyMap.value = if (list != null && list.places.isNotEmpty()) {
+                _beautyMap.value.copy(
+                    loading = false, places = list.places, source = MapSource.SERVER,
+                    serverContacts = list.withContacts, serverFailed = false, serverEmpty = false,
+                    truncated = !list.complete
+                )
+            } else {
+                _beautyMap.value.copy(
+                    loading = false, places = DemoMapPlaces.all(), source = MapSource.DEMO,
+                    serverContacts = false, serverFailed = result.isFailure, serverEmpty = list != null,
+                    truncated = false
+                )
+            }.let { st -> if (st.places.none { it.id == st.selectedId }) st.copy(selectedId = null) else st }
+        }
+    }
+
+    fun setMapFilter(filter: MapFilter) {
+        _beautyMap.value = _beautyMap.value.copy(filter = filter, selectedId = null)
+    }
+
+    fun setMapSatellite(satellite: Boolean) {
+        _beautyMap.value = _beautyMap.value.copy(satellite = satellite)
+    }
+
+    fun setMapShowList(show: Boolean) {
+        _beautyMap.value = _beautyMap.value.copy(showList = show)
+    }
+
+    fun selectMapPlace(id: String?) {
+        _beautyMap.value = _beautyMap.value.copy(selectedId = id)
+    }
+
+    fun setMapLocating(locating: Boolean) {
+        _beautyMap.value = _beautyMap.value.copy(locating = locating)
+    }
+
+    /** "Près de chez moi": the phone's position, used here only to sort by distance. */
+    fun setMapUserPosition(latitude: Double, longitude: Double) {
+        _beautyMap.value = _beautyMap.value.copy(
+            userLatitude = latitude, userLongitude = longitude, nearMe = true, locating = false, showList = true
+        )
+    }
+
+    fun clearMapNearMe() {
+        _beautyMap.value = _beautyMap.value.copy(nearMe = false)
+    }
+
+    /** Opens the full page of a demo salon from its pin. */
+    fun openMapPlaceDetail(place: MapPlace) {
+        val id = place.catalogEstablishmentId ?: return
+        openEstablishmentDetail(id)
     }
 
     private companion object {

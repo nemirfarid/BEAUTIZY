@@ -130,7 +130,9 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
-  // implementation(libs.okhttp)
+  // Carte des salons : MapLibre (libre, sans Google) ; okhttp pour l'en-tête User-Agent des tuiles.
+  implementation(libs.maplibre.android)
+  implementation(libs.okhttp)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

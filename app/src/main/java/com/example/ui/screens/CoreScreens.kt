@@ -352,7 +352,9 @@ fun HomeScreen(
     onOpenProductDetail: (String) -> Unit = {},
     onQuickAddProductToCart: (String) -> Unit = {},
     /** Test version with a test server: opens the salons registered there. */
-    onOpenServerSalons: (() -> Unit)? = null
+    onOpenServerSalons: (() -> Unit)? = null,
+    /** Opens the map of beauty establishments. */
+    onOpenBeautyMap: (() -> Unit)? = null
 ) {
     val tokens = LocalDzDesignTokens.current
     val tier = LocalDzRenderTier.current
@@ -500,6 +502,18 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (onOpenBeautyMap != null) {
+            item {
+                BeautyMapEntryCard(
+                    strings = strings,
+                    onOpen = onOpenBeautyMap,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                )
             }
         }
 

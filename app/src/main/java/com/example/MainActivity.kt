@@ -75,6 +75,7 @@ import com.example.ui.screens.AdminModerationScreen
 import com.example.ui.screens.CatalogPublishBanner
 import com.example.ui.screens.ServerSalonDetailScreen
 import com.example.ui.screens.ServerSalonsScreen
+import com.example.ui.screens.BeautyMapScreen
 import com.example.ui.screens.AiBeautyAssistantScreen
 import com.example.ui.screens.AppointmentsHistoryScreen
 import com.example.ui.screens.AuthAccountScreen
@@ -134,6 +135,7 @@ fun BeautizyAppRoot(
     val catalogPublishStatus by viewModel.catalogPublishStatus.collectAsStateWithLifecycle()
     val serverSalons by viewModel.serverSalons.collectAsStateWithLifecycle()
     val serverSalonDetail by viewModel.serverSalonDetail.collectAsStateWithLifecycle()
+    val beautyMap by viewModel.beautyMap.collectAsStateWithLifecycle()
     val dzUiPrefs by viewModel.dzUiPrefs.collectAsStateWithLifecycle()
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val appointments by viewModel.appointments.collectAsStateWithLifecycle()
@@ -345,6 +347,7 @@ fun BeautizyAppRoot(
             BeautizyScreen.TEST_SERVER_SALON_DETAIL -> serverSalonDetail?.salon?.info?.name
                 ?: strings.pick("Salon", "صالون", "Salon")
             BeautizyScreen.ONBOARDING -> strings.appName
+            BeautizyScreen.BEAUTY_MAP -> strings.pick("Carte des salons", "خريطة الصالونات", "Salon map")
         }
 
         val topBarSubtitle = if (currentScreen == BeautizyScreen.HOME || currentScreen == BeautizyScreen.EXPLORE) {
@@ -530,7 +533,8 @@ fun BeautizyAppRoot(
                         onQuickAddProductToCart = { prodId -> viewModel.addToCart(prodId) },
                         onOpenServerSalons = if (testServerState?.isActive == true) {
                             { viewModel.openServerSalons() }
-                        } else null
+                        } else null,
+                        onOpenBeautyMap = { viewModel.openBeautyMap() }
                     )
 
                     BeautizyScreen.EXPLORE -> ExploreScreen(
@@ -988,6 +992,22 @@ fun BeautizyAppRoot(
                         onRefresh = { viewModel.refreshServerSalons() },
                         onOpenSalon = { viewModel.openServerSalon(it) },
                         onOpenAccount = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) }
+                    )
+
+                    BeautizyScreen.BEAUTY_MAP -> BeautyMapScreen(
+                        state = beautyMap,
+                        strings = strings,
+                        canSeeContacts = CustomerAccessPolicy.canSeeEstablishmentContacts(userPrefs),
+                        onFilterChange = { viewModel.setMapFilter(it) },
+                        onSatelliteChange = { viewModel.setMapSatellite(it) },
+                        onShowListChange = { viewModel.setMapShowList(it) },
+                        onSelect = { viewModel.selectMapPlace(it) },
+                        onLocating = { viewModel.setMapLocating(it) },
+                        onPosition = { lat, lon -> viewModel.setMapUserPosition(lat, lon) },
+                        onClearNearMe = { viewModel.clearMapNearMe() },
+                        onRefresh = { viewModel.refreshBeautyMap() },
+                        onOpenDetail = { viewModel.openMapPlaceDetail(it) },
+                        onFeedback = { viewModel.showFeedback(it) }
                     )
 
                     BeautizyScreen.TEST_SERVER_SALON_DETAIL -> {
