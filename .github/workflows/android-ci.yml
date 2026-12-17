@@ -81,13 +81,13 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US" -noprompt
           ./gradlew --no-configuration-cache assembleDebug
           rm -f debug.keystore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: BEAUTIZY-APK-test
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: reports
@@ -229,7 +229,7 @@ jobs:
             server/pocketbase/test-pc/modele-etablissements.csv "$out/"
           ls -la "$out" "$out/pb_migrations" "$out/pb_hooks" "$out/pb_public/carte"
           file "$out"/*.bat
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: serveur-test-beautizy-windows
           path: serveur-test-beautizy/
