@@ -889,7 +889,7 @@ private fun addMapLayers(
         TileSet("2.2.0", MapTiles.SATELLITE_TILES).apply {
             setMinZoom(0f)
             setMaxZoom(17f)
-            setAttribution(MapTiles.SATELLITE_CREDIT)
+            attribution = MapTiles.SATELLITE_CREDIT
         },
         256
     )
