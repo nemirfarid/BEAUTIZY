@@ -723,6 +723,13 @@ private const val LAYER_SATELLITE = "satellite-layer"
 private const val LAYER_CLUSTERS = "place-clusters"
 private const val LAYER_CLUSTER_COUNT = "place-cluster-count"
 private const val LAYER_PLACES = "place-icons"
+private const val LAYER_NAMES = "place-names"
+
+/** Satellite images are about 10 m per pixel: past this zoom they are blurry. */
+private const val SATELLITE_SHARP_UNTIL_ZOOM = 15.0
+
+/** Layers of the plan that draw its own points of interest (shops, restaurants, bus stops, airports…). */
+private val BASE_POINT_SOURCE_LAYERS = setOf("poi", "aerodrome_label")
 private const val LAYER_SELECTED = "place-selected"
 private const val LAYER_ME = "me-dot"
 private const val LAYER_ME_HALO = "me-halo"
@@ -750,6 +757,7 @@ private fun BeautyMapView(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var zoom by remember { mutableStateOf(5.0) }
 
     val mapView = remember {
         MapTiles.prepare(context)
@@ -791,6 +799,7 @@ private fun BeautyMapView(
                 addMapLayers(loaded, painters, density, layoutDirection)
                 style = loaded
             }
+            m.addOnCameraIdleListener { zoom = m.cameraPosition.zoom }
             m.addOnMapClickListener { point ->
                 val screen = m.projection.toScreenLocation(point)
                 val hit = m.queryRenderedFeatures(screen, LAYER_PLACES).firstOrNull()
@@ -828,7 +837,7 @@ private fun BeautyMapView(
         s.getSourceAs<GeoJsonSource>(SOURCE_SELECTED)?.setGeoJson(json)
         val m = map ?: return@LaunchedEffect
         if (selected != null) {
-            val zoom = maxOf(m.cameraPosition.zoom, 14.0)
+            val zoom = maxOf(m.cameraPosition.zoom, 16.0)
             m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(selected.latitude, selected.longitude), zoom), 600)
         }
     }
@@ -847,6 +856,19 @@ private fun BeautyMapView(
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().testTag("beauty_map_view"))
+        if (satellite && zoom > SATELLITE_SHARP_UNTIL_ZOOM && !failed) {
+            Text(
+                "Vue satellite floue de près : passez en Plan pour voir la rue.",
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                    .background(Color(0xCC000000), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("beauty_map_satellite_blur_note")
+            )
+        }
         if (failed) {
             Text(
                 "La carte ne se charge pas : vérifiez la connexion Internet du téléphone.",
@@ -857,6 +879,16 @@ private fun BeautyMapView(
                     .background(Color(0xCC000000), RoundedCornerShape(8.dp))
                     .padding(12.dp)
             )
+        }
+    }
+}
+
+/** Only beauty establishments on the map: the plan's own shops, restaurants, bus stops… are hidden. */
+private fun hideBaseMapPoints(style: Style) {
+    style.layers.forEach { layer ->
+        val sourceLayer = (layer as? SymbolLayer)?.sourceLayer
+        if (sourceLayer in BASE_POINT_SOURCE_LAYERS || layer.id.startsWith("poi")) {
+            layer.setProperties(PropertyFactory.visibility(Property.NONE))
         }
     }
 }
@@ -879,6 +911,7 @@ private fun addMapLayers(
     density: Density,
     layoutDirection: LayoutDirection
 ) {
+    hideBaseMapPoints(style)
     MapActivity.entries.forEach { activity ->
         style.addImage("act-${activity.code}", pinBitmap(activity, painters.getValue(activity), density, layoutDirection))
     }
@@ -957,6 +990,24 @@ private fun addMapLayers(
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true)
             )
+    )
+    // Salon names under the pins once the map is close enough to read them.
+    style.addLayer(
+        SymbolLayer(LAYER_NAMES, SOURCE_PLACES)
+            .withFilter(Expression.not(Expression.has("point_count")))
+            .withProperties(
+                PropertyFactory.textField(Expression.get("n")),
+                PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+                PropertyFactory.textSize(12f),
+                PropertyFactory.textColor("#4A3A22"),
+                PropertyFactory.textHaloColor("#FFFFFF"),
+                PropertyFactory.textHaloWidth(1.6f),
+                PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
+                PropertyFactory.textOffset(arrayOf(0f, 0.3f)),
+                PropertyFactory.textMaxWidth(9f),
+                PropertyFactory.textOptional(true)
+            )
+            .apply { minZoom = 14f }
     )
     style.addLayer(
         CircleLayer(LAYER_ME_HALO, SOURCE_ME).withProperties(
