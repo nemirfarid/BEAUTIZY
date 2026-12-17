@@ -1236,7 +1236,11 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         val userLatitude: Double? = null,
         val userLongitude: Double? = null,
         val nearMe: Boolean = false,
-        val locating: Boolean = false
+        val locating: Boolean = false,
+        /** Style of the street map installed on the test server, or null to use OpenFreeMap. */
+        val planStyleJson: String? = null,
+        /** The test server is on but its street map of Algeria is not installed yet. */
+        val planMissingOnServer: Boolean = false
     )
 
     private val _beautyMap = MutableStateFlow(BeautyMapUiState())
@@ -1252,12 +1256,18 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         if (server == null || !testServerActive) {
             _beautyMap.value = _beautyMap.value.copy(
                 loading = false, places = DemoMapPlaces.all(), source = MapSource.DEMO,
-                serverContacts = false, serverFailed = false, serverEmpty = false, truncated = false
+                serverContacts = false, serverFailed = false, serverEmpty = false, truncated = false,
+                planStyleJson = null, planMissingOnServer = false
             )
             return
         }
         viewModelScope.launch {
             _beautyMap.value = _beautyMap.value.copy(loading = true)
+            val plan = server.mapPlan().getOrNull()
+            _beautyMap.value = _beautyMap.value.copy(
+                planStyleJson = plan?.styleJson,
+                planMissingOnServer = plan != null && plan.styleJson == null
+            )
             val result = server.listEstablishments()
             val list = result.getOrNull()
             _beautyMap.value = if (list != null && list.places.isNotEmpty()) {

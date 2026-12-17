@@ -96,6 +96,14 @@ fun interface TestServerTransport {
     /** Downloads a file (a photo), refusing anything larger than [maxBytes]. */
     fun download(url: String, timeoutMs: Int, maxBytes: Int): ByteArray =
         throw UnsupportedOperationException("download")
+
+    /**
+     * Reads only the first [bytes] bytes of a file (asked with a Range header, and cut off anyway if the
+     * server sends the whole file), so a large map file is never downloaded just to check it is there.
+     * Returns null when the file is missing.
+     */
+    fun readStart(url: String, timeoutMs: Int, bytes: Int): ByteArray? =
+        throw UnsupportedOperationException("readStart")
 }
 
 class UrlConnectionTestServerTransport : TestServerTransport {
@@ -134,6 +142,30 @@ class UrlConnectionTestServerTransport : TestServerTransport {
                 }
             }
             return out.toByteArray()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    override fun readStart(url: String, timeoutMs: Int, bytes: Int): ByteArray? {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = timeoutMs
+            connection.readTimeout = timeoutMs
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Range", "bytes=0-${bytes - 1}")
+            val status = connection.responseCode
+            if (status != 200 && status != 206) return null
+            val out = ByteArray(bytes)
+            var read = 0
+            connection.inputStream.use { input ->
+                while (read < bytes) {
+                    val n = input.read(out, read, bytes - read)
+                    if (n < 0) break
+                    read += n
+                }
+            }
+            return out.copyOf(read)
         } finally {
             connection.disconnect()
         }
@@ -273,6 +305,14 @@ class PocketBaseTestServer(
         private const val MAX_MAP_PAGES = 100
 
         /** One record of the imported list → a map place (null when its position is unusable). */
+        const val MAP_STYLE_PATH = "/carte/style.json"
+        const val MAP_TILES_PATH = "/carte/algerie.pmtiles"
+        private val PMTILES_MAGIC = "PMTiles".toByteArray(Charsets.US_ASCII)
+
+        /** Points the style at this server: tiles, fonts and icons all come from it. */
+        fun localizeMapStyle(styleJson: String, serverUrl: String): String =
+            styleJson.replace("__SERVEUR__", serverUrl.trimEnd('/'))
+
         fun parseEstablishment(o: JSONObject): MapPlace? {
             val lat = o.optDouble("latitude", Double.NaN)
             val lon = o.optDouble("longitude", Double.NaN)
@@ -476,6 +516,22 @@ class PocketBaseTestServer(
         val base = _state.value.serverUrl
         require(base.isNotEmpty() && url.startsWith("$base/api/files/")) { "not a file of this server" }
         transport.download(url, timeoutMs, MAX_PICTURE_BYTES)
+    }
+
+    /**
+     * The street map of Algeria installed on the test server (style and tiles kept on the owner's
+     * computer). The style's "__SERVEUR__" marks become this server's address.
+     */
+    suspend fun mapPlan(): Result<ServerMapPlan> = runOnIo {
+        val base = _state.value.serverUrl
+        require(base.isNotEmpty()) { "no test server" }
+        val style = transport.execute("GET", "$base$MAP_STYLE_PATH", emptyMap(), null, timeoutMs)
+        if (style.status != 200 || !style.body.trimStart().startsWith("{")) {
+            return@runOnIo ServerMapPlan(styleJson = null, tilesInstalled = false)
+        }
+        val head = transport.readStart("$base$MAP_TILES_PATH", timeoutMs, PMTILES_MAGIC.size)
+        val tilesOk = head != null && head.contentEquals(PMTILES_MAGIC)
+        ServerMapPlan(styleJson = if (tilesOk) localizeMapStyle(style.body, base) else null, tilesInstalled = tilesOk)
     }
 
     /** Salons customers can see (the server only lists those whose request is still validated). */
@@ -693,4 +749,10 @@ data class ServerEstablishments(
     val places: List<MapPlace>,
     val withContacts: Boolean,
     val complete: Boolean
+)
+
+/** The street map installed on the test server. [styleJson] is null when it is not (fully) installed. */
+data class ServerMapPlan(
+    val styleJson: String?,
+    val tilesInstalled: Boolean
 )

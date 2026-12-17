@@ -146,6 +146,9 @@ private object MapTiles {
         "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg"
 
     const val PLAN_CREDIT = "© OpenFreeMap © OpenStreetMap"
+
+    /** Plan installed on the owner's own server in Algeria (Protomaps build of OpenStreetMap). */
+    const val SERVER_PLAN_CREDIT = "© Protomaps © OpenStreetMap"
     const val SATELLITE_CREDIT = "Sentinel-2 cloudless 2025 © EOX (Copernicus) · © OpenStreetMap"
 
     @Volatile
@@ -299,6 +302,8 @@ fun BeautyMapScreen(
                 )
             } else {
                 BeautyMapView(
+                    planStyleJson = state.planStyleJson,
+                    styleReady = !state.loading,
                     places = filtered,
                     satellite = state.satellite,
                     selected = selected,
@@ -308,7 +313,11 @@ fun BeautyMapScreen(
                     onSelect = onSelect
                 )
                 Text(
-                    text = if (state.satellite) MapTiles.SATELLITE_CREDIT else MapTiles.PLAN_CREDIT,
+                    text = when {
+                        state.satellite -> MapTiles.SATELLITE_CREDIT
+                        state.planStyleJson != null -> MapTiles.SERVER_PLAN_CREDIT
+                        else -> MapTiles.PLAN_CREDIT
+                    },
                     fontSize = 10.sp,
                     color = Color(0xFF333333),
                     modifier = Modifier
@@ -516,13 +525,18 @@ private fun MapSourceBanner(state: BeautyMapUiState, strings: BilingualStrings, 
             "Demo salons (approximate positions)."
         )
     }
+    val planNote = if (state.planMissingOnServer && !state.loading) strings.pick(
+        " Plan de l'Algérie pas encore installé sur le serveur de test.",
+        " خريطة الجزائر غير مثبتة بعد على خادم الاختبار.",
+        " The street map of Algeria is not installed on the test server yet."
+    ) else ""
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("map_source_banner")
     ) {
         Icon(Icons.Filled.Info, contentDescription = null, tint = colors.inkSecondary, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary, modifier = Modifier.weight(1f))
+        Text(text + planNote, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary, modifier = Modifier.weight(1f))
         IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp).testTag("map_refresh")) {
             Icon(Icons.Filled.Refresh, contentDescription = strings.pick("Actualiser", "تحديث", "Refresh"), tint = colors.inkSecondary)
         }
@@ -725,11 +739,14 @@ private const val LAYER_CLUSTER_COUNT = "place-cluster-count"
 private const val LAYER_PLACES = "place-icons"
 private const val LAYER_NAMES = "place-names"
 
+/** Street level: the plan's data stops at zoom 15 and is drawn sharp (vector) beyond it. */
+private const val MAX_MAP_ZOOM = 19.0
+
 /** Satellite images are about 10 m per pixel: past this zoom they are blurry. */
 private const val SATELLITE_SHARP_UNTIL_ZOOM = 15.0
 
 /** Layers of the plan that draw its own points of interest (shops, restaurants, bus stops, airports…). */
-private val BASE_POINT_SOURCE_LAYERS = setOf("poi", "aerodrome_label")
+private val BASE_POINT_SOURCE_LAYERS = setOf("poi", "pois", "aerodrome_label")
 private const val LAYER_SELECTED = "place-selected"
 private const val LAYER_ME = "me-dot"
 private const val LAYER_ME_HALO = "me-halo"
@@ -739,6 +756,8 @@ private val ALGERIA_CENTRE = LatLng(35.2, 2.6)
 
 @Composable
 private fun BeautyMapView(
+    planStyleJson: String?,
+    styleReady: Boolean,
     places: List<MapPlace>,
     satellite: Boolean,
     selected: MapPlace?,
@@ -765,6 +784,8 @@ private fun BeautyMapView(
             .logoEnabled(false)
             .attributionEnabled(false)
             .camera(org.maplibre.android.camera.CameraPosition.Builder().target(ALGERIA_CENTRE).zoom(4.8).build())
+            .minZoomPreference(4.0)
+            .maxZoomPreference(MAX_MAP_ZOOM)
         MapView(context, options).apply { onCreate(Bundle()) }
     }
 
@@ -794,11 +815,6 @@ private fun BeautyMapView(
         mapView.getMapAsync { m ->
             m.uiSettings.isRotateGesturesEnabled = true
             m.uiSettings.isCompassEnabled = true
-            m.setStyle(Style.Builder().fromUri(MapTiles.PLAN_STYLE)) { loaded ->
-                failed = false
-                addMapLayers(loaded, painters, density, layoutDirection)
-                style = loaded
-            }
             m.addOnCameraIdleListener { zoom = m.cameraPosition.zoom }
             m.addOnMapClickListener { point ->
                 val screen = m.projection.toScreenLocation(point)
@@ -814,6 +830,21 @@ private fun BeautyMapView(
                 true
             }
             map = m
+        }
+    }
+
+    // The plan: the one installed on the test server in Algeria when there is one, else OpenFreeMap.
+    // Waits for the server's answer so the map does not load a plan it will drop.
+    LaunchedEffect(map, styleReady, planStyleJson) {
+        val m = map ?: return@LaunchedEffect
+        if (!styleReady) return@LaunchedEffect
+        style = null
+        val builder = if (planStyleJson != null) Style.Builder().fromJson(planStyleJson)
+        else Style.Builder().fromUri(MapTiles.PLAN_STYLE)
+        m.setStyle(builder) { loaded ->
+            failed = false
+            addMapLayers(loaded, painters, density, layoutDirection)
+            style = loaded
         }
     }
 
@@ -1028,13 +1059,13 @@ private fun addMapLayers(
 
 /** A pin of the activity's colour with its white icon. */
 private fun pinBitmap(activity: MapActivity, painter: Painter, density: Density, layoutDirection: LayoutDirection): android.graphics.Bitmap {
-    val width = with(density) { 36.dp.toPx() }
-    val height = with(density) { 46.dp.toPx() }
+    val width = with(density) { 40.dp.toPx() }
+    val height = with(density) { 51.dp.toPx() }
     val image = ImageBitmap(width.toInt(), height.toInt())
     val canvas = androidx.compose.ui.graphics.Canvas(image)
     val radius = width / 2f
     val border = with(density) { 2.dp.toPx() }
-    val iconSize = with(density) { 20.dp.toPx() }
+    val iconSize = with(density) { 22.dp.toPx() }
     CanvasDrawScope().draw(density, layoutDirection, canvas, Size(width, height)) {
         val tip = Path().apply {
             moveTo(width * 0.28f, radius * 1.6f)

@@ -18,7 +18,7 @@ echo.
 echo  LAISSEZ CETTE FENETRE OUVERTE. La fermer arrete le serveur.
 echo.
 start "" "http://127.0.0.1:8090/_/"
-pocketbase.exe serve --http=0.0.0.0:8090 --dir=donnees --migrationsDir=pb_migrations --hooksDir=pb_hooks
+pocketbase.exe serve --http=0.0.0.0:8090 --dir=donnees --migrationsDir=pb_migrations --hooksDir=pb_hooks --publicDir=pb_public
 echo.
 echo  Le serveur s'est arrete. Si un message d'erreur apparait au-dessus, envoyez-en une photo.
 pause

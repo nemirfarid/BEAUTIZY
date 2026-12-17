@@ -66,6 +66,23 @@ Vous pouvez corriger votre fichier et le reimporter autant de fois que vous voul
 les fiches deja importees sont mises a jour, pas doublees.
 Sans compte connecte, l'appli montre les fiches sur la carte sans adresse ni telephone.
 
+INSTALLER LE PLAN DE L'ALGERIE (CARTE NETTE, HEBERGEE SUR CET ORDINATEUR)
+--------------------------------------------------------------------------
+Le plan des rues vient d'OpenStreetMap (donnees libres). Une fois installe, l'appli
+le lit sur cet ordinateur, en Algerie : plus aucun fond de carte n'est demande a
+l'etranger pour le mode Plan.
+1. Fermez la fenetre noire du serveur si elle est ouverte.
+2. Double-cliquez sur 4-Installer-le-plan-Algerie.bat.
+   Il telecharge une seule fois l'Algerie seulement (plusieurs centaines de Mo) et la
+   range dans pb_public\carte\algerie.pmtiles. Laissez la fenetre ouverte jusqu'au
+   message "Plan de l'Algerie installe".
+3. Relancez 2-Demarrer-le-serveur.bat, puis ouvrez "Carte des salons" dans l'appli.
+Pour mettre le plan a jour plus tard, relancez simplement 4-Installer-le-plan-Algerie.bat.
+Tant que le plan n'est pas installe, l'appli affiche le plan public habituel et le
+signale en haut de la carte. La vue Satellite, elle, vient toujours d'un service europeen.
+Credit obligatoire, affiche sur la carte : (c) OpenStreetMap, (c) Protomaps.
+
+
 SI LE TELEPHONE NE TROUVE PAS LE SERVEUR
 ----------------------------------------
 - Verifiez que la fenetre noire est toujours ouverte.

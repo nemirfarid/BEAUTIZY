@@ -52,6 +52,14 @@ class TestServerTest {
             calls += call
             return rules.firstOrNull { it.first(call) }?.second ?: TestServerResponse(404, "{}")
         }
+
+        /** Files whose start [readStart] returns; any other file is missing. */
+        val fileStarts = mutableMapOf<String, ByteArray>()
+        val readStarts = mutableListOf<Pair<String, Int>>()
+        override fun readStart(url: String, timeoutMs: Int, bytes: Int): ByteArray? {
+            readStarts += url to bytes
+            return fileStarts[url]?.let { it.copyOf(minOf(bytes, it.size)) }
+        }
     }
 
     private val authOk = TestServerResponse(
@@ -230,5 +238,56 @@ class TestServerTest {
         assertEquals("http://192.168.1.20:8090", s.state.value.serverUrl)
         s.clearServer()
         assertFalse(s.state.value.isActive)
+    }
+
+    // ---------- Street map of Algeria hosted on the test server ----------
+
+    private val mapStyle = """{"version":8,"sources":{"protomaps":{"type":"vector","url":"pmtiles://__SERVEUR__/carte/algerie.pmtiles"}},"glyphs":"__SERVEUR__/carte/fonts/{fontstack}/{range}.pbf","layers":[]}"""
+
+    @Test
+    fun mapPlan_isAbsent_whenTheServerHasNoMapStyle() = runBlocking {
+        val transport = FakeTransport(emptyList())
+        val plan = server(transport).mapPlan().getOrThrow()
+        assertNull(plan.styleJson)
+        assertFalse(plan.tilesInstalled)
+        assertTrue("the map file is not even looked at", transport.readStarts.isEmpty())
+    }
+
+    @Test
+    fun mapPlan_isAbsent_whenTheAlgeriaFileIsNotInstalledYet() = runBlocking {
+        val transport = FakeTransport(listOf({ c: Call -> c.url.endsWith("/carte/style.json") } to TestServerResponse(200, mapStyle)))
+        val plan = server(transport).mapPlan().getOrThrow()
+        assertNull(plan.styleJson)
+        assertFalse(plan.tilesInstalled)
+    }
+
+    @Test
+    fun mapPlan_isAbsent_whenTheMapFileIsNotAPmtilesFile() = runBlocking {
+        val transport = FakeTransport(listOf({ c: Call -> c.url.endsWith("/carte/style.json") } to TestServerResponse(200, mapStyle)))
+        transport.fileStarts["http://192.168.1.15:8090/carte/algerie.pmtiles"] = "<html>".toByteArray()
+        assertNull(server(transport).mapPlan().getOrThrow().styleJson)
+    }
+
+    @Test
+    fun mapPlan_pointsTheStyleAtThisServer_andReadsOnlyTheFileStart() = runBlocking {
+        val transport = FakeTransport(listOf({ c: Call -> c.url.endsWith("/carte/style.json") } to TestServerResponse(200, mapStyle)))
+        transport.fileStarts["http://192.168.1.15:8090/carte/algerie.pmtiles"] = "PMTiles\u0003rest-of-the-file".toByteArray()
+        val plan = server(transport).mapPlan().getOrThrow()
+        assertTrue(plan.tilesInstalled)
+        val style = JSONObject(plan.styleJson!!)
+        assertEquals(
+            "pmtiles://http://192.168.1.15:8090/carte/algerie.pmtiles",
+            style.getJSONObject("sources").getJSONObject("protomaps").getString("url")
+        )
+        assertEquals("http://192.168.1.15:8090/carte/fonts/{fontstack}/{range}.pbf", style.getString("glyphs"))
+        assertEquals(listOf("http://192.168.1.15:8090/carte/algerie.pmtiles" to 7), transport.readStarts)
+    }
+
+    @Test
+    fun localizeMapStyle_dropsTheTrailingSlashOfTheServer() {
+        assertEquals(
+            "pmtiles://http://10.0.0.7:8090/carte/algerie.pmtiles",
+            PocketBaseTestServer.localizeMapStyle("pmtiles://__SERVEUR__/carte/algerie.pmtiles", "http://10.0.0.7:8090/")
+        )
     }
 }
