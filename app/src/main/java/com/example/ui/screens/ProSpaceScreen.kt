@@ -126,7 +126,10 @@ fun ProDashboardScreen(
         strings.proTabTeamGallery
     )
 
-    val wilaya = AlgeriaGeoData.getWilayaByCode(selectedWilayaCode)
+    // The validated professional's own salon decides the wilaya shown; the selected one otherwise.
+    val wilaya = AlgeriaGeoData.getWilayaByCode(
+        proProfile?.wilayaCode?.takeIf { it in 1..58 } ?: selectedWilayaCode
+    )
     val totalRevenue = appointments.filter { it.status != "CANCELLED" }.sumOf { it.priceDzd }
     val activeBookingsCount = appointments.count { it.status == "UPCOMING" }
     val completedCount = appointments.count { it.status == "COMPLETED" }
@@ -138,6 +141,19 @@ fun ProDashboardScreen(
             .background(colors.canvasBackground)
             .imePadding()
     ) {
+        if (proProfile != null) {
+            Text(
+                text = listOf(proProfile.nameFr, proProfile.communeName).filter { it.isNotBlank() }.joinToString(" • "),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.inkPrimary,
+                maxLines = 1,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("pro_space_salon_name")
+            )
+        }
         PremiumTabBar(
             tabs = tabs,
             selectedIndex = selectedTab,

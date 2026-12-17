@@ -558,6 +558,13 @@ interface BeautizyDao {
     @Query("SELECT * FROM pro_profile LIMIT 1")
     fun getProProfile(): Flow<ProProfileEntity?>
 
+    /** The salon card of one establishment (the professional's own, or the demonstration one). */
+    @Query("SELECT * FROM pro_profile WHERE id = :id LIMIT 1")
+    fun getProProfileById(id: String): Flow<ProProfileEntity?>
+
+    @Query("SELECT * FROM pro_profile WHERE id = :id LIMIT 1")
+    suspend fun getProProfileByIdNow(id: String): ProProfileEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertProProfile(profile: ProProfileEntity)
 
@@ -1202,5 +1209,13 @@ class BeautizyPreferencesRepository(private val context: Context) {
 
     suspend fun setAuthorizedRolesCsv(rolesCsv: String) {
         context.editBeautizyPrefs { it[KEY_AUTHORIZED_ROLES] = rolesCsv }
+    }
+
+    /** Salon and shop shown in the professional and merchant spaces (see ProWorkspaceBinding). */
+    suspend fun setOwnedWorkspaces(establishmentId: String, shopId: String) {
+        context.editBeautizyPrefs {
+            it[KEY_OWNED_EST] = establishmentId
+            it[KEY_OWNED_SHOP] = shopId
+        }
     }
 }

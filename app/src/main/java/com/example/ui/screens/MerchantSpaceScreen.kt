@@ -102,7 +102,9 @@ fun MerchantSpaceScreen(
     onPaySupplier: (SupplierEntity, Int) -> Unit,
     onAddTransaction: (String, String, String, Int) -> Unit,
     onExportReport: (String) -> Unit,
-    onDismissExportPreview: () -> Unit
+    onDismissExportPreview: () -> Unit,
+    /** The validated merchant's own shop; null shows the demonstration shop as before. */
+    shopName: String? = null
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -124,6 +126,19 @@ fun MerchantSpaceScreen(
             .background(colors.canvasBackground)
             .imePadding()
     ) {
+        if (!shopName.isNullOrBlank()) {
+            Text(
+                text = shopName,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.inkPrimary,
+                maxLines = 1,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("merchant_space_shop_name")
+            )
+        }
         PremiumTabBar(
             tabs = tabs,
             selectedIndex = selectedTab,

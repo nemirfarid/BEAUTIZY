@@ -127,6 +127,7 @@ fun BeautizyAppRoot(
     val context = LocalContext.current
     val userPrefs by viewModel.userPrefs.collectAsStateWithLifecycle()
     val testServerState = viewModel.testServerState?.collectAsStateWithLifecycle()?.value
+    val ownShopName by viewModel.ownShopName.collectAsStateWithLifecycle()
     val dzUiPrefs by viewModel.dzUiPrefs.collectAsStateWithLifecycle()
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val appointments by viewModel.appointments.collectAsStateWithLifecycle()
@@ -875,7 +876,8 @@ fun BeautizyAppRoot(
                             viewModel.addMerchantFinancialTransaction(type, cat, desc, amt)
                         },
                         onExportReport = { fmt -> viewModel.exportMerchantReport(fmt) },
-                        onDismissExportPreview = { viewModel.dismissExportPreview() }
+                        onDismissExportPreview = { viewModel.dismissExportPreview() },
+                        shopName = ownShopName
                     )
 
                     BeautizyScreen.ADMIN_MODERATION -> AdminModerationScreen(

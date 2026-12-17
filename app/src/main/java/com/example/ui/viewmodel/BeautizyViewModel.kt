@@ -73,6 +73,7 @@ import com.example.data.ProApplicationDraft
 import com.example.data.ProApplicationLocalStore
 import com.example.data.ProApplicationPolicy
 import com.example.data.ProApplicationRecord
+import com.example.data.ProWorkspaceBinding
 import com.example.data.ProApplicationStatus
 import com.example.data.ProApplicationUiState
 import com.example.data.filterEstablishments
@@ -91,6 +92,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -302,11 +304,27 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    val proProfile: StateFlow<ProProfileEntity?> = dao.getProProfile().stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = null
-    )
+    /** Salon card of the salon this professional manages (their own once validated). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val proProfile: StateFlow<ProProfileEntity?> by lazy {
+        prefsRepo.preferencesFlow.map { it.ownedEstablishmentId }
+            .distinctUntilChanged()
+            .flatMapLatest { estId -> dao.getProProfileById(estId) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = null
+            )
+    }
+
+    /** Name of the merchant's own shop once validated, null for the demonstration shop. */
+    val ownShopName: StateFlow<String?> by lazy {
+        combine(_currentFirebaseUid, proServerSnapshot) { uid, snapshot ->
+            ProWorkspaceBinding.approvedRecordFor(uid, snapshot.record)
+                ?.takeIf { it.draft.requestedRole == BusinessRole.MERCHANT }
+                ?.draft?.businessName?.trim()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val proTeamMembers: StateFlow<List<ProTeamMemberEntity>> by lazy {
@@ -765,10 +783,15 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 combine(_currentFirebaseUid, proServerSnapshot, isServerAdmin, serverState) { uid, server, admin, _ ->
                     when {
                         proApplicationsRepo == null -> null
-                        uid.isNullOrBlank() -> BusinessRole.CUSTOMER.code
-                        else -> ProApplicationPolicy.authorizedRolesCsvFromServer(server.record, admin)
+                        uid.isNullOrBlank() -> Triple<String, String?, ProApplicationRecord?>(BusinessRole.CUSTOMER.code, uid, null)
+                        else -> Triple<String, String?, ProApplicationRecord?>(ProApplicationPolicy.authorizedRolesCsvFromServer(server.record, admin), uid, server.record)
                     }
-                }.collect { csv -> if (csv != null) applyServerGrantedRoles(csv) }
+                }.collect { granted ->
+                    if (granted != null) {
+                        applyOwnedWorkspaces(granted.second, granted.third)
+                        applyServerGrantedRoles(granted.first)
+                    }
+                }
             }
             viewModelScope.launch {
                 _currentFirebaseUid.collect { uid ->
@@ -776,6 +799,26 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
+    }
+
+    /**
+     * Shows the validated professional's own salon (or merchant's own shop) instead of the
+     * demonstration one. Their salon card is created once from the validated request; later
+     * changes they make to it are kept.
+     */
+    private suspend fun applyOwnedWorkspaces(uid: String?, record: ProApplicationRecord?) {
+        val prefs = prefsRepo.preferencesFlow.first()
+        val current = ProWorkspaceBinding.Owned(prefs.ownedEstablishmentId, prefs.ownedMerchantShopId)
+        val owned = ProWorkspaceBinding.ownedFor(uid, record, current)
+        val approved = ProWorkspaceBinding.approvedRecordFor(uid, record)
+        if (uid != null && approved != null && approved.draft.requestedRole == BusinessRole.PROFESSIONAL &&
+            dao.getProProfileByIdNow(owned.establishmentId) == null
+        ) {
+            val communeName = AlgeriaGeoData.getCommunesForWilaya(approved.draft.wilayaCode)
+                .find { it.code == approved.draft.communeCode }?.nameFr.orEmpty()
+            dao.upsertProProfile(ProWorkspaceBinding.newSalonProfile(uid, approved, communeName))
+        }
+        if (owned != current) prefsRepo.setOwnedWorkspaces(owned.establishmentId, owned.shopId)
     }
 
     private suspend fun applyServerGrantedRoles(csv: String) {
@@ -1196,7 +1239,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 )
             }
 
-            if (dao.getProProfile().first() == null) {
+            if (dao.getProProfileByIdNow(ProWorkspaceBinding.DEMO_ESTABLISHMENT_ID) == null) {
                 dao.upsertProProfile(
                     ProProfileEntity(
                         id = "est_oran_vero_akid",
