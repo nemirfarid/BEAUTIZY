@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -109,7 +110,10 @@ fun ProDashboardScreen(
     onAddGalleryPhoto: (String, String, String, String) -> Unit,
     onDeleteGalleryPhoto: (Int) -> Unit,
     onRegisterEstablishment: (String, String, String, String) -> Unit,
-    onOpenMerchantSpace: (() -> Unit)? = null
+    onOpenMerchantSpace: (() -> Unit)? = null,
+    onAddRealGalleryPhoto: ((Uri, String, String, String) -> Unit)? = null,
+    newCameraUri: () -> Uri? = { null },
+    serverStatusBanner: (@Composable () -> Unit)? = null
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -154,6 +158,7 @@ fun ProDashboardScreen(
                     .testTag("pro_space_salon_name")
             )
         }
+        serverStatusBanner?.invoke()
         PremiumTabBar(
             tabs = tabs,
             selectedIndex = selectedTab,
@@ -231,9 +236,9 @@ fun ProDashboardScreen(
                 onAddService = { nFr, nAr, price, dur ->
                     onAddService(nFr, nAr, price, dur)
                     feedbackMsg = strings.pick(
-                        "Prestation ajoutée et persistée dans Room.",
-                        "تمت إضافة الخدمة وحفظها في قاعدة البيانات.",
-                        "Service published and persisted to Room."
+                        "Prestation ajoutée.",
+                        "تمت إضافة الخدمة.",
+                        "Service added."
                     )
                 },
                 onToggleServiceAvailability = onToggleServiceAvailability,
@@ -284,7 +289,10 @@ fun ProDashboardScreen(
                         "Photo published to salon gallery."
                     )
                 },
-                onDeleteGalleryPhoto = onDeleteGalleryPhoto
+                onDeleteGalleryPhoto = onDeleteGalleryPhoto,
+                onAddRealGalleryPhoto = onAddRealGalleryPhoto,
+                newCameraUri = newCameraUri,
+                onProblem = { feedbackMsg = it }
             )
         }
     }
@@ -1049,7 +1057,10 @@ private fun ProTeamAndGalleryTab(
     onToggleTeamAvailability: (ProTeamMemberEntity) -> Unit,
     onDeleteTeamMember: (Int) -> Unit,
     onAddGalleryPhoto: (String, String, String, String) -> Unit,
-    onDeleteGalleryPhoto: (Int) -> Unit
+    onDeleteGalleryPhoto: (Int) -> Unit,
+    onAddRealGalleryPhoto: ((Uri, String, String, String) -> Unit)? = null,
+    newCameraUri: () -> Uri? = { null },
+    onProblem: (String) -> Unit = {}
 ) {
     val colors = LocalDzDesignTokens.current.colors
 
@@ -1162,13 +1173,15 @@ private fun ProTeamAndGalleryTab(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(strings.proAddGalleryPhotoTitle, color = colors.inkPrimary, fontWeight = FontWeight.Bold)
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(drawableOptions) { key ->
-                            PremiumFilterChip(
-                                label = key,
-                                selected = selectedDrawableKey == key,
-                                onClick = { selectedDrawableKey = key }
-                            )
+                    if (onAddRealGalleryPhoto == null) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(drawableOptions) { key ->
+                                PremiumFilterChip(
+                                    label = key,
+                                    selected = selectedDrawableKey == key,
+                                    onClick = { selectedDrawableKey = key }
+                                )
+                            }
                         }
                     }
                     PremiumTextField(
@@ -1186,23 +1199,42 @@ private fun ProTeamAndGalleryTab(
                         onValueChange = { photoTag = it },
                         label = strings.pick("Catégorie / Tag", "الوسم", "Tag")
                     )
-                    PremiumButton(
-                        text = strings.proAddGalleryPhotoTitle,
-                        onClick = {
-                            onAddGalleryPhoto(
-                                photoCaptionFr.trim(),
-                                photoCaptionAr.ifBlank { photoCaptionFr.trim() },
-                                photoTag.trim(),
-                                selectedDrawableKey
-                            )
-                            photoCaptionFr = ""
-                            photoCaptionAr = ""
-                        },
-                        style = PremiumButtonStyle.PRIMARY,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pro_add_gallery_btn")
-                    )
+                    if (onAddRealGalleryPhoto != null) {
+                        RealPhotoButtons(
+                            strings = strings,
+                            newCameraUri = newCameraUri,
+                            onPhoto = { uri ->
+                                onAddRealGalleryPhoto(
+                                    uri,
+                                    photoCaptionFr.trim(),
+                                    photoCaptionAr.ifBlank { photoCaptionFr.trim() },
+                                    photoTag.trim()
+                                )
+                                photoCaptionFr = ""
+                                photoCaptionAr = ""
+                            },
+                            onProblem = onProblem,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        PremiumButton(
+                            text = strings.proAddGalleryPhotoTitle,
+                            onClick = {
+                                onAddGalleryPhoto(
+                                    photoCaptionFr.trim(),
+                                    photoCaptionAr.ifBlank { photoCaptionFr.trim() },
+                                    photoTag.trim(),
+                                    selectedDrawableKey
+                                )
+                                photoCaptionFr = ""
+                                photoCaptionAr = ""
+                            },
+                            style = PremiumButtonStyle.PRIMARY,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pro_add_gallery_btn")
+                        )
+                    }
                 }
             }
         }
@@ -1216,9 +1248,10 @@ private fun ProTeamAndGalleryTab(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(BeautizyCatalog.resolveDrawable(photo.drawableKey)),
+                    GalleryPhoto(
+                        drawableKey = photo.drawableKey,
                         contentDescription = strings.pick(photo.captionFr, photo.captionAr, photo.captionEn),
+                        previewSide = 240,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(56.dp)

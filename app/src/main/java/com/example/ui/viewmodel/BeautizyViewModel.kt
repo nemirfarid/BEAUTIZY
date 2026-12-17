@@ -77,6 +77,15 @@ import com.example.data.ProWorkspaceBinding
 import com.example.data.ProApplicationStatus
 import com.example.data.ProApplicationUiState
 import com.example.data.filterEstablishments
+import com.example.data.CatalogDeviceFlags
+import com.example.data.CatalogPhoto
+import com.example.data.LocalCatalog
+import com.example.data.ProPhotoStore
+import com.example.data.RemotePhoto
+import com.example.data.SalonCatalog
+import com.example.data.SalonKind
+import com.example.data.ServerCatalog
+import com.example.data.ServerSalon
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -86,6 +95,10 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -126,7 +139,9 @@ enum class BeautizyScreen {
     ADMIN_MODERATION,
     AI_BEAUTY_ASSISTANT,
     FIRESTORE_SALONS,
-    PRO_APPLICATION
+    PRO_APPLICATION,
+    TEST_SERVER_SALONS,
+    TEST_SERVER_SALON_DETAIL
 }
 
 class BeautizyViewModel(application: Application) : AndroidViewModel(application) {
@@ -862,6 +877,339 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 )
             )
         }
+    }
+
+    // ---------- Real photos, and the salon on the test server ----------
+
+    private val photoStore = ProPhotoStore(application)
+    private val catalogFlags = CatalogDeviceFlags(application)
+
+    /** Where sending the salon to the test server stands; null when nothing is sent. */
+    sealed interface CatalogPublishStatus {
+        data object Sending : CatalogPublishStatus
+        data class Sent(val atMillis: Long) : CatalogPublishStatus
+        data object Failed : CatalogPublishStatus
+    }
+
+    private val _catalogPublishStatus = MutableStateFlow<CatalogPublishStatus?>(null)
+    val catalogPublishStatus: StateFlow<CatalogPublishStatus?> = _catalogPublishStatus.asStateFlow()
+
+    private val _publishNudge = MutableStateFlow(0)
+
+    /** Sends again now instead of waiting for the next try. */
+    fun retryCatalogPublish() {
+        _publishNudge.value = _publishNudge.value + 1
+    }
+
+    /** The validated account whose salon (or shop) is kept on the test server, as it stands now. */
+    private data class CatalogTarget(
+        val serverUrl: String,
+        val uid: String,
+        val kind: SalonKind,
+        val record: ProApplicationRecord,
+        val establishmentId: String,
+        val shopId: String
+    )
+
+    /** Address the camera app writes the next photo to. */
+    fun newCameraPhotoUri(): android.net.Uri? = try {
+        photoStore.newCameraUri()
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Adds a photo taken with the camera or chosen in the phone's gallery to the salon gallery. */
+    fun addProGalleryPhotoFromUri(uri: android.net.Uri, captionFr: String, captionAr: String, tag: String) {
+        viewModelScope.launch {
+            val latestPrefs = prefsRepo.preferencesFlow.first()
+            verifyPrivilegedAction(
+                permission = ProtectedPermission.PRO_EDIT_OWN_ESTABLISHMENT,
+                targetEstablishmentId = latestPrefs.ownedEstablishmentId
+            ) ?: return@launch
+            val key = withContext(Dispatchers.IO) { photoStore.importFrom(uri) }
+            if (key == null) {
+                showFeedback(
+                    pickLang(
+                        "Cette photo n'a pas pu être lue. Essayez-en une autre.",
+                        "تعذرت قراءة هذه الصورة. جرّب صورة أخرى.",
+                        "This photo could not be read. Try another one."
+                    )
+                )
+                return@launch
+            }
+            dao.insertProGalleryPhoto(
+                ProGalleryEntity(
+                    captionFr = captionFr.trim().ifBlank { "Ambiance Salon" },
+                    captionAr = captionAr.trim().ifBlank { captionFr.trim().ifBlank { "أجواء الصالون" } },
+                    captionEn = captionFr.trim().ifBlank { "Salon Ambience" },
+                    tag = tag.trim().ifBlank { "Portfolio" },
+                    drawableKey = SalonCatalog.photoDrawableKey(key),
+                    ownerUid = currentOwnerUid(),
+                    establishmentId = latestPrefs.ownedEstablishmentId
+                )
+            )
+            showFeedback(pickLang("Photo ajoutée à la galerie.", "تمت إضافة الصورة إلى المعرض.", "Photo added to the gallery."))
+        }
+    }
+
+    private val catalogTarget by lazy {
+        val serverState = testServer?.state ?: flowOf(TestServerState())
+        combine(serverState, _currentFirebaseUid, proServerSnapshot, prefsRepo.preferencesFlow) { state, uid, snapshot, prefs ->
+            val user = state.user
+            val approved = ProWorkspaceBinding.approvedRecordFor(uid, snapshot.record)
+            when {
+                testServer == null || !state.isActive || user == null || uid != user.id || approved == null -> null
+                approved.draft.requestedRole == BusinessRole.PROFESSIONAL &&
+                    prefs.ownedEstablishmentId == ProWorkspaceBinding.establishmentIdFor(user.id) ->
+                    CatalogTarget(state.serverUrl, user.id, SalonKind.PROFESSIONAL, approved, prefs.ownedEstablishmentId, prefs.ownedMerchantShopId)
+                approved.draft.requestedRole == BusinessRole.MERCHANT &&
+                    prefs.ownedMerchantShopId == ProWorkspaceBinding.shopIdFor(user.id) ->
+                    CatalogTarget(state.serverUrl, user.id, SalonKind.MERCHANT, approved, prefs.ownedEstablishmentId, prefs.ownedMerchantShopId)
+                else -> null
+            }
+        }.distinctUntilChanged()
+    }
+
+    /** What the professional shows, read from the phone's tables, each time it changes. */
+    private fun localCatalogFlow(target: CatalogTarget): kotlinx.coroutines.flow.Flow<LocalCatalog?> = when (target.kind) {
+        SalonKind.PROFESSIONAL -> combine(
+            dao.getProProfileById(target.establishmentId),
+            dao.getCustomProServices(),
+            dao.getProGalleryForEstablishment(target.uid, target.establishmentId)
+        ) { profile, services, gallery ->
+            profile?.let {
+                LocalCatalog(
+                    salon = SalonCatalog.salonFromProfile(it),
+                    services = SalonCatalog.servicesFrom(services.filter { row -> row.establishmentId == target.establishmentId }),
+                    photos = SalonCatalog.photosFrom(gallery)
+                )
+            }
+        }
+        SalonKind.MERCHANT -> {
+            val communeName = AlgeriaGeoData.getCommunesForWilaya(target.record.draft.wilayaCode)
+                .find { it.code == target.record.draft.communeCode }?.nameFr.orEmpty()
+            dao.getShopProducts(target.uid, target.shopId).map { rows ->
+                LocalCatalog(
+                    salon = SalonCatalog.shopFromRecord(target.record, communeName),
+                    products = SalonCatalog.productsFrom(rows)
+                )
+            }
+        }
+    }
+
+    /**
+     * Copies what was saved on a phone the professional used before (a new phone, or the app
+     * installed again) before the first sending from this phone. Nothing is added to a list
+     * that already has items. Returns how many items were added, or null if the server could
+     * not be read (then nothing is sent, so nothing kept on the server is lost).
+     */
+    private suspend fun restoreCatalog(server: PocketBaseTestServer, target: CatalogTarget): Int? {
+        val remote = server.fetchCatalog(target.uid).getOrNull() ?: return null
+        var added = 0
+        when (target.kind) {
+            SalonKind.PROFESSIONAL -> {
+                val est = target.establishmentId
+                val allServices = dao.getCustomProServices().first()
+                val gallery = dao.getProGalleryForEstablishment(target.uid, est).first()
+                val takePhotos = SalonCatalog.photosFrom(gallery).isEmpty() && remote.photos.isNotEmpty()
+                // Pictures first: if one cannot be downloaded, nothing at all is added this time.
+                val photosToAdd = mutableListOf<CatalogPhoto>()
+                if (takePhotos) {
+                    for (remotePhoto in remote.photos) {
+                        val key = remotePhoto.photo.localKey
+                        if (!SalonCatalog.isValidKey(key) || remotePhoto.fileName.isBlank()) continue
+                        val bytes = server.downloadPicture(server.photoUrl(remotePhoto.id, remotePhoto.fileName, thumb = false))
+                            .getOrNull() ?: return null
+                        if (!withContext(Dispatchers.IO) { photoStore.save(key, bytes) }) continue
+                        photosToAdd += remotePhoto.photo
+                    }
+                }
+                if (allServices.none { it.establishmentId == est }) {
+                    val takenIds = allServices.map { it.id }.toMutableSet()
+                    remote.services.forEach { item ->
+                        if (!SalonCatalog.isValidKey(item.value.localKey)) return@forEach
+                        val row = SalonCatalog.serviceRow(item.value, est)
+                        val safeRow = if (row.id == 0 || row.id in takenIds) row.copy(id = 0) else row
+                        if (safeRow.id != 0) takenIds += safeRow.id
+                        dao.insertCustomProService(safeRow)
+                        added++
+                    }
+                }
+                photosToAdd.forEach { photo ->
+                    dao.insertProGalleryPhoto(SalonCatalog.photoRow(photo, target.uid, est))
+                    added++
+                }
+                val salon = remote.salon?.info
+                val profile = dao.getProProfileByIdNow(est)
+                if (salon != null && profile != null) {
+                    val restoredProfile = profile.copy(
+                        nameFr = salon.name.ifBlank { profile.nameFr },
+                        phone = salon.phone.ifBlank { profile.phone },
+                        address = salon.address.ifBlank { profile.address },
+                        wilayaCode = salon.wilayaCode,
+                        communeName = salon.communeName.ifBlank { profile.communeName },
+                        openingHours = salon.openingHours.ifBlank { profile.openingHours },
+                        workingDaysCsv = salon.workingDays.ifBlank { profile.workingDaysCsv },
+                        isBookingOpen = salon.bookingOpen
+                    )
+                    if (restoredProfile != profile) {
+                        dao.upsertProProfile(restoredProfile)
+                        added++
+                    }
+                }
+            }
+            SalonKind.MERCHANT -> {
+                if (dao.getShopProducts(target.uid, target.shopId).first().isEmpty()) {
+                    remote.products.forEach { item ->
+                        if (!SalonCatalog.isValidKey(item.value.localKey)) return@forEach
+                        dao.upsertMerchantProduct(SalonCatalog.productRow(item.value, target.uid, target.shopId))
+                        added++
+                    }
+                }
+            }
+        }
+        return added
+    }
+
+    /** Takes back what the server kept (once per phone), then makes the server copy equal to the phone. */
+    private suspend fun syncCatalog(target: CatalogTarget, local: LocalCatalog) {
+        val server = testServer ?: return
+        while (true) {
+            _catalogPublishStatus.value = CatalogPublishStatus.Sending
+            if (!catalogFlags.isReady(target.serverUrl, target.uid)) {
+                // Not cancelled half-way: the restored rows go in together.
+                val added = withContext(NonCancellable) { restoreCatalog(server, target) }
+                if (added == null) {
+                    _catalogPublishStatus.value = CatalogPublishStatus.Failed
+                    delay(CATALOG_RETRY_MS)
+                    continue
+                }
+                catalogFlags.markReady(target.serverUrl, target.uid)
+                // The phone's lists changed: the next round sends them.
+                if (added > 0) return
+            }
+            val result = server.publishCatalog(local) { photo -> photoStore.read(photo.localKey) }
+            if (result.isSuccess) {
+                _catalogPublishStatus.value = CatalogPublishStatus.Sent(System.currentTimeMillis())
+                return
+            }
+            _catalogPublishStatus.value = CatalogPublishStatus.Failed
+            delay(CATALOG_RETRY_MS)
+        }
+    }
+
+    init {
+        if (testServer != null) viewModelScope.launch { keepCatalogOnServer() }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    private suspend fun keepCatalogOnServer() {
+        val changes = catalogTarget.flatMapLatest { target ->
+            if (target == null) {
+                flowOf<Pair<CatalogTarget, LocalCatalog>?>(null)
+            } else {
+                localCatalogFlow(target).map { local -> local?.let { target to it } }
+            }
+        }.distinctUntilChanged()
+        combine(changes, _publishNudge) { pair, _ -> pair }
+            .debounce(CATALOG_DEBOUNCE_MS)
+            .collectLatest { pair ->
+                if (pair == null) {
+                    _catalogPublishStatus.value = null
+                } else {
+                    syncCatalog(pair.first, pair.second)
+                }
+            }
+    }
+
+    // ---------- Salons of the test server, for customers ----------
+
+    data class ServerSalonsUiState(
+        val loading: Boolean = false,
+        val salons: List<ServerSalon> = emptyList(),
+        val failed: Boolean = false
+    )
+
+    data class ServerSalonDetailUiState(
+        val salon: ServerSalon,
+        val loading: Boolean = true,
+        val catalog: ServerCatalog? = null,
+        val failed: Boolean = false
+    )
+
+    private val _serverSalons = MutableStateFlow(ServerSalonsUiState())
+    val serverSalons: StateFlow<ServerSalonsUiState> = _serverSalons.asStateFlow()
+
+    private val _serverSalonDetail = MutableStateFlow<ServerSalonDetailUiState?>(null)
+    val serverSalonDetail: StateFlow<ServerSalonDetailUiState?> = _serverSalonDetail.asStateFlow()
+
+    /** True when the salons of a test server can be shown (test build with a server set). */
+    val serverSalonsAvailable: Boolean get() = testServerActive
+
+    fun openServerSalons() {
+        navigateTo(BeautizyScreen.TEST_SERVER_SALONS)
+        refreshServerSalons()
+    }
+
+    fun refreshServerSalons() {
+        val server = testServer ?: return
+        if (server.state.value.user == null) {
+            _serverSalons.value = ServerSalonsUiState()
+            return
+        }
+        viewModelScope.launch {
+            _serverSalons.value = _serverSalons.value.copy(loading = true, failed = false)
+            val result = server.listSalons()
+            _serverSalons.value = ServerSalonsUiState(
+                loading = false,
+                salons = result.getOrNull() ?: _serverSalons.value.salons,
+                failed = result.isFailure
+            )
+        }
+    }
+
+    fun openServerSalon(salon: ServerSalon) {
+        val server = testServer ?: return
+        _serverSalonDetail.value = ServerSalonDetailUiState(salon = salon)
+        navigateTo(BeautizyScreen.TEST_SERVER_SALON_DETAIL)
+        viewModelScope.launch {
+            val result = server.fetchCatalog(salon.ownerId)
+            if (_serverSalonDetail.value?.salon?.id != salon.id) return@launch
+            _serverSalonDetail.value = ServerSalonDetailUiState(
+                salon = result.getOrNull()?.salon ?: salon,
+                loading = false,
+                catalog = result.getOrNull(),
+                failed = result.isFailure
+            )
+        }
+    }
+
+    fun serverPhotoUrl(photo: RemotePhoto, thumb: Boolean): String? =
+        testServer?.photoUrl(photo.id, photo.fileName, thumb)
+
+    private val serverPictures = object : android.util.LruCache<String, android.graphics.Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
+    }
+
+    /** A picture of the test server, decoded for the screen (kept in memory while the app runs). */
+    suspend fun loadServerPicture(url: String): android.graphics.Bitmap? {
+        synchronized(serverPictures) { serverPictures.get(url) }?.let { return it }
+        val server = testServer ?: return null
+        val bytes = server.downloadPicture(url).getOrNull() ?: return null
+        val bitmap = withContext(Dispatchers.Default) {
+            try {
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+        } ?: return null
+        synchronized(serverPictures) { serverPictures.put(url, bitmap) }
+        return bitmap
+    }
+
+    private companion object {
+        const val CATALOG_DEBOUNCE_MS = 1_500L
+        const val CATALOG_RETRY_MS = 30_000L
     }
 
     fun openProApplication() {
@@ -2346,7 +2694,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.PRO_EDIT_OWN_ESTABLISHMENT,
                 targetEstablishmentId = latestPrefs.ownedEstablishmentId
             ) ?: return@launch
-            dao.deleteOwnProGalleryPhoto(id, currentOwnerUid(), latestPrefs.ownedEstablishmentId)
+            val photoKey = proGallery.value.find { it.id == id }?.let { SalonCatalog.photoKeyOf(it.drawableKey) }
+            val removed = dao.deleteOwnProGalleryPhoto(id, currentOwnerUid(), latestPrefs.ownedEstablishmentId)
+            if (removed > 0 && photoKey != null) withContext(Dispatchers.IO) { photoStore.delete(photoKey) }
         }
     }
 

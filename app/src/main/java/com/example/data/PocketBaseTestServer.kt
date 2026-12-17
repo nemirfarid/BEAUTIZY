@@ -88,6 +88,14 @@ data class TestServerResponse(val status: Int, val body: String)
 /** HTTP transport, replaced by a fake in the JVM tests. */
 fun interface TestServerTransport {
     fun execute(method: String, url: String, headers: Map<String, String>, body: String?, timeoutMs: Int): TestServerResponse
+
+    /** Same as [execute] with a binary body (a photo being sent). */
+    fun executeBytes(method: String, url: String, headers: Map<String, String>, body: ByteArray, timeoutMs: Int): TestServerResponse =
+        throw UnsupportedOperationException("binary body")
+
+    /** Downloads a file (a photo), refusing anything larger than [maxBytes]. */
+    fun download(url: String, timeoutMs: Int, maxBytes: Int): ByteArray =
+        throw UnsupportedOperationException("download")
 }
 
 class UrlConnectionTestServerTransport : TestServerTransport {
@@ -96,6 +104,46 @@ class UrlConnectionTestServerTransport : TestServerTransport {
         url: String,
         headers: Map<String, String>,
         body: String?,
+        timeoutMs: Int
+    ): TestServerResponse = send(method, url, headers, body?.toByteArray(Charsets.UTF_8), timeoutMs)
+
+    override fun executeBytes(
+        method: String,
+        url: String,
+        headers: Map<String, String>,
+        body: ByteArray,
+        timeoutMs: Int
+    ): TestServerResponse = send(method, url, headers, body, timeoutMs)
+
+    override fun download(url: String, timeoutMs: Int, maxBytes: Int): ByteArray {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = timeoutMs
+            connection.readTimeout = timeoutMs
+            connection.instanceFollowRedirects = false
+            val status = connection.responseCode
+            if (status !in 200..299) throw TestServerException(status)
+            val out = java.io.ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                    if (out.size() > maxBytes) throw IOException("file too large")
+                }
+            }
+            return out.toByteArray()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun send(
+        method: String,
+        url: String,
+        headers: Map<String, String>,
+        body: ByteArray?,
         timeoutMs: Int
     ): TestServerResponse {
         val connection = URL(url).openConnection() as HttpURLConnection
@@ -107,7 +155,7 @@ class UrlConnectionTestServerTransport : TestServerTransport {
             headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
             if (body != null) {
                 connection.doOutput = true
-                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                connection.outputStream.use { it.write(body) }
             }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
@@ -213,6 +261,55 @@ class PocketBaseTestServer(
         }
 
         private fun quote(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+        const val SALONS = "salons"
+        const val SERVICES = "salonServices"
+        const val PRODUCTS = "salonProducts"
+        const val PHOTOS = "salonPhotos"
+        private const val MAX_PAGES = 20
+        const val MAX_PICTURE_BYTES = 6 * 1024 * 1024
+
+        private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+        fun salonPayload(info: SalonInfo): JSONObject = JSONObject()
+            .put("name", info.name)
+            .put("wilayaCode", info.wilayaCode)
+            .put("communeName", info.communeName)
+            .put("address", info.address)
+            .put("phone", info.phone)
+            .put("openingHours", info.openingHours)
+            .put("workingDays", info.workingDays)
+            .put("bookingOpen", info.bookingOpen)
+
+        fun servicePayload(item: CatalogService): JSONObject = JSONObject()
+            .put("nameFr", item.nameFr)
+            .put("nameAr", item.nameAr)
+            .put("durationMinutes", item.durationMinutes)
+            .put("priceDzd", item.priceDzd)
+            .put("available", item.available)
+
+        fun productPayload(item: CatalogProduct): JSONObject = JSONObject()
+            .put("nameFr", item.nameFr)
+            .put("nameAr", item.nameAr)
+            .put("brand", item.brand)
+            .put("salePriceDzd", item.salePriceDzd)
+            .put("inStock", item.inStock)
+
+        fun parseSalon(o: JSONObject): ServerSalon = ServerSalon(
+            id = o.optString("id"),
+            ownerId = o.optString("owner"),
+            info = SalonInfo(
+                kind = SalonKind.fromCode(o.optString("kind")),
+                name = o.optString("name"),
+                wilayaCode = o.optInt("wilayaCode"),
+                communeName = o.optString("communeName"),
+                address = o.optString("address"),
+                phone = o.optString("phone"),
+                openingHours = o.optString("openingHours"),
+                workingDays = o.optString("workingDays"),
+                bookingOpen = o.optBoolean("bookingOpen")
+            )
+        )
     }
 
     private var token: String?
@@ -338,6 +435,151 @@ class PocketBaseTestServer(
     override suspend fun decide(applicantUid: String, approve: Boolean, reason: String): Result<Unit> =
         Result.failure(UnsupportedOperationException("decisions are taken in the server dashboard"))
 
+    // ---------- Salon, services, products and photos ----------
+
+    /** Address of a photo's picture on the server, small ([thumb]) or full size. */
+    fun photoUrl(recordId: String, fileName: String, thumb: Boolean): String {
+        val base = _state.value.serverUrl
+        val path = "$base/api/files/$PHOTOS/${enc(recordId)}/${enc(fileName)}"
+        return if (thumb) "$path?thumb=400x400" else path
+    }
+
+    /** Downloads a picture of this server (nothing else: the address must start with the server's). */
+    suspend fun downloadPicture(url: String): Result<ByteArray> = runOnIo {
+        val base = _state.value.serverUrl
+        require(base.isNotEmpty() && url.startsWith("$base/api/files/")) { "not a file of this server" }
+        transport.download(url, timeoutMs, MAX_PICTURE_BYTES)
+    }
+
+    /** Salons customers can see (the server only lists those whose request is still validated). */
+    suspend fun listSalons(): Result<List<ServerSalon>> = runOnIo {
+        listAll(SALONS, null, "name").map(::parseSalon)
+    }
+
+    /** One professional's salon, services, products and photos. */
+    suspend fun fetchCatalog(ownerId: String): Result<ServerCatalog> = runOnIo { fetchCatalogNow(ownerId) }
+
+    /**
+     * Makes the server copy of the signed-in professional's salon equal to [local]: creates,
+     * updates and deletes what differs. [readPicture] returns the bytes of a photo to send
+     * (null skips it until next time).
+     */
+    suspend fun publishCatalog(
+        local: LocalCatalog,
+        readPicture: (CatalogPhoto) -> ByteArray?
+    ): Result<CatalogPublishSummary> = runOnIo {
+        val user = _state.value.user ?: throw IllegalStateException("not signed in")
+        val remote = fetchCatalogNow(user.id)
+        var created = 0
+        var updated = 0
+        var deleted = 0
+
+        val salon = remote.salon
+        if (salon == null) {
+            request("POST", "/api/collections/$SALONS/records", salonPayload(local.salon).put("owner", user.id).put("kind", local.salon.kind.code), auth = true)
+            created++
+        } else if (salon.info.copy(kind = local.salon.kind) != local.salon) {
+            request("PATCH", "/api/collections/$SALONS/records/${enc(salon.id)}", salonPayload(local.salon), auth = true)
+            updated++
+        }
+
+        val services = SalonCatalog.plan(local.services, remote.services, { it.localKey })
+        services.deletes.forEach { request("DELETE", "/api/collections/$SERVICES/records/${enc(it)}", null, auth = true); deleted++ }
+        services.updates.forEach { (id, item) ->
+            request("PATCH", "/api/collections/$SERVICES/records/${enc(id)}", servicePayload(item), auth = true); updated++
+        }
+        services.creates.forEach { item ->
+            request("POST", "/api/collections/$SERVICES/records", servicePayload(item).put("owner", user.id).put("localKey", item.localKey), auth = true); created++
+        }
+
+        val products = SalonCatalog.plan(local.products, remote.products, { it.localKey })
+        products.deletes.forEach { request("DELETE", "/api/collections/$PRODUCTS/records/${enc(it)}", null, auth = true); deleted++ }
+        products.updates.forEach { (id, item) ->
+            request("PATCH", "/api/collections/$PRODUCTS/records/${enc(id)}", productPayload(item), auth = true); updated++
+        }
+        products.creates.forEach { item ->
+            request("POST", "/api/collections/$PRODUCTS/records", productPayload(item).put("owner", user.id).put("localKey", item.localKey), auth = true); created++
+        }
+
+        val photos = SalonCatalog.plan(
+            local.photos,
+            remote.photos.map { Remote(it.id, it.photo) },
+            { it.localKey },
+            SalonCatalog::samePhoto
+        )
+        photos.deletes.forEach { request("DELETE", "/api/collections/$PHOTOS/records/${enc(it)}", null, auth = true); deleted++ }
+        photos.updates.forEach { (id, item) ->
+            request("PATCH", "/api/collections/$PHOTOS/records/${enc(id)}", JSONObject().put("caption", item.caption).put("tag", item.tag), auth = true); updated++
+        }
+        photos.creates.forEach { item ->
+            val bytes = readPicture(item) ?: return@forEach
+            val fields = linkedMapOf(
+                "owner" to user.id,
+                "localKey" to item.localKey,
+                "caption" to item.caption,
+                "tag" to item.tag
+            )
+            requestMultipart("/api/collections/$PHOTOS/records", fields, "image", "${item.localKey}.jpg", "image/jpeg", bytes)
+            created++
+        }
+        CatalogPublishSummary(created, updated, deleted)
+    }
+
+    private fun fetchCatalogNow(ownerId: String): ServerCatalog {
+        val filter = "owner=${quote(ownerId)}"
+        val salon = listAll(SALONS, filter, null).firstOrNull()?.let(::parseSalon)
+        val services = listAll(SERVICES, filter, "created").map { o ->
+            Remote(
+                o.getString("id"),
+                CatalogService(
+                    localKey = o.optString("localKey"),
+                    nameFr = o.optString("nameFr"),
+                    nameAr = o.optString("nameAr"),
+                    durationMinutes = o.optInt("durationMinutes"),
+                    priceDzd = o.optInt("priceDzd"),
+                    available = o.optBoolean("available")
+                )
+            )
+        }
+        val products = listAll(PRODUCTS, filter, "created").map { o ->
+            Remote(
+                o.getString("id"),
+                CatalogProduct(
+                    localKey = o.optString("localKey"),
+                    nameFr = o.optString("nameFr"),
+                    nameAr = o.optString("nameAr"),
+                    brand = o.optString("brand"),
+                    salePriceDzd = o.optInt("salePriceDzd"),
+                    inStock = o.optBoolean("inStock")
+                )
+            )
+        }
+        val photos = listAll(PHOTOS, filter, "created").map { o ->
+            RemotePhoto(
+                id = o.getString("id"),
+                photo = CatalogPhoto(o.optString("localKey"), o.optString("caption"), o.optString("tag")),
+                fileName = o.optString("image")
+            )
+        }
+        return ServerCatalog(ownerId, salon, services, products, photos)
+    }
+
+    private fun listAll(collection: String, filter: String?, sort: String?): List<JSONObject> {
+        val result = mutableListOf<JSONObject>()
+        var page = 1
+        while (page <= MAX_PAGES) {
+            val query = StringBuilder("?perPage=200&page=$page&skipTotal=1")
+            if (filter != null) query.append("&filter=").append(URLEncoder.encode(filter, "UTF-8"))
+            if (sort != null) query.append("&sort=").append(URLEncoder.encode(sort, "UTF-8"))
+            val json = request("GET", "/api/collections/$collection/records$query", null, auth = true)
+            val items = json.optJSONArray("items") ?: break
+            for (i in 0 until items.length()) result += items.getJSONObject(i)
+            if (items.length() < 200) break
+            page++
+        }
+        return result
+    }
+
     // ---------- HTTP ----------
 
     private suspend fun <T> runOnIo(block: () -> T): Result<T> = withContext(io) {
@@ -359,7 +601,31 @@ class PocketBaseTestServer(
             val t = token ?: throw TestServerException(401)
             headers["Authorization"] = t
         }
-        val response = transport.execute(method, base + path, headers, body?.toString(), timeoutMs)
+        return parseResponse(transport.execute(method, base + path, headers, body?.toString(), timeoutMs), auth)
+    }
+
+    private fun requestMultipart(
+        path: String,
+        fields: Map<String, String>,
+        fileField: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray
+    ): JSONObject {
+        val base = _state.value.serverUrl
+        if (base.isEmpty()) throw IllegalStateException("no test server")
+        val t = token ?: throw TestServerException(401)
+        val boundary = "beautizy" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val headers = mapOf(
+            "Accept" to "application/json",
+            "Authorization" to t,
+            "Content-Type" to "multipart/form-data; boundary=$boundary"
+        )
+        val body = SalonCatalog.multipartBody(boundary, fields, fileField, fileName, mimeType, bytes)
+        return parseResponse(transport.executeBytes("POST", base + path, headers, body, timeoutMs * 3), auth = true)
+    }
+
+    private fun parseResponse(response: TestServerResponse, auth: Boolean): JSONObject {
         if (response.status in 200..299) {
             return if (response.body.isBlank()) JSONObject() else JSONObject(response.body)
         }

@@ -104,7 +104,8 @@ fun MerchantSpaceScreen(
     onExportReport: (String) -> Unit,
     onDismissExportPreview: () -> Unit,
     /** The validated merchant's own shop; null shows the demonstration shop as before. */
-    shopName: String? = null
+    shopName: String? = null,
+    serverStatusBanner: (@Composable () -> Unit)? = null
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -139,6 +140,7 @@ fun MerchantSpaceScreen(
                     .testTag("merchant_space_shop_name")
             )
         }
+        serverStatusBanner?.invoke()
         PremiumTabBar(
             tabs = tabs,
             selectedIndex = selectedTab,
@@ -185,9 +187,9 @@ fun MerchantSpaceScreen(
                 onAddProduct = { nFr, nAr, brand, sup, cost, sale, qty ->
                     onAddProduct(nFr, nAr, brand, sup, cost, sale, qty)
                     feedbackMsg = strings.pick(
-                        "Produit ajouté au catalogue & stock Room.",
+                        "Produit ajouté au stock.",
                         "تمت إضافة المنتج إلى المخزون بنجاح.",
-                        "Product added to Room catalog & inventory."
+                        "Product added to stock."
                     )
                 },
                 onAdjustStock = onAdjustStock,

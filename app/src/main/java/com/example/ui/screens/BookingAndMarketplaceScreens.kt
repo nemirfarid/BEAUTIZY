@@ -621,8 +621,8 @@ fun EstablishmentDetailScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = BeautizyCatalog.resolveDrawable(photo.drawableKey)),
+                        GalleryPhoto(
+                            drawableKey = photo.drawableKey,
                             contentDescription = strings.pick(photo.captionFr, photo.captionAr, photo.captionEn),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -846,8 +846,8 @@ fun PhotoGalleryScreen(strings: BilingualStrings, proGallery: List<ProGalleryEnt
                                 contentPadding = PaddingValues(0.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Image(
-                                    painter = painterResource(id = BeautizyCatalog.resolveDrawable(photo.drawableKey)),
+                                GalleryPhoto(
+                                    drawableKey = photo.drawableKey,
                                     contentDescription = strings.pick(photo.captionFr, photo.captionAr, photo.captionEn),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
@@ -914,8 +914,8 @@ fun PhotoGalleryScreen(strings: BilingualStrings, proGallery: List<ProGalleryEnt
                         contentPadding = PaddingValues(0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Image(
-                            painter = painterResource(id = BeautizyCatalog.resolveDrawable(photo.drawableKey)),
+                        GalleryPhoto(
+                            drawableKey = photo.drawableKey,
                             contentDescription = strings.pick(photo.captionFr, photo.captionAr, photo.captionEn),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier

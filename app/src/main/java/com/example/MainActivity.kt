@@ -72,6 +72,9 @@ import com.example.ui.factory.PremiumBottomNavigation
 import com.example.ui.factory.PremiumNavItem
 import com.example.ui.factory.PremiumNavigationRail
 import com.example.ui.screens.AdminModerationScreen
+import com.example.ui.screens.CatalogPublishBanner
+import com.example.ui.screens.ServerSalonDetailScreen
+import com.example.ui.screens.ServerSalonsScreen
 import com.example.ui.screens.AiBeautyAssistantScreen
 import com.example.ui.screens.AppointmentsHistoryScreen
 import com.example.ui.screens.AuthAccountScreen
@@ -128,6 +131,9 @@ fun BeautizyAppRoot(
     val userPrefs by viewModel.userPrefs.collectAsStateWithLifecycle()
     val testServerState = viewModel.testServerState?.collectAsStateWithLifecycle()?.value
     val ownShopName by viewModel.ownShopName.collectAsStateWithLifecycle()
+    val catalogPublishStatus by viewModel.catalogPublishStatus.collectAsStateWithLifecycle()
+    val serverSalons by viewModel.serverSalons.collectAsStateWithLifecycle()
+    val serverSalonDetail by viewModel.serverSalonDetail.collectAsStateWithLifecycle()
     val dzUiPrefs by viewModel.dzUiPrefs.collectAsStateWithLifecycle()
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val appointments by viewModel.appointments.collectAsStateWithLifecycle()
@@ -192,6 +198,20 @@ fun BeautizyAppRoot(
 
     val isArabic = userPrefs.languageCode == "ar"
     val strings = AppStrings.forLang(userPrefs.languageCode)
+    val publishStatus = catalogPublishStatus
+    val publishBanner: (@Composable () -> Unit)? = if (publishStatus == null) {
+        null
+    } else {
+        {
+            CatalogPublishBanner(
+                strings = strings,
+                sending = publishStatus is BeautizyViewModel.CatalogPublishStatus.Sending,
+                sentAtMillis = (publishStatus as? BeautizyViewModel.CatalogPublishStatus.Sent)?.atMillis,
+                failed = publishStatus is BeautizyViewModel.CatalogPublishStatus.Failed,
+                onRetry = { viewModel.retryCatalogPublish() }
+            )
+        }
+    }
     val currentWilaya = AlgeriaGeoData.getWilayaByCode(userPrefs.selectedWilayaCode)
     val communes = AlgeriaGeoData.getCommunesForWilaya(userPrefs.selectedWilayaCode)
     val currentCommune = communes.find { it.code == userPrefs.selectedCommuneCode } ?: communes.first()
@@ -321,6 +341,9 @@ fun BeautizyAppRoot(
             BeautizyScreen.AI_BEAUTY_ASSISTANT -> strings.pick("Concierge Beauty AI", "مستشار الجمال الذكي", "Beauty AI Concierge")
             BeautizyScreen.FIRESTORE_SALONS -> strings.pick("Tous les salons", "كل الصالونات", "All salons")
             BeautizyScreen.PRO_APPLICATION -> strings.pick("Espace professionnel", "الفضاء المهني", "Professional space")
+            BeautizyScreen.TEST_SERVER_SALONS -> strings.pick("Salons inscrits", "الصالونات المسجلة", "Registered salons")
+            BeautizyScreen.TEST_SERVER_SALON_DETAIL -> serverSalonDetail?.salon?.info?.name
+                ?: strings.pick("Salon", "صالون", "Salon")
             BeautizyScreen.ONBOARDING -> strings.appName
         }
 
@@ -504,7 +527,10 @@ fun BeautizyAppRoot(
                             viewModel.switchBottomTab(BeautizyScreen.MARKETPLACE)
                         },
                         onOpenProductDetail = { prodId -> viewModel.openProductDetail(prodId) },
-                        onQuickAddProductToCart = { prodId -> viewModel.addToCart(prodId) }
+                        onQuickAddProductToCart = { prodId -> viewModel.addToCart(prodId) },
+                        onOpenServerSalons = if (testServerState?.isActive == true) {
+                            { viewModel.openServerSalons() }
+                        } else null
                     )
 
                     BeautizyScreen.EXPLORE -> ExploreScreen(
@@ -848,7 +874,12 @@ fun BeautizyAppRoot(
                             {
                                 viewModel.setActiveRole("MERCHANT")
                             }
-                        } else null
+                        } else null,
+                        onAddRealGalleryPhoto = { uri, cFr, cAr, tag ->
+                            viewModel.addProGalleryPhotoFromUri(uri, cFr, cAr, tag)
+                        },
+                        newCameraUri = { viewModel.newCameraPhotoUri() },
+                        serverStatusBanner = publishBanner
                     )
 
                     BeautizyScreen.MERCHANT_DASHBOARD -> MerchantSpaceScreen(
@@ -877,7 +908,8 @@ fun BeautizyAppRoot(
                         },
                         onExportReport = { fmt -> viewModel.exportMerchantReport(fmt) },
                         onDismissExportPreview = { viewModel.dismissExportPreview() },
-                        shopName = ownShopName
+                        shopName = ownShopName,
+                        serverStatusBanner = publishBanner
                     )
 
                     BeautizyScreen.ADMIN_MODERATION -> AdminModerationScreen(
@@ -946,6 +978,35 @@ fun BeautizyAppRoot(
                         usesAccountSignIn = testServerState?.isActive == true,
                         onOpenAccount = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) }
                     )
+
+                    BeautizyScreen.TEST_SERVER_SALONS -> ServerSalonsScreen(
+                        strings = strings,
+                        signedIn = testServerState?.user != null,
+                        loading = serverSalons.loading,
+                        failed = serverSalons.failed,
+                        salons = serverSalons.salons,
+                        onRefresh = { viewModel.refreshServerSalons() },
+                        onOpenSalon = { viewModel.openServerSalon(it) },
+                        onOpenAccount = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) }
+                    )
+
+                    BeautizyScreen.TEST_SERVER_SALON_DETAIL -> {
+                        val detail = serverSalonDetail
+                        if (detail == null) {
+                            Unit
+                        } else {
+                            ServerSalonDetailScreen(
+                                strings = strings,
+                                salon = detail.salon,
+                                loading = detail.loading,
+                                failed = detail.failed,
+                                catalog = detail.catalog,
+                                photoUrl = { photo, thumb -> viewModel.serverPhotoUrl(photo, thumb) },
+                                loadPicture = { url -> viewModel.loadServerPicture(url) },
+                                onRetry = { viewModel.openServerSalon(detail.salon) }
+                            )
+                        }
+                    }
 
                     BeautizyScreen.ONBOARDING -> Unit
                 }

@@ -350,7 +350,9 @@ fun HomeScreen(
     onOpenCart: () -> Unit = {},
     onOpenProductCategory: (String) -> Unit = {},
     onOpenProductDetail: (String) -> Unit = {},
-    onQuickAddProductToCart: (String) -> Unit = {}
+    onQuickAddProductToCart: (String) -> Unit = {},
+    /** Test version with a test server: opens the salons registered there. */
+    onOpenServerSalons: (() -> Unit)? = null
 ) {
     val tokens = LocalDzDesignTokens.current
     val tier = LocalDzRenderTier.current
@@ -498,6 +500,18 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (onOpenServerSalons != null) {
+            item {
+                ServerSalonsEntryCard(
+                    strings = strings,
+                    onOpen = onOpenServerSalons,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                )
             }
         }
 
