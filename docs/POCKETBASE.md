@@ -21,7 +21,9 @@ il faut regarder ces pages.
 
 Le travail `pocketbase-test-server` de `.github/workflows/android-ci.yml` télécharge
 PocketBase depuis le site de l'auteur. Pour une ancienne version absente de ce site, il
-reprend la version archivée sur GitHub et l'écrit en avertissement. Dans les deux cas,
+reprend la version archivée sur GitHub et l'écrit en avertissement. C'est le cas de
+0.40.6 : vérifié le 18 décembre 2026, le site répond « introuvable » pour 0.40.6 mais
+fournit bien 0.43.3. Dans les deux cas,
 le fichier doit avoir l'empreinte SHA-256 notée dans le workflow (`PB_LINUX_SHA256`,
 `PB_WINDOWS_SHA256`), sinon le test échoue.
 
