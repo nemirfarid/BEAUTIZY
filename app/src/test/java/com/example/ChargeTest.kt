@@ -85,20 +85,25 @@ class ChargeTest {
     @Test
     fun salons_comeTwentyAtATime_withOnlyTheirFields() = runBlocking {
         val transport = Recorder { url ->
-            val page = Regex("page=(\\d+)").find(url)!!.groupValues[1].toInt()
-            val count = if (page == 1) 20 else 3
-            TestServerResponse(200, (1..count).joinToString(",", """{"items":[""", "]}") { salon(page * 100 + it) })
+            if (url.endsWith("/auth-with-password")) {
+                TestServerResponse(200, """{"token":"tok","record":{"id":"u1","email":"a@b.dz","name":"A"}}""")
+            } else {
+                val page = Regex("page=(\\d+)").find(url)!!.groupValues[1].toInt()
+                val count = if (page == 1) 20 else 3
+                TestServerResponse(200, (1..count).joinToString(",", """{"items":[""", "]}") { salon(page * 100 + it) })
+            }
         }
         val server = PocketBaseTestServer(InMemoryTestServerStore(), transport, io = Dispatchers.Unconfined).apply {
             setServer("192.168.1.15")
         }
+        assertTrue(server.signIn("a@b.dz", "secret-123").isSuccess)
         val first = server.listSalonsPage(1).getOrThrow()
         assertEquals(20, first.salons.size)
         assertTrue(first.hasMore)
         val second = server.listSalonsPage(2).getOrThrow()
         assertEquals(3, second.salons.size)
         assertFalse(second.hasMore)
-        val url = transport.urls.first()
+        val url = transport.urls.first { it.contains("/salons/records") }
         assertTrue(url.contains("perPage=20"))
         assertTrue(url.contains("skipTotal=1"))
         assertTrue(url.contains("fields="))
