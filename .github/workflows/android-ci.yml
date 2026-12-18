@@ -131,9 +131,25 @@ jobs:
           node-version: "22"
       - name: Download PocketBase (checksums pinned)
         run: |
-          base="https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}"
-          curl -fsSL -o pb_linux.zip "$base/pocketbase_${PB_VERSION}_linux_amd64.zip"
-          curl -fsSL -o pb_windows.zip "$base/pocketbase_${PB_VERSION}_windows_amd64.zip"
+          set -euo pipefail
+          # PocketBase left GitHub on 2026-10-26 (repository archived). Its releases now come
+          # from the author's site, the address the official docs (pocketbase.io/docs) link to.
+          # The archived GitHub releases are only a fallback for versions published before
+          # the move. The SHA-256 pinned above is checked whatever the source, so both must
+          # serve the very same file. See docs/POCKETBASE.md.
+          new_base="https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/v${PB_VERSION}"
+          old_base="https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}"
+          fetch() {
+            out="$1"; file="$2"
+            if curl -fsSL --retry 3 -o "$out" "$new_base/$file"; then
+              echo "$file: downloaded from the PocketBase site"
+            else
+              echo "::warning::$file not found on the PocketBase site, using the archived GitHub release"
+              curl -fsSL --retry 3 -o "$out" "$old_base/$file"
+            fi
+          }
+          fetch pb_linux.zip "pocketbase_${PB_VERSION}_linux_amd64.zip"
+          fetch pb_windows.zip "pocketbase_${PB_VERSION}_windows_amd64.zip"
           echo "${PB_LINUX_SHA256}  pb_linux.zip" | sha256sum -c -
           echo "${PB_WINDOWS_SHA256}  pb_windows.zip" | sha256sum -c -
           mkdir -p pb_linux && unzip -q pb_linux.zip -d pb_linux
