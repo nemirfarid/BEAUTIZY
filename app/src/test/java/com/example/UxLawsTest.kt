@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.example.data.BeautizyCatalog
 import com.example.data.BusinessRole
 import com.example.data.ProActivityType
@@ -91,7 +92,7 @@ class UxLawsTest {
         composeTestRule.mainClock.advanceTimeBy(2_500)
         composeTestRule.onNodeWithTag("victory_check").assertIsDisplayed()
         composeTestRule.onNodeWithTag("victory_title").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("victory_recap").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("victory_recap").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("victory_primary_btn").performClick()
         assertTrue(clicked)
     }
@@ -124,7 +125,8 @@ class UxLawsTest {
         composeTestRule.onNodeWithTag("confirm_booking_submit_btn").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("victory_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("victory_recap").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("victory_recap").performScrollTo().assertIsDisplayed()
+        // The next step is pinned below the recap, visible without scrolling.
         composeTestRule.onNodeWithTag("view_my_bookings_after_confirm_btn").assertIsDisplayed()
     }
 }

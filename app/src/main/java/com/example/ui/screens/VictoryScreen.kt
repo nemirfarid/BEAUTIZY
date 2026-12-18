@@ -127,14 +127,22 @@ fun VictoryCelebration(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .widthIn(max = 520.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+        // Celebration and recap scroll if needed; the next step stays pinned at the bottom.
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
             Box(
-                modifier = Modifier.size(220.dp),
+                modifier = Modifier.size(180.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (!isLite) {
@@ -231,7 +239,8 @@ fun VictoryCelebration(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+        }
+            Spacer(modifier = Modifier.height(16.dp))
             PremiumButton(
                 text = primaryLabel,
                 onClick = onPrimary,
