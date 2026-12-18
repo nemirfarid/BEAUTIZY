@@ -249,8 +249,7 @@ class DzPriorityLotProTest {
             .performScrollToNode(hasTestTag("booking_promo_discount_label"))
         composeTestRule.onNodeWithTag("booking_promo_discount_label").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("booking_wizard_list")
-            .performScrollToNode(hasTestTag("confirm_booking_submit_btn"))
+        // The confirm button is pinned below the list, always visible.
         composeTestRule.onNodeWithTag("confirm_booking_submit_btn").performClick()
         composeTestRule.waitForIdle()
 

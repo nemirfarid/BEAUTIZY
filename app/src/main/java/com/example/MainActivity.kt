@@ -84,6 +84,7 @@ import com.example.ui.screens.BookingWizardScreen
 import com.example.ui.screens.CartCheckoutScreen
 import com.example.ui.screens.EstablishmentDetailScreen
 import com.example.ui.screens.ExploreScreen
+import com.example.ui.screens.VictoryCelebration
 import com.example.ui.screens.WelcomeAuthGateScreen
 import com.example.ui.screens.ProApplicationScreen
 import com.example.ui.screens.FavoritesScreen
@@ -115,6 +116,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** First word of a full name, for a friendly greeting ("Amira Benali" -> "Amira"). */
+internal fun firstNameOf(fullName: String): String =
+    fullName.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+
 private fun isRunningUnderRobolectric(): Boolean {
     return Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
 }
@@ -123,9 +128,16 @@ private fun isRunningUnderRobolectric(): Boolean {
 fun BeautizyAppRoot(
     viewModel: BeautizyViewModel = viewModel(),
     showIntroOnLaunch: Boolean = !isRunningUnderRobolectric(),
-    showWelcomeOnLaunch: Boolean = !isRunningUnderRobolectric()
+    showWelcomeOnLaunch: Boolean = !isRunningUnderRobolectric(),
+    showOnboardingOnLaunch: Boolean = !isRunningUnderRobolectric()
 ) {
     var showGoldenIntro by rememberSaveable { mutableStateOf(showIntroOnLaunch) }
+    // End-of-journey victory screen: "signup" or "onboarding" (peak-end rule).
+    var celebration by rememberSaveable { mutableStateOf<String?>(null) }
+    var celebrationName by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(showOnboardingOnLaunch) {
+        if (showOnboardingOnLaunch) viewModel.openOnboardingIfFirstLaunch()
+    }
     // Welcome screen (sign in / create account / continue without account), once per launch.
     var welcomeGateOpen by rememberSaveable { mutableStateOf(showWelcomeOnLaunch) }
     val context = LocalContext.current
@@ -273,6 +285,56 @@ fun BeautizyAppRoot(
                     renderTier = dzUiPrefs.renderTier,
                     onIntroComplete = { showGoldenIntro = false }
                 )
+            } else if (celebration != null) {
+                Scaffold(
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    containerColor = colors.canvasBackground
+                ) { innerPadding ->
+                    Box(modifier = Modifier.padding(innerPadding)) {
+                        if (celebration == "signup") {
+                            VictoryCelebration(
+                                title = if (celebrationName.isNotBlank()) {
+                                    strings.pick(
+                                        "Bienvenue, $celebrationName !",
+                                        "مرحباً بكِ، $celebrationName!",
+                                        "Welcome, $celebrationName!"
+                                    )
+                                } else {
+                                    strings.pick("Bienvenue !", "مرحباً بكِ!", "Welcome!")
+                                },
+                                subtitle = strings.pick(
+                                    "Ton compte est prêt. Il ne reste qu'à choisir ton salon.",
+                                    "حسابكِ جاهز. لم يبقَ إلا اختيار صالونكِ.",
+                                    "Your account is ready. All that's left is to pick your salon."
+                                ),
+                                primaryLabel = strings.pick("Trouver un salon", "ابحثي عن صالون", "Find a salon"),
+                                onPrimary = {
+                                    celebration = null
+                                    viewModel.switchBottomTab(BeautizyScreen.EXPLORE)
+                                },
+                                primaryTestTag = "signup_victory_find_salon_btn",
+                                secondaryLabel = strings.pick("Voir mon profil", "عرض ملفي", "See my profile"),
+                                onSecondary = {
+                                    celebration = null
+                                    viewModel.switchBottomTab(BeautizyScreen.PROFILE_SETTINGS)
+                                },
+                                secondaryTestTag = "signup_victory_profile_btn"
+                            )
+                        } else {
+                            VictoryCelebration(
+                                title = strings.pick("Tout est prêt !", "كل شيء جاهز!", "You're all set!"),
+                                subtitle = strings.pick(
+                                    "BEAUTIZY est réglée pour toi. Trouve ton salon et réserve en quelques gestes.",
+                                    "BEAUTIZY جاهزة لكِ. ابحثي عن صالونكِ واحجزي ببضع لمسات.",
+                                    "BEAUTIZY is set up for you. Find your salon and book in a few taps."
+                                ),
+                                primaryLabel = strings.pick("C'est parti", "لنبدأ", "Let's go"),
+                                onPrimary = { celebration = null },
+                                primaryTestTag = "onboarding_victory_start_btn"
+                            )
+                        }
+                    }
+                }
             } else if (
                 welcomeGateOpen &&
                 CustomerAccessPolicy.isGuest(userPrefs) &&
@@ -312,7 +374,11 @@ fun BeautizyAppRoot(
                             userPrefs = userPrefs,
                             onLanguageChange = { viewModel.setLanguage(it) },
                             onSelectWilaya = { wCode, cCode -> viewModel.setWilayaAndCommune(wCode, cCode) },
-                            onFinishOnboarding = { viewModel.completeOnboarding() }
+                            onFinishOnboarding = {
+                                val firstTime = !userPrefs.hasCompletedOnboarding
+                                viewModel.completeOnboarding()
+                                if (firstTime) celebration = "onboarding"
+                            }
                         )
                     }
                 }
@@ -818,7 +884,13 @@ fun BeautizyAppRoot(
                         onRegisterOnServer = { name, phone, email, password ->
                             viewModel.registerOnTestServer(name, phone, email, password) {
                                 viewModel.switchBottomTab(BeautizyScreen.PROFILE_SETTINGS)
+                                celebrationName = firstNameOf(name)
+                                celebration = "signup"
                             }
+                        },
+                        onRegistered = { name ->
+                            celebrationName = firstNameOf(name)
+                            celebration = "signup"
                         },
                         onSignInOnServer = { email, password ->
                             viewModel.signInOnTestServer(email, password) {

@@ -1419,7 +1419,9 @@ fun AuthAccountScreen(
     // Test builds with a test server set: real e-mail + password accounts on that server.
     testServerActive: Boolean = false,
     onRegisterOnServer: (fullName: String, phone: String, email: String, password: String) -> Unit = { _, _, _, _ -> },
-    onSignInOnServer: (email: String, password: String) -> Unit = { _, _ -> }
+    onSignInOnServer: (email: String, password: String) -> Unit = { _, _ -> },
+    // Called after a new account form is saved, to show the victory screen.
+    onRegistered: (fullName: String) -> Unit = {}
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -1676,9 +1678,11 @@ fun AuthAccountScreen(
                             password = ""
                             passwordConfirmation = ""
                             phone = formattedPhone
+                            val isNewAccount = askPassword
                             onSaveAccount(fullName, formattedPhone, email)
                             isSuccess = true
                             validationMessage = strings.authSuccessSaved
+                            if (isNewAccount) onRegistered(fullName.trim())
                         }
                     }
                 },

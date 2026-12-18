@@ -2053,6 +2053,17 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         navigateTo(BeautizyScreen.ONBOARDING)
     }
 
+    /**
+     * Shows the 3-step presentation on the very first launch only. Reads the saved
+     * preferences first, so a returning user never sees it flash at start-up.
+     */
+    fun openOnboardingIfFirstLaunch() {
+        viewModelScope.launch {
+            val saved = prefsRepo.preferencesFlow.first()
+            if (!saved.hasCompletedOnboarding) navigateTo(BeautizyScreen.ONBOARDING)
+        }
+    }
+
     fun setWilayaAndCommune(wilayaCode: Int, communeCode: String) {
         viewModelScope.launch {
             prefsRepo.setLocation(wilayaCode, communeCode)

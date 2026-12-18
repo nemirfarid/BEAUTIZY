@@ -172,10 +172,6 @@ fun OnboardingScreen(
                         )
                     }
                 }
-                PremiumBadge(
-                    text = tokens.preset.name.replace('_', ' '),
-                    tone = PremiumBadgeTone.ROSE
-                )
             }
 
             // Explicit 3-Language Selector (FR / AR / EN) via non-clipping FlowRow
@@ -762,6 +758,87 @@ fun HomeScreen(
             }
         }
 
+        // 8. Beauty Categories (Salons & Services)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PremiumSectionHeader(
+                    eyebrow = strings.pick("RITUELS & SOINS", "طقوس العناية", "SALON RITUALS"),
+                    title = strings.categoriesTitle,
+                    actionLabel = strings.seeAllBtn,
+                    actionTestTag = "see_all_categories_btn",
+                    onActionClick = { onSearchTriggered("") },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(BeautizyCatalog.beautyCategories, key = { it.id }) { category ->
+                        PremiumCategoryTile(
+                            category = category,
+                            strings = strings,
+                            onClick = { onSelectCategory(category.id) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 9. Establishments in Selected Wilaya
+        item {
+            PremiumSectionHeader(
+                eyebrow = strings.pick("ADRESSES VÉRIFIÉES", "عناوين مختارة", "CURATED MAISONS"),
+                title = "${strings.nearbyEstablishmentsTitle} (${strings.pick(currentWilaya.nameFr, currentWilaya.nameAr, currentWilaya.nameEn)})",
+                subtitle = strings.pick(
+                    "Sélection d'établissements de démonstration",
+                    "صالونات تجريبية مختارة",
+                    "Curated demonstration salons"
+                ),
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
+        val displayedNearby = if (wilayaEstablishments.isNotEmpty()) wilayaEstablishments else BeautizyCatalog.establishments.take(3)
+        items(displayedNearby, key = { it.id }) { est ->
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                EstablishmentWarmLuxeCard(
+                    establishment = est,
+                    strings = strings,
+                    isFavorite = favorites.any { it.itemId == est.id },
+                    onCardClick = { onOpenEstablishment(est.id) },
+                    onFavoriteToggle = { onToggleFavorite(est.id, "ESTABLISHMENT") }
+                )
+            }
+        }
+
+        // 10. Featured Stylists & Professionals
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PremiumSectionHeader(
+                    eyebrow = strings.pick("TALENTS SIGNATURE", "نخبة الخبراء", "MASTER ARTISTS"),
+                    title = strings.featuredStylistsTitle,
+                    subtitle = strings.pick(
+                        "Profils experts de démonstration",
+                        "ملفات خبراء تجريبية",
+                        "Demonstration beauty specialist profiles"
+                    ),
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(BeautizyCatalog.professionals, key = { it.id }) { pro ->
+                        PremiumProfessionalCard(
+                            professional = pro,
+                            strings = strings,
+                            onClick = { onOpenProfessional(pro.id) }
+                        )
+                    }
+                }
+            }
+        }
+
         // 4. Functional Beauty Luxury Lookbook Banners
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1013,87 +1090,6 @@ fun HomeScreen(
                             onOpenProduct = { onOpenProductDetail(prod.id) },
                             onToggleFavorite = { onToggleFavorite(prod.id, "PRODUCT") },
                             onAddToCart = { onQuickAddProductToCart(prod.id) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // 8. Beauty Categories (Salons & Services)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PremiumSectionHeader(
-                    eyebrow = strings.pick("RITUELS & SOINS", "طقوس العناية", "SALON RITUALS"),
-                    title = strings.categoriesTitle,
-                    actionLabel = strings.seeAllBtn,
-                    actionTestTag = "see_all_categories_btn",
-                    onActionClick = { onSearchTriggered("") },
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(BeautizyCatalog.beautyCategories, key = { it.id }) { category ->
-                        PremiumCategoryTile(
-                            category = category,
-                            strings = strings,
-                            onClick = { onSelectCategory(category.id) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // 9. Establishments in Selected Wilaya
-        item {
-            PremiumSectionHeader(
-                eyebrow = strings.pick("ADRESSES VÉRIFIÉES", "عناوين مختارة", "CURATED MAISONS"),
-                title = "${strings.nearbyEstablishmentsTitle} (${strings.pick(currentWilaya.nameFr, currentWilaya.nameAr, currentWilaya.nameEn)})",
-                subtitle = strings.pick(
-                    "Sélection d'établissements de démonstration",
-                    "صالونات تجريبية مختارة",
-                    "Curated demonstration salons"
-                ),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-        }
-
-        val displayedNearby = if (wilayaEstablishments.isNotEmpty()) wilayaEstablishments else BeautizyCatalog.establishments.take(3)
-        items(displayedNearby, key = { it.id }) { est ->
-            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                EstablishmentWarmLuxeCard(
-                    establishment = est,
-                    strings = strings,
-                    isFavorite = favorites.any { it.itemId == est.id },
-                    onCardClick = { onOpenEstablishment(est.id) },
-                    onFavoriteToggle = { onToggleFavorite(est.id, "ESTABLISHMENT") }
-                )
-            }
-        }
-
-        // 10. Featured Stylists & Professionals
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PremiumSectionHeader(
-                    eyebrow = strings.pick("TALENTS SIGNATURE", "نخبة الخبراء", "MASTER ARTISTS"),
-                    title = strings.featuredStylistsTitle,
-                    subtitle = strings.pick(
-                        "Profils experts de démonstration",
-                        "ملفات خبراء تجريبية",
-                        "Demonstration beauty specialist profiles"
-                    ),
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(BeautizyCatalog.professionals, key = { it.id }) { pro ->
-                        PremiumProfessionalCard(
-                            professional = pro,
-                            strings = strings,
-                            onClick = { onOpenProfessional(pro.id) }
                         )
                     }
                 }

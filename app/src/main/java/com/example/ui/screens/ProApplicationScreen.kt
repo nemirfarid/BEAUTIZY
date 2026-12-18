@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -334,8 +338,43 @@ private fun ProApplicationForm(
         message = message
     )
     val errors = ProApplicationPolicy.validate(draft)
+    val doneItems = ProApplicationPolicy.completedRequiredItems(draft)
+    val totalItems = ProApplicationPolicy.REQUIRED_ITEMS
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Progress (goal gradient): the bar fills as the required items are completed.
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.testTag("pro_application_progress")
+        ) {
+            Text(
+                text = if (doneItems >= totalItems) {
+                    strings.pick(
+                        "Tout est rempli, vous pouvez envoyer",
+                        "كل شيء جاهز، يمكنكِ الإرسال",
+                        "Everything is filled in, you can send it"
+                    )
+                } else {
+                    strings.pick(
+                        "$doneItems informations sur $totalItems remplies",
+                        "$doneItems من $totalItems معلومات مكتملة",
+                        "$doneItems of $totalItems details filled in"
+                    )
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (doneItems >= totalItems) colors.statusSuccess else colors.inkSecondary,
+                fontWeight = FontWeight.SemiBold
+            )
+            LinearProgressIndicator(
+                progress = { doneItems.toFloat() / totalItems },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
+                color = if (doneItems >= totalItems) colors.statusSuccess else colors.accentGoldInk,
+                trackColor = colors.accentGoldTrim.copy(alpha = 0.22f)
+            )
+        }
         Text(
             text = strings.pick("Vous êtes :", "أنتِ:", "You are:"),
             style = MaterialTheme.typography.titleSmall,

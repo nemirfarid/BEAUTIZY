@@ -1346,7 +1346,8 @@ fun CoutureDashedDivider(
 fun CoutureStepIndicator(
     steps: List<String>,
     activeStepIndex: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onStepClick: ((Int) -> Unit)? = null
 ) {
     val tokens = LocalDzDesignTokens.current
     val tier = LocalDzRenderTier.current
@@ -1370,7 +1371,12 @@ fun CoutureStepIndicator(
                 label = "dz_step_pill_$index"
             )
             Surface(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(tokens.radius.pill))
+                    .then(
+                        if (onStepClick != null) Modifier.clickable { onStepClick(index) } else Modifier
+                    ),
                 shape = RoundedCornerShape(tokens.radius.pill),
                 color = pillBg,
                 border = if (current && tier == DzRenderTier.REALISTIC) {

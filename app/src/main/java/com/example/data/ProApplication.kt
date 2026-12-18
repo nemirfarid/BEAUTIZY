@@ -114,6 +114,25 @@ object ProApplicationPolicy {
     /** Only these two workspaces can be asked for. ADMIN is never requestable. */
     val requestableRoles: Set<BusinessRole> = setOf(BusinessRole.PROFESSIONAL, BusinessRole.MERCHANT)
 
+    /** Number of required items in the request form (activity, names, phone, wilaya, commune, address). */
+    const val REQUIRED_ITEMS = 7
+
+    /** How many required items are already filled correctly, for the form's progress bar. */
+    fun completedRequiredItems(draft: ProApplicationDraft): Int {
+        val errors = validate(draft).toSet()
+        val checks = listOf(
+            ProApplicationError.ACTIVITY_MISSING !in errors &&
+                ProApplicationError.ACTIVITY_DOES_NOT_MATCH_ROLE !in errors,
+            ProApplicationError.BUSINESS_NAME_INVALID !in errors,
+            ProApplicationError.CONTACT_NAME_INVALID !in errors,
+            ProApplicationError.PHONE_INVALID !in errors,
+            ProApplicationError.WILAYA_INVALID !in errors,
+            ProApplicationError.WILAYA_INVALID !in errors && ProApplicationError.COMMUNE_INVALID !in errors,
+            ProApplicationError.ADDRESS_INVALID !in errors
+        )
+        return checks.count { it }
+    }
+
     fun validate(draft: ProApplicationDraft): List<ProApplicationError> {
         val errors = mutableListOf<ProApplicationError>()
         if (draft.requestedRole !in requestableRoles) errors += ProApplicationError.ROLE_NOT_REQUESTABLE

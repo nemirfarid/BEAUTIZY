@@ -6,6 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -1031,69 +1035,71 @@ fun BookingWizardScreen(
     val totalDurationMin = selectedService.durationMinutes + (selectedRitualPack?.bonusMinutes ?: 0)
 
     if (isConfirmed) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.canvasBackground)
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            PremiumCard(
-                elevated = true,
-                highlighted = true,
-                contentPadding = PaddingValues(26.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = colors.statusSuccess,
-                        modifier = Modifier.size(72.dp)
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = strings.bookingConfirmedTitle,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = colors.accentGoldInk,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = strings.bookingConfirmedSubtitle,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.inkSecondary,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(24.dp))
-                    PremiumButton(
-                        text = strings.viewMyBookingsBtn,
-                        onClick = onNavigateToAppointments,
-                        style = PremiumButtonStyle.PRIMARY,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .testTag("view_my_bookings_after_confirm_btn")
-                    )
-                }
-            }
-        }
+        VictoryCelebration(
+            title = strings.bookingConfirmedTitle,
+            subtitle = strings.bookingConfirmedSubtitle,
+            recap = listOf(
+                strings.pick("Salon", "الصالون", "Salon") to
+                    strings.pick(establishment.nameFr, establishment.nameAr, establishment.nameEn),
+                strings.pick("Prestation", "الخدمة", "Service") to
+                    strings.pick(selectedService.nameFr, selectedService.nameAr, selectedService.nameEn),
+                strings.pick("Avec", "مع", "With") to
+                    strings.pick(selectedStylist.nameFr, selectedStylist.nameAr, selectedStylist.nameEn),
+                strings.pick("Quand", "الموعد", "When") to "$selectedDate • $selectedTime",
+                strings.pick("Total", "المجموع", "Total") to formatDzd(finalTotalDzd, strings.currencySuffix)
+            ),
+            primaryLabel = strings.viewMyBookingsBtn,
+            onPrimary = onNavigateToAppointments,
+            primaryTestTag = "view_my_bookings_after_confirm_btn",
+            primaryIcon = Icons.Default.CalendarMonth
+        )
         return
     }
 
-    LazyColumn(
+    // The step indicator follows the section on screen; tapping a step scrolls to it.
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val activeStepIndex by remember {
+        derivedStateOf {
+            val first = listState.firstVisibleItemIndex
+            when {
+                !listState.canScrollForward && listState.canScrollBackward -> 2
+                first >= 3 -> 2
+                first >= 2 -> 1
+                else -> 0
+            }
+        }
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvasBackground)
             .imePadding()
-            .padding(16.dp)
+    ) {
+    CoutureStepIndicator(
+        steps = listOf(
+            strings.pick("Soin", "الخدمة", "Service"),
+            strings.pick("Créneau", "الموعد", "Slot"),
+            strings.pick("Validation", "التأكيد", "Confirm")
+        ),
+        activeStepIndex = activeStepIndex,
+        onStepClick = { index ->
+            coroutineScope.launch { listState.animateScrollToItem(index + 1) }
+        },
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("booking_wizard_stepper")
+    )
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
             .testTag("booking_wizard_list"),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 32.dp)
+        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
     ) {
         item {
             DemoRecordBadge(label = strings.demoBannerNotice)
@@ -1103,16 +1109,6 @@ fun BookingWizardScreen(
                 style = MaterialTheme.typography.headlineSmall,
                 color = colors.accentGoldInk,
                 fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            CoutureStepIndicator(
-                steps = listOf(
-                    strings.pick("Soin", "الخدمة", "Service"),
-                    strings.pick("Créneau", "الموعد", "Slot"),
-                    strings.pick("Validation", "التأكيد", "Confirm")
-                ),
-                activeStepIndex = 2,
-                modifier = Modifier.testTag("booking_wizard_stepper")
             )
         }
 
@@ -1388,48 +1384,59 @@ fun BookingWizardScreen(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            PremiumButton(
-                text = "${strings.confirmBookingBtn} (${formatDzd(finalTotalDzd, strings.currencySuffix)})",
-                onClick = {
-                    val mergedNotes = buildString {
-                        if (notes.isNotBlank()) append(notes.trim())
-                        selectedRitualPack?.let { p ->
-                            if (isNotEmpty()) append(" • ")
-                            append("Pack: ${p.nameFr}")
-                        }
-                    }
-                    if (onBookingConfirmedWithPromo != null) {
-                        onBookingConfirmedWithPromo(
-                            selectedService,
-                            establishment,
-                            selectedStylist,
-                            selectedDate,
-                            selectedTime,
-                            mergedNotes,
-                            finalTotalDzd,
-                            appliedPromoCode
-                        )
-                    } else {
-                        onBookingConfirmed(
-                            selectedService,
-                            establishment,
-                            selectedStylist,
-                            selectedDate,
-                            selectedTime,
-                            mergedNotes
-                        )
-                    }
-                    isConfirmed = true
-                },
-                style = PremiumButtonStyle.PRIMARY,
-                leadingIcon = Icons.Default.CalendarMonth,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("confirm_booking_submit_btn")
-            )
         }
+    }
+    // Confirm button always visible at the bottom (Fitts): no need to scroll down to find it.
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = colors.surfaceCard,
+        shadowElevation = 8.dp
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+                PremiumButton(
+                    text = "${strings.confirmBookingBtn} (${formatDzd(finalTotalDzd, strings.currencySuffix)})",
+                    onClick = {
+                        val mergedNotes = buildString {
+                            if (notes.isNotBlank()) append(notes.trim())
+                            selectedRitualPack?.let { p ->
+                                if (isNotEmpty()) append(" • ")
+                                append("Pack: ${p.nameFr}")
+                            }
+                        }
+                        if (onBookingConfirmedWithPromo != null) {
+                            onBookingConfirmedWithPromo(
+                                selectedService,
+                                establishment,
+                                selectedStylist,
+                                selectedDate,
+                                selectedTime,
+                                mergedNotes,
+                                finalTotalDzd,
+                                appliedPromoCode
+                            )
+                        } else {
+                            onBookingConfirmed(
+                                selectedService,
+                                establishment,
+                                selectedStylist,
+                                selectedDate,
+                                selectedTime,
+                                mergedNotes
+                            )
+                        }
+                        isConfirmed = true
+                    },
+                    style = PremiumButtonStyle.PRIMARY,
+                    leadingIcon = Icons.Default.CalendarMonth,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("confirm_booking_submit_btn")
+                )
+        }
+    }
     }
 }
 
