@@ -235,22 +235,7 @@ fun ServerSalonsScreen(
                 )
             }
         }
-        items(salons, key = { it.id }
-        if (hasMore) {
-            // 20 salons at a time: the next ones are asked only when she wants to see them.
-            item {
-                PremiumButton(
-                    text = if (loadingMore) strings.pick("Chargement…", "جارٍ التحميل…", "Loading…")
-                    else strings.pick("Voir plus de salons", "عرض المزيد من الصالونات", "See more salons"),
-                    onClick = onLoadMore,
-                    enabled = !loadingMore,
-                    style = PremiumButtonStyle.OUTLINED,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("server_salons_more")
-                )
-            }
-        }) { salon ->
+        items(salons, key = { it.id }) { salon ->
             PremiumCard(
                 onClick = { onOpenSalon(salon) },
                 contentPadding = PaddingValues(14.dp),
@@ -263,6 +248,21 @@ fun ServerSalonsScreen(
                     text = kindLabel(salon.info.kind, strings) + " • " + placeLine(salon, strings),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.accentGoldInk
+                )
+            }
+        }
+        if (hasMore) {
+            // 20 salons at a time: the next ones are asked only when someone wants to see them.
+            item {
+                PremiumButton(
+                    text = if (loadingMore) strings.pick("Chargement…", "جارٍ التحميل…", "Loading…")
+                    else strings.pick("Voir plus de salons", "عرض المزيد من الصالونات", "See more salons"),
+                    onClick = onLoadMore,
+                    enabled = !loadingMore,
+                    style = PremiumButtonStyle.OUTLINED,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("server_salons_more")
                 )
             }
         }

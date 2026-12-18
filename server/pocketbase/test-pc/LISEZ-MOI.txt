@@ -83,6 +83,32 @@ signale en haut de la carte. La vue Satellite, elle, vient toujours d'un service
 Credit obligatoire, affiche sur la carte : (c) OpenStreetMap, (c) Protomaps.
 
 
+SAUVEGARDES (AUTOMATIQUES CHAQUE NUIT)
+--------------------------------------
+- Tant que le serveur est ouvert, il fait une sauvegarde chaque nuit a 3 h et garde
+  les 7 dernieres, dans donnees\backups (fichiers .zip).
+- Pour en faire une tout de suite : page http://127.0.0.1:8090/_/ , Settings, Backups,
+  bouton "Initialize new backup". Le meme ecran permet de telecharger une sauvegarde.
+- Ces sauvegardes sont sur le meme disque que le serveur : si le disque lache, elles
+  partent avec. Copiez de temps en temps la derniere sur une cle USB ou un disque
+  externe que vous gardez chez vous, en Algerie.
+- ESSAYER UNE SAUVEGARDE (a faire une fois par mois) : double-cliquez sur
+  5-Essayer-une-sauvegarde.bat. Il ouvre la sauvegarde la plus recente dans un dossier
+  a part (essai-restauration), sans toucher aux vraies donnees, et ouvre la page
+  http://127.0.0.1:8091/_/ . Connectez-vous, verifiez que les demandes, salons et
+  etablissements sont la, puis fermez la fenetre. Pour essayer une sauvegarde plus
+  ancienne, glissez son fichier .zip sur 5-Essayer-une-sauvegarde.bat.
+- Les journaux du serveur sont effaces apres 7 jours, les rapports d'erreurs de
+  l'appli apres 30 jours (collection rapportsErreurs).
+
+
+PAGE DE SANTE
+-------------
+Dans le navigateur : http://127.0.0.1:8090/api/beautizy/sante
+Elle affiche "etat": "ok" quand le serveur et sa base repondent. Un outil de
+surveillance peut l'ouvrir toutes les minutes et vous prevenir si elle ne repond plus.
+
+
 SI LE TELEPHONE NE TROUVE PAS LE SERVEUR
 ----------------------------------------
 - Verifiez que la fenetre noire est toujours ouverte.

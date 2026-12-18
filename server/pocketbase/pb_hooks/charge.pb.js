@@ -22,14 +22,24 @@ routerAdd("GET", "/api/beautizy/sante", (e) => {
 });
 
 // Version de la liste de la carte : le téléphone garde la liste et ne la retélécharge que si
-// cette version a changé (nouvel import, fiche modifiée ou supprimée).
+// cette version a changé (nouvel import, fiche modifiée ou supprimée). Le calcul est gardé
+// 30 secondes en mémoire : mille téléphones qui ouvrent la carte ne font qu'un seul calcul.
 routerAdd("GET", "/api/beautizy/carte-version", (e) => {
-  const row = new DynamicModel({ n: 0, dernier: "" });
-  $app.db()
-    .newQuery("SELECT COUNT(*) AS n, COALESCE(MAX(updated), '') AS dernier FROM etablissements")
-    .one(row);
+  const store = $app.store();
+  const kept = store.get("beautizy.carteVersion");
+  let version;
+  if (kept && Date.now() - kept.at < 30000) {
+    version = kept.version;
+  } else {
+    const row = new DynamicModel({ n: 0, dernier: "" });
+    $app.db()
+      .newQuery("SELECT COUNT(*) AS n, COALESCE(MAX(updated), '') AS dernier FROM etablissements")
+      .one(row);
+    version = row.n + "-" + row.dernier;
+    store.set("beautizy.carteVersion", { version: version, at: Date.now() });
+  }
   e.response.header().set("Cache-Control", "no-cache");
-  return e.json(200, { version: row.n + "-" + row.dernier });
+  return e.json(200, { version: version });
 });
 
 // Chaque nuit à 4 h (après la sauvegarde de 3 h) : les rapports d'erreurs de plus de 30 jours
