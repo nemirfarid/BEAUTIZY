@@ -7,6 +7,7 @@ import com.example.data.CustomServiceEntity
 import com.example.data.InMemoryTestServerStore
 import com.example.data.LocalCatalog
 import com.example.data.MerchantProductEntity
+import com.example.data.PhotoUpload
 import com.example.data.PocketBaseTestServer
 import com.example.data.ProGalleryEntity
 import com.example.data.ProPhotoStore
@@ -161,8 +162,8 @@ class SalonCatalogTest {
 
     private fun page(vararg items: String) = TestServerResponse(200, """{"items":[${items.joinToString(",")}]}""")
 
-    @Test
-    fun publish_sendsOnlyWhatChanged() = runBlocking {
+    /** Runs the same publication against a server that accepts grouped writes or not. */
+    private fun publishScenario(batchOn: Boolean): Pair<FakeTransport, List<Call>> = runBlocking {
         val transport = FakeTransport { call ->
             when {
                 call.url.endsWith("/auth-with-password") ->
@@ -175,6 +176,10 @@ class SalonCatalogTest {
                     """{"id":"r9","localKey":"svc_9","nameFr":"Ancien","nameAr":"","durationMinutes":30,"priceDzd":1000,"available":true}"""
                 )
                 call.method == "GET" -> page()
+                call.url.endsWith("/api/batch") -> if (batchOn) {
+                    val n = JSONObject(call.body!!).getJSONArray("requests").length()
+                    TestServerResponse(200, (1..n).joinToString(",", "[", "]") { """{"status":200,"body":{}}""" })
+                } else TestServerResponse(403, """{"message":"Batch requests are not allowed."}""")
                 else -> TestServerResponse(200, "{}")
             }
         }
@@ -190,12 +195,30 @@ class SalonCatalogTest {
             ),
             photos = listOf(CatalogPhoto("abc123", "Balayage", "Couleur"))
         )
-        val summary = server.publishCatalog(local) { byteArrayOf(9, 9) }.getOrThrow()
+        val summary = server.publishCatalog(local) {
+            PhotoUpload(byteArrayOf(9, 9), "image/webp", ".webp", preview = byteArrayOf(7))
+        }.getOrThrow()
         assertEquals(2, summary.created)
         assertEquals(2, summary.updated)
         assertEquals(1, summary.deleted)
 
-        val writes = transport.calls.filter { it.method != "GET" && !it.url.endsWith("/auth-with-password") }
+        // Every write the server received, whether sent alone or inside a group.
+        val writes = mutableListOf<Call>()
+        transport.calls.filter { it.method != "GET" && !it.url.endsWith("/auth-with-password") }.forEach { call ->
+            if (call.url.endsWith("/api/batch")) {
+                if (batchOn) {
+                    val requests = JSONObject(call.body!!).getJSONArray("requests")
+                    for (i in 0 until requests.length()) {
+                        val r = requests.getJSONObject(i)
+                        writes += Call(r.getString("method"), r.getString("url"), r.optJSONObject("body")?.toString(), null)
+                    }
+                }
+            } else writes += call
+        }
+        transport to writes
+    }
+
+    private fun assertSameWrites(writes: List<Call>) {
         val salonPatch = writes.single { it.method == "PATCH" && it.url.contains("/salons/records/s1") }
         val salonJson = JSONObject(salonPatch.body!!)
         assertEquals("Salon Yasmine", salonJson.getString("name"))
@@ -207,7 +230,51 @@ class SalonCatalogTest {
         assertEquals("u1", created.getString("owner"))
         val upload = writes.single { it.url.endsWith("/salonPhotos/records") }
         assertEquals("POST", upload.method)
-        assertTrue(String(upload.bytes!!, Charsets.UTF_8).contains("name=\"localKey\"\r\n\r\nabc123\r\n"))
+        val text = String(upload.bytes!!, Charsets.UTF_8)
+        assertTrue(text.contains("name=\"localKey\"\r\n\r\nabc123\r\n"))
+        assertTrue(text.contains("name=\"image\"; filename=\"abc123.webp\"\r\nContent-Type: image/webp"))
+        assertTrue(text.contains("name=\"apercu\"; filename=\"abc123_apercu.webp\""))
+    }
+
+    @Test
+    fun publish_sendsOnlyWhatChanged_inOneGroup() {
+        val (transport, writes) = publishScenario(batchOn = true)
+        assertSameWrites(writes)
+        // The salon goes alone (its prestations need it), the three prestation writes go together.
+        assertEquals(1, transport.calls.count { it.url.endsWith("/api/batch") })
+        assertEquals(3, JSONObject(transport.calls.single { it.url.endsWith("/api/batch") }.body!!).getJSONArray("requests").length())
+    }
+
+    @Test
+    fun publish_fallsBackToOneByOne_whenTheServerRefusesGroups() {
+        val (transport, writes) = publishScenario(batchOn = false)
+        assertSameWrites(writes)
+        assertEquals(1, transport.calls.count { it.url.endsWith("/api/batch") })
+    }
+
+    @Test
+    fun publish_fails_whenTheGroupAnswerIsIncomplete() = runBlocking {
+        val transport = FakeTransport { call ->
+            when {
+                call.url.endsWith("/auth-with-password") ->
+                    TestServerResponse(200, """{"token":"tok","record":{"id":"u1","email":"a@b.dz","name":"A"}}""")
+                call.method == "GET" -> page()
+                call.url.endsWith("/api/batch") -> TestServerResponse(200, """[{"status":200}]""")
+                else -> TestServerResponse(200, "{}")
+            }
+        }
+        val server = PocketBaseTestServer(InMemoryTestServerStore(), transport, io = Dispatchers.Unconfined).apply {
+            setServer("192.168.1.15")
+        }
+        assertTrue(server.signIn("a@b.dz", "secret-123").isSuccess)
+        val local = LocalCatalog(
+            salon = SalonInfo(SalonKind.PROFESSIONAL, "Salon", 31),
+            services = listOf(
+                CatalogService("svc_1", "A", "", 30, 1000, true),
+                CatalogService("svc_2", "B", "", 30, 1000, true)
+            )
+        )
+        assertTrue(server.publishCatalog(local) { null }.isFailure)
     }
 
     @Test

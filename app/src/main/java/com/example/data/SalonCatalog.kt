@@ -67,7 +67,24 @@ data class LocalCatalog(
 data class Remote<T>(val id: String, val value: T)
 
 /** A photo on the server, with the name of its picture file there. */
-data class RemotePhoto(val id: String, val photo: CatalogPhoto, val fileName: String)
+data class RemotePhoto(
+    val id: String,
+    val photo: CatalogPhoto,
+    val fileName: String,
+    /** The small copy made by the phone ("" for photos sent before it existed). */
+    val previewName: String = ""
+)
+
+/** A photo ready to send: the picture, its small copy for lists, and their format. */
+class PhotoUpload(
+    val bytes: ByteArray,
+    val mimeType: String,
+    val extension: String,
+    val preview: ByteArray? = null
+)
+
+/** One file of a multipart request. */
+class MultipartFile(val field: String, val fileName: String, val mimeType: String, val bytes: ByteArray)
 
 /** A salon as customers see it on the test server. */
 data class ServerSalon(val id: String, val ownerId: String, val info: SalonInfo)
@@ -261,7 +278,9 @@ object SalonCatalog {
         fileName: String,
         mimeType: String,
         bytes: ByteArray
-    ): ByteArray {
+    ): ByteArray = multipartBody(boundary, fields, listOf(MultipartFile(fileField, fileName, mimeType, bytes)))
+
+    fun multipartBody(boundary: String, fields: Map<String, String>, files: List<MultipartFile>): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         fun line(text: String) = out.write((text + "\r\n").toByteArray(Charsets.UTF_8))
         fields.forEach { (name, value) ->
@@ -270,12 +289,14 @@ object SalonCatalog {
             line("")
             line(value)
         }
-        line("--$boundary")
-        line("Content-Disposition: form-data; name=\"$fileField\"; filename=\"$fileName\"")
-        line("Content-Type: $mimeType")
-        line("")
-        out.write(bytes)
-        line("")
+        files.forEach { file ->
+            line("--$boundary")
+            line("Content-Disposition: form-data; name=\"${file.field}\"; filename=\"${file.fileName}\"")
+            line("Content-Type: ${file.mimeType}")
+            line("")
+            out.write(file.bytes)
+            line("")
+        }
         line("--$boundary--")
         return out.toByteArray()
     }

@@ -19,6 +19,10 @@ import java.util.UUID
 class ProPhotoStore(private val context: Context) {
     companion object {
         const val MAX_SIDE = 1600
+        /** Side of the small copy sent with each photo, for the lists. */
+        const val PREVIEW_SIDE = 400
+        private const val PREVIEW_MAX_BYTES = 300 * 1024
+        private const val WEBP_QUALITY = 80
         private const val JPEG_QUALITY = 85
         private const val DIR = "pro_photos"
         private const val CAMERA_DIR = "camera"
@@ -93,6 +97,37 @@ class ProPhotoStore(private val context: Context) {
     }
 
     fun read(localKey: String): ByteArray? = fileFor(localKey)?.takeIf { it.isFile }?.readBytes()
+
+    /**
+     * The photo as it is sent to the server: WebP (about half the weight of the same JPEG) and a
+     * small WebP copy, [PREVIEW_SIDE] px, for the lists. Falls back to the JPEG kept on the phone
+     * if the picture cannot be re-encoded.
+     */
+    fun forUpload(localKey: String): PhotoUpload? {
+        val file = fileFor(localKey)?.takeIf { it.isFile } ?: return null
+        return try {
+            val bitmap = BitmapFactory.decodeFile(file.path) ?: return null
+            val full = encodeWebp(bitmap, WEBP_QUALITY)
+            val small = encodeWebp(fitWithin(bitmap, PREVIEW_SIDE), WEBP_QUALITY)
+            PhotoUpload(full, "image/webp", ".webp", small.takeIf { it.size <= PREVIEW_MAX_BYTES })
+        } catch (_: Exception) {
+            PhotoUpload(file.readBytes(), "image/jpeg", ".jpg")
+        } catch (_: OutOfMemoryError) {
+            PhotoUpload(file.readBytes(), "image/jpeg", ".jpg")
+        }
+    }
+
+    private fun encodeWebp(bitmap: Bitmap, quality: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val format = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            Bitmap.CompressFormat.WEBP_LOSSY
+        } else {
+            @Suppress("DEPRECATION")
+            Bitmap.CompressFormat.WEBP
+        }
+        if (!bitmap.compress(format, quality, out)) throw IllegalStateException("webp")
+        return out.toByteArray()
+    }
 
     fun delete(localKey: String) {
         fileFor(localKey)?.delete()

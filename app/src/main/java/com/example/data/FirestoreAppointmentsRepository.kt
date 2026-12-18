@@ -80,6 +80,8 @@ class FirestoreAppointmentsRepository(
             db.collection("users")
                 .document(userId)
                 .collection("appointments")
+                // Live (the salon can confirm or cancel), but a bounded list.
+                .limit(200)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(

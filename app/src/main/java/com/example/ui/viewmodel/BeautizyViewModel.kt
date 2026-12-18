@@ -85,6 +85,9 @@ import com.example.data.CatalogPhoto
 import com.example.data.LocalCatalog
 import com.example.data.ProPhotoStore
 import com.example.data.RemotePhoto
+import com.example.data.FileMapListCache
+import com.example.data.RetryBackoff
+import com.example.data.ErrorReports
 import com.example.data.SalonCatalog
 import com.example.data.SalonKind
 import com.example.data.ServerCatalog
@@ -684,7 +687,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
      * (server/pocketbase/test-pc). The published app never creates it.
      */
     private val testServer: PocketBaseTestServer? =
-        if (BuildConfig.DEBUG) PocketBaseTestServer(SharedPrefsTestServerStore(application)) else null
+        if (BuildConfig.DEBUG) {
+            PocketBaseTestServer(SharedPrefsTestServerStore(application), mapCache = FileMapListCache(application))
+        } else null
 
     /** Address and account of the test server; null in the published app. */
     val testServerState: StateFlow<TestServerState>? = testServer?.state
@@ -723,10 +728,12 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                         lastRecord = record
                         ProServerSnapshot(record = record)
                     }
-                    .retryWhen { error, _ ->
+                    .retryWhen { error, attempt ->
                         if (error is CancellationException) return@retryWhen false
                         emit(ProServerSnapshot(record = lastRecord, error = error.localizedMessage ?: "server error"))
-                        delay(15_000L)
+                        // 15 s, then 30 s, 60 s… up to 2 min, with a random part: when the server
+                        // comes back, thousands of phones do not all knock at the same second.
+                        delay(RetryBackoff.delayMs(attempt))
                         true
                     }
             }
@@ -1092,7 +1099,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 // The phone's lists changed: the next round sends them.
                 if (added > 0) return
             }
-            val result = server.publishCatalog(local) { photo -> photoStore.read(photo.localKey) }
+            val result = server.publishCatalog(local) { photo -> photoStore.forUpload(photo.localKey) }
             if (result.isSuccess) {
                 _catalogPublishStatus.value = CatalogPublishStatus.Sent(System.currentTimeMillis())
                 return
@@ -1104,6 +1111,15 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     init {
         if (testServer != null) viewModelScope.launch { keepCatalogOnServer() }
+        // A crash is written to a private file of the phone (screen, version, error), never to a foreign service.
+        ErrorReports.install(getApplication(), BuildConfig.VERSION_NAME) { _currentScreen.value.name }
+        // Errors of earlier sessions go to the BEAUTIZY server (in Algeria), when one is set.
+        testServer?.let { server ->
+            viewModelScope.launch(Dispatchers.IO) {
+                if (!server.state.value.isActive) return@launch
+                ErrorReports.flush(getApplication()) { report -> server.sendErrorReport(report).isSuccess }
+            }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -1131,7 +1147,10 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     data class ServerSalonsUiState(
         val loading: Boolean = false,
         val salons: List<ServerSalon> = emptyList(),
-        val failed: Boolean = false
+        val failed: Boolean = false,
+        val page: Int = 0,
+        val hasMore: Boolean = false,
+        val loadingMore: Boolean = false
     )
 
     data class ServerSalonDetailUiState(
@@ -1163,12 +1182,36 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             _serverSalons.value = _serverSalons.value.copy(loading = true, failed = false)
-            val result = server.listSalons()
-            _serverSalons.value = ServerSalonsUiState(
-                loading = false,
-                salons = result.getOrNull() ?: _serverSalons.value.salons,
-                failed = result.isFailure
-            )
+            val result = server.listSalonsPage(1)
+            val page = result.getOrNull()
+            _serverSalons.value = if (page != null) {
+                ServerSalonsUiState(salons = page.salons, page = 1, hasMore = page.hasMore)
+            } else {
+                _serverSalons.value.copy(loading = false, failed = true)
+            }
+        }
+    }
+
+    /** The next 20 salons, added under those already shown. */
+    fun loadMoreServerSalons() {
+        val server = testServer ?: return
+        val current = _serverSalons.value
+        if (!current.hasMore || current.loadingMore || current.loading) return
+        viewModelScope.launch {
+            _serverSalons.value = current.copy(loadingMore = true)
+            val page = server.listSalonsPage(current.page + 1).getOrNull()
+            val now = _serverSalons.value
+            _serverSalons.value = if (page != null) {
+                val known = now.salons.map { it.id }.toSet()
+                now.copy(
+                    salons = now.salons + page.salons.filter { it.id !in known },
+                    page = page.page,
+                    hasMore = page.hasMore,
+                    loadingMore = false
+                )
+            } else {
+                now.copy(loadingMore = false)
+            }
         }
     }
 
@@ -1189,7 +1232,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun serverPhotoUrl(photo: RemotePhoto, thumb: Boolean): String? =
-        testServer?.photoUrl(photo.id, photo.fileName, thumb)
+        testServer?.photoUrl(photo.id, photo.fileName, thumb, photo.previewName)
 
     private val serverPictures = object : android.util.LruCache<String, android.graphics.Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount

@@ -13,14 +13,17 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
 private const val TAG = "FirestoreEstRepo"
+
+/** Most establishments read at once from Firestore. */
+private const val MAX_LIST = 500L
 
 @Keep
 @IgnoreExtraProperties
@@ -122,7 +125,9 @@ class FirestoreEstablishmentRepository(
             cleanCategoryId != null -> collectionRef.whereArrayContains("categoryIds", cleanCategoryId)
             else -> collectionRef
         }
-        return query.snapshots()
+        // The establishments list does not need live updates (point 19: live only where it is
+        // needed): it is read once per screen opening, and never more than MAX_LIST documents.
+        return flow { emit(query.limit(MAX_LIST).get().await()) }
             .map { snapshot ->
                 val list = snapshot.documents.mapNotNull { doc ->
                     try {

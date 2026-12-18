@@ -106,6 +106,8 @@ class FirestoreFavoritesRepository(
             db.collection("users")
                 .document(userId)
                 .collection("favorites")
+                // Live (the salon can confirm or cancel), but a bounded list.
+                .limit(200)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(

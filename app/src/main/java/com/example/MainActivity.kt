@@ -991,7 +991,10 @@ fun BeautizyAppRoot(
                         salons = serverSalons.salons,
                         onRefresh = { viewModel.refreshServerSalons() },
                         onOpenSalon = { viewModel.openServerSalon(it) },
-                        onOpenAccount = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) }
+                        onOpenAccount = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) },
+                        hasMore = serverSalons.hasMore,
+                        loadingMore = serverSalons.loadingMore,
+                        onLoadMore = { viewModel.loadMoreServerSalons() }
                     )
 
                     BeautizyScreen.BEAUTY_MAP -> BeautyMapScreen(

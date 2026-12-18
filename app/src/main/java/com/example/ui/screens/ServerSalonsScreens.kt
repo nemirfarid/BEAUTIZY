@@ -172,7 +172,10 @@ fun ServerSalonsScreen(
     salons: List<ServerSalon>,
     onRefresh: () -> Unit,
     onOpenSalon: (ServerSalon) -> Unit,
-    onOpenAccount: () -> Unit
+    onOpenAccount: () -> Unit,
+    hasMore: Boolean = false,
+    loadingMore: Boolean = false,
+    onLoadMore: () -> Unit = {}
 ) {
     val colors = LocalDzDesignTokens.current.colors
     LazyColumn(
@@ -232,7 +235,22 @@ fun ServerSalonsScreen(
                 )
             }
         }
-        items(salons, key = { it.id }) { salon ->
+        items(salons, key = { it.id }
+        if (hasMore) {
+            // 20 salons at a time: the next ones are asked only when she wants to see them.
+            item {
+                PremiumButton(
+                    text = if (loadingMore) strings.pick("Chargement…", "جارٍ التحميل…", "Loading…")
+                    else strings.pick("Voir plus de salons", "عرض المزيد من الصالونات", "See more salons"),
+                    onClick = onLoadMore,
+                    enabled = !loadingMore,
+                    style = PremiumButtonStyle.OUTLINED,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("server_salons_more")
+                )
+            }
+        }) { salon ->
             PremiumCard(
                 onClick = { onOpenSalon(salon) },
                 contentPadding = PaddingValues(14.dp),

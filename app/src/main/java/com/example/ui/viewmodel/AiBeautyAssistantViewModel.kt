@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.util.Log
+import com.example.data.AiAnswerCache
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.Firebase
@@ -108,6 +109,11 @@ class AiBeautyAssistantViewModel : ViewModel() {
         // One question at a time: taps while an answer is coming are ignored.
         if (_uiState.value is AiUiState.Loading || _uiState.value is AiUiState.Streaming) return
         val prompt = userPrompt.trim().take(AI_MAX_PROMPT_CHARS)
+        // Same question already answered: no new paid call.
+        AiAnswerCache.shared.get(prompt)?.let { saved ->
+            _uiState.value = AiUiState.Success(saved)
+            return
+        }
         viewModelScope.launch {
             _uiState.value = AiUiState.Loading
             try {
@@ -129,6 +135,7 @@ class AiBeautyAssistantViewModel : ViewModel() {
                 }
 
                 if (fullText.isNotBlank()) {
+                    AiAnswerCache.shared.put(prompt, fullText)
                     _uiState.value = AiUiState.Success(fullText)
                 } else {
                     _uiState.value = AiUiState.Error("L'assistant n'a pas renvoyé de réponse.")

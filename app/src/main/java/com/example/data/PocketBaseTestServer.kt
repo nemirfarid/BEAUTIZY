@@ -2,6 +2,8 @@ package com.example.data
 
 import android.content.Context
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -142,8 +144,10 @@ class UrlConnectionTestServerTransport : TestServerTransport {
                 }
             }
             return out.toByteArray()
-        } finally {
+        } catch (e: Exception) {
+            // Only a connection left half-read is closed; a finished one stays open for the next request.
             connection.disconnect()
+            throw e
         }
     }
 
@@ -192,9 +196,12 @@ class UrlConnectionTestServerTransport : TestServerTransport {
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            // The answer is read to the end and closed, without disconnect(): Android keeps the
+            // connection open and the next request reuses it (no new TCP connection each time).
             return TestServerResponse(status, text)
-        } finally {
+        } catch (e: Exception) {
             connection.disconnect()
+            throw e
         }
     }
 }
@@ -239,9 +246,14 @@ class InMemoryTestServerStore : TestServerStore {
 class PocketBaseTestServer(
     private val store: TestServerStore,
     private val transport: TestServerTransport = UrlConnectionTestServerTransport(),
-    private val pollIntervalMs: Long = 10_000L,
+    private val pollIntervalMs: Long = 15_000L,
     private val timeoutMs: Int = 10_000,
-    private val io: CoroutineDispatcher = Dispatchers.IO
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Waits before trying a read again after a network failure or a busy server (429, 502-504). */
+    private val retryDelaysMs: List<Long> = listOf(500L, 1_500L),
+    /** Keeps the map's list on the phone between visits (null: always downloaded). */
+    private val mapCache: MapListCache? = null,
+    private val random: java.util.Random = java.util.Random()
 ) : ProApplicationsServer {
     companion object {
         const val COLLECTION = "proApplications"
@@ -293,6 +305,22 @@ class PocketBaseTestServer(
         }
 
         private fun quote(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+        /** Only the columns the app reads (the server sends nothing else). */
+        const val APPLICATION_FIELDS = "id,applicant,requestedRole,activityType,businessName,contactName,phone," +
+            "wilayaCode,communeCode,address,tradeRegisterNumber,message,status,decisionReason,created,decidedAt"
+        const val SALON_FIELDS = "id,owner,kind,name,wilayaCode,communeName,address,phone,openingHours,workingDays,bookingOpen"
+        const val SERVICE_FIELDS = "id,localKey,nameFr,nameAr,durationMinutes,priceDzd,available"
+        const val PRODUCT_FIELDS = "id,localKey,nameFr,nameAr,brand,salePriceDzd,inStock"
+        const val PHOTO_FIELDS = "id,localKey,caption,tag,image,apercu"
+
+        /** Salons shown per page in the customers' list. */
+        const val SALONS_PAGE_SIZE = 20
+
+        private val RETRY_STATUSES = setOf(429, 502, 503, 504)
+
+        /** Most writes sent in one grouped request (the server's own limit is 50). */
+        const val BATCH_SIZE = 50
 
         const val SALONS = "salons"
         const val SERVICES = "salonServices"
@@ -410,6 +438,7 @@ class PocketBaseTestServer(
     fun setServer(url: String) {
         val clean = TestServerAddress.normalize(url) ?: throw IllegalArgumentException("address not allowed")
         if (clean != _state.value.serverUrl) {
+            mapCache?.clearAll()
             token = null
             _state.value = TestServerState(serverUrl = clean)
             persist()
@@ -418,6 +447,7 @@ class PocketBaseTestServer(
 
     /** Stops using the test server (and signs out of it). */
     fun clearServer() {
+        mapCache?.clearAll()
         token = null
         _state.value = TestServerState()
         persist()
@@ -450,6 +480,7 @@ class PocketBaseTestServer(
     }
 
     fun signOut() {
+        mapCache?.clearContacts()
         token = null
         _state.value = _state.value.copy(user = null)
         persist()
@@ -459,24 +490,39 @@ class PocketBaseTestServer(
 
     private fun fetchOwn(uid: String): ProApplicationRecord? {
         val filter = URLEncoder.encode("applicant=${quote(uid)}", "UTF-8")
-        val json = request("GET", "/api/collections/$COLLECTION/records?perPage=1&filter=$filter", null, auth = true)
+        val json = request("GET", "/api/collections/$COLLECTION/records?perPage=1&skipTotal=1&fields=$APPLICATION_FIELDS&filter=$filter", null, auth = true)
         val items = json.optJSONArray("items") ?: return null
         return if (items.length() == 0) null else parseRecord(items.getJSONObject(0))
     }
 
     private fun fetchOwnId(uid: String): String? {
         val filter = URLEncoder.encode("applicant=${quote(uid)}", "UTF-8")
-        val json = request("GET", "/api/collections/$COLLECTION/records?perPage=1&fields=id&filter=$filter", null, auth = true)
+        val json = request("GET", "/api/collections/$COLLECTION/records?perPage=1&skipTotal=1&fields=id&filter=$filter", null, auth = true)
         val items = json.optJSONArray("items") ?: return null
         return if (items.length() == 0) null else items.getJSONObject(0).getString("id")
     }
 
+    /**
+     * Reads the account's request again and again. Only a request waiting for a decision is read
+     * often; a decided request (or none) much less, since nothing changes without the account
+     * itself. A small random part spreads thousands of phones over time instead of all at once.
+     */
     override fun observeOwnApplication(uid: String): Flow<ProApplicationRecord?> = flow {
         while (true) {
-            emit(fetchOwn(uid))
-            delay(pollIntervalMs)
+            val record = fetchOwn(uid)
+            emit(record)
+            delay(withJitter(pollDelayFor(record?.status)))
         }
     }.flowOn(io)
+
+    /** Time before the next read: often while PENDING, 4× less without a request, 8× less once decided. */
+    fun pollDelayFor(status: ProApplicationStatus?): Long = when (status) {
+        ProApplicationStatus.PENDING -> pollIntervalMs
+        null -> pollIntervalMs * 4
+        else -> pollIntervalMs * 8
+    }
+
+    private fun withJitter(ms: Long): Long = ms + (random.nextDouble() * ms * 0.2).toLong()
 
     /** Decisions are taken in the server's dashboard, not in the app, on the test server. */
     override fun observeIsAdmin(uid: String): Flow<Boolean> = flowOf(false)
@@ -502,11 +548,22 @@ class PocketBaseTestServer(
     override suspend fun decide(applicantUid: String, approve: Boolean, reason: String): Result<Unit> =
         Result.failure(UnsupportedOperationException("decisions are taken in the server dashboard"))
 
+    // ---------- Error reports ----------
+
+    /** Sends one error report of the app to the server (rapportsErreurs, read by the admin only). */
+    suspend fun sendErrorReport(report: JSONObject): Result<Unit> = runOnIo {
+        request("POST", "/api/collections/rapportsErreurs/records", report, auth = false)
+        Unit
+    }
+
     // ---------- Salon, services, products and photos ----------
 
     /** Address of a photo's picture on the server, small ([thumb]) or full size. */
-    fun photoUrl(recordId: String, fileName: String, thumb: Boolean): String {
+    fun photoUrl(recordId: String, fileName: String, thumb: Boolean, previewName: String = ""): String {
         val base = _state.value.serverUrl
+        // The small WebP copy made by the phone, when there is one: the server's own small copy
+        // of a WebP picture is a PNG, several times heavier.
+        if (thumb && previewName.isNotBlank()) return "$base/api/files/$PHOTOS/${enc(recordId)}/${enc(previewName)}"
         val path = "$base/api/files/$PHOTOS/${enc(recordId)}/${enc(fileName)}"
         return if (thumb) "$path?thumb=400x400" else path
     }
@@ -534,9 +591,17 @@ class PocketBaseTestServer(
         ServerMapPlan(styleJson = if (tilesOk) localizeMapStyle(style.body, base) else null, tilesInstalled = tilesOk)
     }
 
-    /** Salons customers can see (the server only lists those whose request is still validated). */
-    suspend fun listSalons(): Result<List<ServerSalon>> = runOnIo {
-        listAll(SALONS, null, "name").map(::parseSalon)
+    /**
+     * One page of the salons customers can see ([SALONS_PAGE_SIZE] at a time, by name). The server
+     * only lists those whose request is still validated.
+     */
+    suspend fun listSalonsPage(page: Int): Result<SalonsPage> = runOnIo {
+        require(page >= 1) { "page starts at 1" }
+        val path = "/api/collections/$SALONS/records?perPage=$SALONS_PAGE_SIZE&page=$page&skipTotal=1" +
+            "&sort=name,id&fields=$SALON_FIELDS"
+        val items = request("GET", path, null, auth = true).optJSONArray("items")
+        val salons = (0 until (items?.length() ?: 0)).map { parseSalon(items!!.getJSONObject(it)) }
+        SalonsPage(salons, page = page, hasMore = salons.size == SALONS_PAGE_SIZE)
     }
 
     /**
@@ -545,6 +610,26 @@ class PocketBaseTestServer(
      */
     suspend fun listEstablishments(): Result<ServerEstablishments> = runOnIo {
         val signedIn = token != null
+        val cacheKey = _state.value.serverUrl + if (signedIn) "|contacts" else "|public"
+        // The list changes only when the owner imports a file: the phone keeps it and asks only for
+        // its version. A server without that version (older) always sends the whole list.
+        val version = try {
+            JSONObject(transport.execute("GET", _state.value.serverUrl + "/api/beautizy/carte-version",
+                mapOf("Accept" to "application/json"), null, timeoutMs).takeIf { it.status == 200 }?.body ?: "")
+                .optString("version").takeIf { it.isNotEmpty() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (version != null) {
+            mapCache?.load(cacheKey)?.takeIf { it.first == version }?.let { (_, saved) ->
+                val array = org.json.JSONArray(saved)
+                val places = (0 until array.length()).mapNotNull { parseEstablishment(array.getJSONObject(it)) }
+                return@runOnIo ServerEstablishments(places, withContacts = signedIn, complete = true)
+            }
+        }
+        val raw = org.json.JSONArray()
         val collection = if (signedIn) ESTABLISHMENTS else ESTABLISHMENTS_MAP
         val fields = if (signedIn) "id,nom,activite,adresse,wilaya,commune,latitude,longitude,telephone"
         else "id,nom,activite,wilaya,commune,latitude,longitude"
@@ -556,10 +641,14 @@ class PocketBaseTestServer(
             val json = request("GET", path, null, auth = signedIn)
             val items = json.optJSONArray("items")
             if (items == null) { complete = true; break }
-            for (i in 0 until items.length()) parseEstablishment(items.getJSONObject(i))?.let(places::add)
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                parseEstablishment(item)?.let { places += it; raw.put(item) }
+            }
             if (items.length() < MAP_PAGE_SIZE) { complete = true; break }
             page++
         }
+        if (complete && version != null) mapCache?.save(cacheKey, version, raw.toString())
         ServerEstablishments(places, withContacts = signedIn, complete = complete)
     }
 
@@ -573,39 +662,42 @@ class PocketBaseTestServer(
      */
     suspend fun publishCatalog(
         local: LocalCatalog,
-        readPicture: (CatalogPhoto) -> ByteArray?
+        readPicture: (CatalogPhoto) -> PhotoUpload?
     ): Result<CatalogPublishSummary> = runOnIo {
         val user = _state.value.user ?: throw IllegalStateException("not signed in")
         val remote = fetchCatalogNow(user.id)
         var created = 0
         var updated = 0
         var deleted = 0
+        // Every write that has no picture goes into grouped requests (up to [BATCH_SIZE] at once),
+        // instead of one request per service or product.
+        val writes = mutableListOf<BatchWrite>()
 
         val salon = remote.salon
         if (salon == null) {
-            request("POST", "/api/collections/$SALONS/records", salonPayload(local.salon).put("owner", user.id).put("kind", local.salon.kind.code), auth = true)
+            writes += BatchWrite("POST", "/api/collections/$SALONS/records", salonPayload(local.salon).put("owner", user.id).put("kind", local.salon.kind.code))
             created++
         } else if (salon.info.copy(kind = local.salon.kind) != local.salon) {
-            request("PATCH", "/api/collections/$SALONS/records/${enc(salon.id)}", salonPayload(local.salon), auth = true)
+            writes += BatchWrite("PATCH", "/api/collections/$SALONS/records/${enc(salon.id)}", salonPayload(local.salon))
             updated++
         }
 
         val services = SalonCatalog.plan(local.services, remote.services, { it.localKey })
-        services.deletes.forEach { request("DELETE", "/api/collections/$SERVICES/records/${enc(it)}", null, auth = true); deleted++ }
+        services.deletes.forEach { writes += BatchWrite("DELETE", "/api/collections/$SERVICES/records/${enc(it)}", null); deleted++ }
         services.updates.forEach { (id, item) ->
-            request("PATCH", "/api/collections/$SERVICES/records/${enc(id)}", servicePayload(item), auth = true); updated++
+            writes += BatchWrite("PATCH", "/api/collections/$SERVICES/records/${enc(id)}", servicePayload(item)); updated++
         }
         services.creates.forEach { item ->
-            request("POST", "/api/collections/$SERVICES/records", servicePayload(item).put("owner", user.id).put("localKey", item.localKey), auth = true); created++
+            writes += BatchWrite("POST", "/api/collections/$SERVICES/records", servicePayload(item).put("owner", user.id).put("localKey", item.localKey)); created++
         }
 
         val products = SalonCatalog.plan(local.products, remote.products, { it.localKey })
-        products.deletes.forEach { request("DELETE", "/api/collections/$PRODUCTS/records/${enc(it)}", null, auth = true); deleted++ }
+        products.deletes.forEach { writes += BatchWrite("DELETE", "/api/collections/$PRODUCTS/records/${enc(it)}", null); deleted++ }
         products.updates.forEach { (id, item) ->
-            request("PATCH", "/api/collections/$PRODUCTS/records/${enc(id)}", productPayload(item), auth = true); updated++
+            writes += BatchWrite("PATCH", "/api/collections/$PRODUCTS/records/${enc(id)}", productPayload(item)); updated++
         }
         products.creates.forEach { item ->
-            request("POST", "/api/collections/$PRODUCTS/records", productPayload(item).put("owner", user.id).put("localKey", item.localKey), auth = true); created++
+            writes += BatchWrite("POST", "/api/collections/$PRODUCTS/records", productPayload(item).put("owner", user.id).put("localKey", item.localKey)); created++
         }
 
         val photos = SalonCatalog.plan(
@@ -614,28 +706,81 @@ class PocketBaseTestServer(
             { it.localKey },
             SalonCatalog::samePhoto
         )
-        photos.deletes.forEach { request("DELETE", "/api/collections/$PHOTOS/records/${enc(it)}", null, auth = true); deleted++ }
+        photos.deletes.forEach { writes += BatchWrite("DELETE", "/api/collections/$PHOTOS/records/${enc(it)}", null); deleted++ }
         photos.updates.forEach { (id, item) ->
-            request("PATCH", "/api/collections/$PHOTOS/records/${enc(id)}", JSONObject().put("caption", item.caption).put("tag", item.tag), auth = true); updated++
+            writes += BatchWrite("PATCH", "/api/collections/$PHOTOS/records/${enc(id)}", JSONObject().put("caption", item.caption).put("tag", item.tag)); updated++
         }
+        // The salon is created first (its prestations need it), so it never shares a group with them.
+        val salonFirst = writes.takeWhile { it.url.startsWith("/api/collections/$SALONS/") }
+        sendWrites(salonFirst)
+        sendWrites(writes.drop(salonFirst.size))
+
         photos.creates.forEach { item ->
-            val bytes = readPicture(item) ?: return@forEach
+            val upload = readPicture(item) ?: return@forEach
             val fields = linkedMapOf(
                 "owner" to user.id,
                 "localKey" to item.localKey,
                 "caption" to item.caption,
                 "tag" to item.tag
             )
-            requestMultipart("/api/collections/$PHOTOS/records", fields, "image", "${item.localKey}.jpg", "image/jpeg", bytes)
+            val files = mutableListOf(MultipartFile("image", item.localKey + upload.extension, upload.mimeType, upload.bytes))
+            upload.preview?.let { files += MultipartFile("apercu", item.localKey + "_apercu" + upload.extension, upload.mimeType, it) }
+            requestMultipart("/api/collections/$PHOTOS/records", fields, files)
             created++
         }
         CatalogPublishSummary(created, updated, deleted)
     }
 
-    private fun fetchCatalogNow(ownerId: String): ServerCatalog {
+    /**
+     * Sends [writes] in groups of [BATCH_SIZE]. Each group is all-or-nothing on the server. A server
+     * that does not accept groups (not yet updated) gets them one by one, as before.
+     */
+    private fun sendWrites(writes: List<BatchWrite>) {
+        if (writes.isEmpty()) return
+        if (writes.size == 1 || !batchAllowed) {
+            writes.forEach { request(it.method, it.url, it.body, auth = true) }
+            return
+        }
+        for (group in writes.chunked(BATCH_SIZE)) {
+            val requests = org.json.JSONArray()
+            group.forEach { w ->
+                val r = JSONObject().put("method", w.method).put("url", w.url)
+                if (w.body != null) r.put("body", w.body)
+                requests.put(r)
+            }
+            val answer = try {
+                requestRaw("POST", "/api/batch", JSONObject().put("requests", requests), auth = true)
+            } catch (e: TestServerException) {
+                if (e.httpStatus == 403 || e.httpStatus == 404) {
+                    // Grouped requests switched off on this server: one by one from now on.
+                    batchAllowed = false
+                    group.forEach { request(it.method, it.url, it.body, auth = true) }
+                    continue
+                }
+                throw e
+            }
+            val results = try { org.json.JSONArray(answer) } catch (_: Exception) { null }
+            // An answer that does not account for every write is a failure, never a silent success.
+            if (results == null || results.length() != group.size) throw TestServerException(0)
+            for (i in 0 until results.length()) {
+                val status = results.optJSONObject(i)?.optInt("status") ?: 0
+                if (status !in 200..299) throw TestServerException(status)
+            }
+        }
+    }
+
+    @Volatile
+    private var batchAllowed = true
+
+    private suspend fun fetchCatalogNow(ownerId: String): ServerCatalog = coroutineScope {
         val filter = "owner=${quote(ownerId)}"
-        val salon = listAll(SALONS, filter, null).firstOrNull()?.let(::parseSalon)
-        val services = listAll(SERVICES, filter, "created").map { o ->
+        // The four lists are asked at the same time, not one after the other.
+        val salonRows = async(io) { listAll(SALONS, filter, null, SALON_FIELDS) }
+        val serviceRows = async(io) { listAll(SERVICES, filter, "created", SERVICE_FIELDS) }
+        val productRows = async(io) { listAll(PRODUCTS, filter, "created", PRODUCT_FIELDS) }
+        val photoRows = async(io) { listAll(PHOTOS, filter, "created", PHOTO_FIELDS) }
+        val salon = salonRows.await().firstOrNull()?.let(::parseSalon)
+        val services = serviceRows.await().map { o ->
             Remote(
                 o.getString("id"),
                 CatalogService(
@@ -648,7 +793,7 @@ class PocketBaseTestServer(
                 )
             )
         }
-        val products = listAll(PRODUCTS, filter, "created").map { o ->
+        val products = productRows.await().map { o ->
             Remote(
                 o.getString("id"),
                 CatalogProduct(
@@ -661,21 +806,22 @@ class PocketBaseTestServer(
                 )
             )
         }
-        val photos = listAll(PHOTOS, filter, "created").map { o ->
+        val photos = photoRows.await().map { o ->
             RemotePhoto(
                 id = o.getString("id"),
                 photo = CatalogPhoto(o.optString("localKey"), o.optString("caption"), o.optString("tag")),
-                fileName = o.optString("image")
+                fileName = o.optString("image"),
+                previewName = o.optString("apercu")
             )
         }
-        return ServerCatalog(ownerId, salon, services, products, photos)
+        ServerCatalog(ownerId, salon, services, products, photos)
     }
 
-    private fun listAll(collection: String, filter: String?, sort: String?): List<JSONObject> {
+    private fun listAll(collection: String, filter: String?, sort: String?, fields: String): List<JSONObject> {
         val result = mutableListOf<JSONObject>()
         var page = 1
         while (page <= MAX_PAGES) {
-            val query = StringBuilder("?perPage=200&page=$page&skipTotal=1")
+            val query = StringBuilder("?perPage=200&page=$page&skipTotal=1&fields=$fields")
             if (filter != null) query.append("&filter=").append(URLEncoder.encode(filter, "UTF-8"))
             if (sort != null) query.append("&sort=").append(URLEncoder.encode(sort, "UTF-8"))
             val json = request("GET", "/api/collections/$collection/records$query", null, auth = true)
@@ -689,7 +835,7 @@ class PocketBaseTestServer(
 
     // ---------- HTTP ----------
 
-    private suspend fun <T> runOnIo(block: () -> T): Result<T> = withContext(io) {
+    private suspend fun <T> runOnIo(block: suspend () -> T): Result<T> = withContext(io) {
         try {
             Result.success(block())
         } catch (e: CancellationException) {
@@ -700,6 +846,16 @@ class PocketBaseTestServer(
     }
 
     private fun request(method: String, path: String, body: JSONObject?, auth: Boolean): JSONObject {
+        val text = requestRaw(method, path, body, auth)
+        return if (text.isBlank()) JSONObject() else JSONObject(text)
+    }
+
+    /**
+     * Sends one request and returns the body of a 2xx answer. A read (GET) is tried again, a little
+     * later each time, when the network fails or the server is busy (429, 502, 503, 504). A write is
+     * never sent twice: it could have been done the first time.
+     */
+    private fun requestRaw(method: String, path: String, body: JSONObject?, auth: Boolean): String {
         val base = _state.value.serverUrl
         if (base.isEmpty()) throw IllegalStateException("no test server")
         val headers = mutableMapOf("Accept" to "application/json")
@@ -708,17 +864,24 @@ class PocketBaseTestServer(
             val t = token ?: throw TestServerException(401)
             headers["Authorization"] = t
         }
-        return parseResponse(transport.execute(method, base + path, headers, body?.toString(), timeoutMs), auth)
+        val retries = if (method == "GET") retryDelaysMs else emptyList()
+        var attempt = 0
+        while (true) {
+            val response = try {
+                transport.execute(method, base + path, headers, body?.toString(), timeoutMs)
+            } catch (e: IOException) {
+                if (e is TestServerException || attempt >= retries.size) throw e
+                null
+            }
+            if (response != null && (response.status !in RETRY_STATUSES || attempt >= retries.size)) {
+                return checkResponse(response, auth)
+            }
+            Thread.sleep(withJitter(retries[attempt]))
+            attempt++
+        }
     }
 
-    private fun requestMultipart(
-        path: String,
-        fields: Map<String, String>,
-        fileField: String,
-        fileName: String,
-        mimeType: String,
-        bytes: ByteArray
-    ): JSONObject {
+    private fun requestMultipart(path: String, fields: Map<String, String>, files: List<MultipartFile>): JSONObject {
         val base = _state.value.serverUrl
         if (base.isEmpty()) throw IllegalStateException("no test server")
         val t = token ?: throw TestServerException(401)
@@ -728,14 +891,13 @@ class PocketBaseTestServer(
             "Authorization" to t,
             "Content-Type" to "multipart/form-data; boundary=$boundary"
         )
-        val body = SalonCatalog.multipartBody(boundary, fields, fileField, fileName, mimeType, bytes)
-        return parseResponse(transport.executeBytes("POST", base + path, headers, body, timeoutMs * 3), auth = true)
+        val body = SalonCatalog.multipartBody(boundary, fields, files)
+        val text = checkResponse(transport.executeBytes("POST", base + path, headers, body, timeoutMs * 3), auth = true)
+        return if (text.isBlank()) JSONObject() else JSONObject(text)
     }
 
-    private fun parseResponse(response: TestServerResponse, auth: Boolean): JSONObject {
-        if (response.status in 200..299) {
-            return if (response.body.isBlank()) JSONObject() else JSONObject(response.body)
-        }
+    private fun checkResponse(response: TestServerResponse, auth: Boolean): String {
+        if (response.status in 200..299) return response.body
         if (auth && response.status == 401) signOut()
         val data = try { JSONObject(response.body).optJSONObject("data") } catch (_: Exception) { null }
         val field = data?.keys()?.asSequence()?.firstOrNull()
@@ -756,3 +918,63 @@ data class ServerMapPlan(
     val styleJson: String?,
     val tilesInstalled: Boolean
 )
+
+/** One page of the customers' salon list. */
+data class SalonsPage(val salons: List<ServerSalon>, val page: Int, val hasMore: Boolean)
+
+/** One write of a grouped request ([body] null for a deletion). */
+private data class BatchWrite(val method: String, val url: String, val body: JSONObject?)
+
+/**
+ * Keeps the map's list on the phone, with the version the server gave for it. Two lists: the
+ * public one and the one with addresses and phones (signed in), which is erased at sign-out.
+ */
+interface MapListCache {
+    /** (version, list as JSON) or null. */
+    fun load(key: String): Pair<String, String>?
+    fun save(key: String, version: String, json: String)
+    fun clearContacts()
+    fun clearAll()
+}
+
+/** [MapListCache] in the app's private cache folder (Android may empty it when space runs out). */
+class FileMapListCache(context: Context) : MapListCache {
+    private val dir = java.io.File(context.cacheDir, "carte_liste")
+
+    private fun file(key: String): java.io.File {
+        val name = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(32)
+        val kind = if (key.endsWith("|contacts")) "contacts" else "public"
+        return java.io.File(dir, "$kind-$name.json")
+    }
+
+    override fun load(key: String): Pair<String, String>? = try {
+        val f = file(key)
+        if (!f.isFile) null else {
+            val text = f.readText()
+            val cut = text.indexOf('\n')
+            if (cut <= 0) null else text.substring(0, cut) to text.substring(cut + 1)
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    override fun save(key: String, version: String, json: String) {
+        try {
+            dir.mkdirs()
+            val target = file(key)
+            val tmp = java.io.File(dir, target.name + ".tmp")
+            tmp.writeText(version.replace('\n', ' ') + "\n" + json)
+            tmp.renameTo(target)
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun clearContacts() {
+        dir.listFiles()?.filter { it.name.startsWith("contacts-") }?.forEach { it.delete() }
+    }
+
+    override fun clearAll() {
+        dir.listFiles()?.forEach { it.delete() }
+    }
+}
