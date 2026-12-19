@@ -27,8 +27,44 @@ data class SalonInfo(
     val phone: String = "",
     val openingHours: String = "",
     val workingDays: String = "",
-    val bookingOpen: Boolean = false
+    val bookingOpen: Boolean = false,
+    /** Activity of the validated request (ProActivityType code, "HAIR_SALON"…): the map icon. */
+    val activity: String = "",
+    /** Where the salon is, set by the professional; null: not on the map. */
+    val position: SalonPosition? = null
 )
+
+/** GPS position of a salon or shop, in decimal degrees. */
+data class SalonPosition(val latitude: Double, val longitude: Double) {
+    companion object {
+        private val NUMBER = Regex("-?\\d{1,3}(?:[.,]\\d+)?")
+
+        /** Rounded to 6 decimals (about 10 cm) and inside Algeria, or null. */
+        fun of(latitude: Double, longitude: Double): SalonPosition? {
+            if (latitude.isNaN() || longitude.isNaN()) return null
+            if (!GeoMath.isInAlgeria(latitude, longitude)) return null
+            return SalonPosition(round6(latitude), round6(longitude))
+        }
+
+        /**
+         * Coordinates typed or pasted by the professional: "35.6971, -0.6308", "35,6971 -0,6308",
+         * or a map link that holds them. Latitude and longitude typed the wrong way round are put
+         * back in order. Null when no point in Algeria is found.
+         */
+        fun parse(text: String?): SalonPosition? {
+            if (text.isNullOrBlank()) return null
+            val numbers = NUMBER.findAll(text).mapNotNull { it.value.replace(',', '.').toDoubleOrNull() }.toList()
+            for (i in 0 until numbers.size - 1) {
+                val a = numbers[i]
+                val b = numbers[i + 1]
+                (of(a, b) ?: of(b, a))?.let { return it }
+            }
+            return null
+        }
+
+        private fun round6(value: Double): Double = Math.round(value * 1_000_000.0) / 1_000_000.0
+    }
+}
 
 data class CatalogService(
     val localKey: String,
@@ -119,6 +155,11 @@ object SalonCatalog {
 
     fun isValidKey(key: String): Boolean = KEY_PATTERN.matches(key)
 
+    private val ACTIVITY_PATTERN = Regex("^[A-Z_]{1,40}$")
+
+    /** An activity code as the server keeps it ("HAIR_SALON"). */
+    fun isActivityCode(code: String): Boolean = ACTIVITY_PATTERN.matches(code)
+
     /**
      * Items only on the phone are created, items that differ are updated, items only on the
      * server are deleted. When the server holds the same key twice, the extra copies are deleted.
@@ -159,8 +200,14 @@ object SalonCatalog {
     fun serviceIdFromKey(key: String): Int? =
         key.takeIf { it.startsWith(SERVICE_PREFIX) }?.removePrefix(SERVICE_PREFIX)?.toIntOrNull()?.takeIf { it > 0 }
 
-    fun salonFromProfile(profile: ProProfileEntity): SalonInfo = SalonInfo(
+    fun salonFromProfile(
+        profile: ProProfileEntity,
+        activity: String = "",
+        position: SalonPosition? = null
+    ): SalonInfo = SalonInfo(
         kind = SalonKind.PROFESSIONAL,
+        activity = activity,
+        position = position,
         name = profile.nameFr.trim().take(120),
         wilayaCode = profile.wilayaCode.coerceIn(1, 58),
         communeName = profile.communeName.trim().take(80),
@@ -171,8 +218,14 @@ object SalonCatalog {
         bookingOpen = profile.isBookingOpen
     )
 
-    fun shopFromRecord(record: ProApplicationRecord, communeName: String): SalonInfo = SalonInfo(
+    fun shopFromRecord(
+        record: ProApplicationRecord,
+        communeName: String,
+        position: SalonPosition? = null
+    ): SalonInfo = SalonInfo(
         kind = SalonKind.MERCHANT,
+        activity = record.draft.activityType?.code.orEmpty(),
+        position = position,
         name = record.draft.businessName.trim().take(120),
         wilayaCode = record.draft.wilayaCode.coerceIn(1, 58),
         communeName = communeName.trim().take(80),

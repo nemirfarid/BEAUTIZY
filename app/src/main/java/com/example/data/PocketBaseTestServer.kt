@@ -309,7 +309,9 @@ class PocketBaseTestServer(
         /** Only the columns the app reads (the server sends nothing else). */
         const val APPLICATION_FIELDS = "id,applicant,requestedRole,activityType,businessName,contactName,phone," +
             "wilayaCode,communeCode,address,tradeRegisterNumber,message,status,decisionReason,created,decidedAt"
-        const val SALON_FIELDS = "id,owner,kind,name,wilayaCode,communeName,address,phone,openingHours,workingDays,bookingOpen"
+        const val SALON_FIELDS = "id,owner,kind,name,wilayaCode,communeName,address,phone,openingHours,workingDays,bookingOpen,activity,latitude,longitude"
+        /** The public map of salons: no address, no phone. */
+        const val SALON_MAP_FIELDS = "id,owner,kind,name,wilayaCode,communeName,activity,latitude,longitude"
         const val SERVICE_FIELDS = "id,localKey,nameFr,nameAr,durationMinutes,priceDzd,available"
         const val PRODUCT_FIELDS = "id,localKey,nameFr,nameAr,brand,salePriceDzd,inStock"
         const val PHOTO_FIELDS = "id,localKey,caption,tag,image,apercu"
@@ -329,6 +331,7 @@ class PocketBaseTestServer(
         private const val MAX_PAGES = 20
         const val ESTABLISHMENTS = "etablissements"
         const val ESTABLISHMENTS_MAP = "etablissementsCarte"
+        const val SALONS_MAP = "salonsCarte"
         private const val MAP_PAGE_SIZE = 1000
         private const val MAX_MAP_PAGES = 100
 
@@ -375,6 +378,10 @@ class PocketBaseTestServer(
             .put("openingHours", info.openingHours)
             .put("workingDays", info.workingDays)
             .put("bookingOpen", info.bookingOpen)
+            .put("activity", info.activity)
+            // 0 = no position: the salon is not on the map.
+            .put("latitude", info.position?.latitude ?: 0.0)
+            .put("longitude", info.position?.longitude ?: 0.0)
 
         fun servicePayload(item: CatalogService): JSONObject = JSONObject()
             .put("nameFr", item.nameFr)
@@ -402,9 +409,31 @@ class PocketBaseTestServer(
                 phone = o.optString("phone"),
                 openingHours = o.optString("openingHours"),
                 workingDays = o.optString("workingDays"),
-                bookingOpen = o.optBoolean("bookingOpen")
+                bookingOpen = o.optBoolean("bookingOpen"),
+                activity = o.optString("activity").takeIf { SalonCatalog.isActivityCode(it) }.orEmpty(),
+                position = SalonPosition.of(o.optDouble("latitude", Double.NaN), o.optDouble("longitude", Double.NaN))
             )
         )
+
+        /** A validated salon with a position → a map place (null without a usable position). */
+        fun parseSalonPlace(o: JSONObject): MapPlace? {
+            val salon = parseSalon(o)
+            val position = salon.info.position ?: return null
+            if (salon.id.isBlank() || salon.info.name.isBlank()) return null
+            return MapPlace(
+                id = "salon_" + salon.id,
+                name = salon.info.name,
+                activity = MapActivity.fromProActivity(salon.info.activity, salon.info.kind),
+                activityLabel = "",
+                wilayaCode = salon.info.wilayaCode.takeIf { it in 1..58 },
+                commune = salon.info.communeName,
+                address = salon.info.address,
+                phone = salon.info.phone,
+                latitude = position.latitude,
+                longitude = position.longitude,
+                serverSalon = salon
+            )
+        }
     }
 
     private var token: String?
@@ -650,6 +679,28 @@ class PocketBaseTestServer(
         }
         if (complete && version != null) mapCache?.save(cacheKey, version, raw.toString())
         ServerEstablishments(places, withContacts = signedIn, complete = complete)
+    }
+
+    /**
+     * Salons and shops of validated professionals that have a position, for the map. Signed in:
+     * the full records (address and phone included). Not signed in: the public map, without them.
+     */
+    suspend fun listSalonPlaces(): Result<List<MapPlace>> = runOnIo {
+        val signedIn = token != null
+        val collection = if (signedIn) SALONS else SALONS_MAP
+        val fields = if (signedIn) SALON_FIELDS else SALON_MAP_FIELDS
+        val filter = URLEncoder.encode("latitude != 0 && longitude != 0", "UTF-8")
+        val places = mutableListOf<MapPlace>()
+        var page = 1
+        while (page <= MAX_MAP_PAGES) {
+            val path = "/api/collections/$collection/records?perPage=$MAP_PAGE_SIZE&page=$page&skipTotal=1" +
+                "&fields=$fields&filter=$filter"
+            val items = request("GET", path, null, auth = signedIn).optJSONArray("items") ?: break
+            for (i in 0 until items.length()) parseSalonPlace(items.getJSONObject(i))?.let { places += it }
+            if (items.length() < MAP_PAGE_SIZE) break
+            page++
+        }
+        places
     }
 
     /** One professional's salon, services, products and photos. */

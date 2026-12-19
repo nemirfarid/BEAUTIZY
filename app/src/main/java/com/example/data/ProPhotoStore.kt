@@ -195,3 +195,29 @@ class CatalogDeviceFlags(context: Context) {
 
     private fun key(serverUrl: String, uid: String) = "ready|$serverUrl|$uid"
 }
+
+/**
+ * The GPS position of the professional's salon (or shop), kept on the phone for each account and
+ * sent to the test server with the salon. Nothing is kept for an account that never set one.
+ */
+class SalonPositionStore(context: Context) {
+    private val prefs = context.getSharedPreferences("beautizy_salon_position", Context.MODE_PRIVATE)
+
+    fun get(uid: String): SalonPosition? {
+        if (uid.isBlank()) return null
+        val lat = prefs.getString("lat|$uid", null)?.toDoubleOrNull() ?: return null
+        val lon = prefs.getString("lon|$uid", null)?.toDoubleOrNull() ?: return null
+        return SalonPosition.of(lat, lon)
+    }
+
+    fun set(uid: String, position: SalonPosition?) {
+        if (uid.isBlank()) return
+        val edit = prefs.edit()
+        if (position == null) {
+            edit.remove("lat|$uid").remove("lon|$uid")
+        } else {
+            edit.putString("lat|$uid", position.latitude.toString()).putString("lon|$uid", position.longitude.toString())
+        }
+        edit.apply()
+    }
+}

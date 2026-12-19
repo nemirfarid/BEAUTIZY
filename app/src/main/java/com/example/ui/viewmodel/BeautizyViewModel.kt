@@ -89,6 +89,8 @@ import com.example.data.FileMapListCache
 import com.example.data.RetryBackoff
 import com.example.data.ErrorReports
 import com.example.data.SalonCatalog
+import com.example.data.SalonPositionStore
+import com.example.data.SalonPosition
 import com.example.data.SalonKind
 import com.example.data.ServerCatalog
 import com.example.data.ServerSalon
@@ -894,6 +896,65 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     private val photoStore = ProPhotoStore(application)
     private val catalogFlags = CatalogDeviceFlags(application)
+    private val salonPositions = SalonPositionStore(application)
+
+    /** Bumped each time the salon position kept on this phone changes. */
+    private val _salonPositionVersion = MutableStateFlow(0)
+
+    private fun salonPositionFlow(uid: String): kotlinx.coroutines.flow.Flow<SalonPosition?> =
+        _salonPositionVersion.map { salonPositions.get(uid) }.distinctUntilChanged()
+
+    /** The position of the signed-in professional's salon (or shop), as kept on this phone. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val ownSalonPosition: StateFlow<SalonPosition?> by lazy {
+        _currentFirebaseUid.flatMapLatest { uid ->
+            if (uid.isNullOrBlank()) flowOf(null) else salonPositionFlow(uid)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }
+
+    /**
+     * Puts the salon (or shop) at this position on the map. The point is checked again here: a
+     * position outside Algeria is refused.
+     */
+    fun setSalonPosition(latitude: Double, longitude: Double): Boolean {
+        val uid = currentOwnerUid()
+        val position = SalonPosition.of(latitude, longitude)
+        if (uid.isBlank() || position == null) {
+            showFeedback(
+                pickLang(
+                    "Cette position n'est pas en Algérie. Vérifiez les chiffres.",
+                    "هذا الموقع ليس في الجزائر. تحقق من الأرقام.",
+                    "This position is not in Algeria. Check the numbers."
+                )
+            )
+            return false
+        }
+        salonPositions.set(uid, position)
+        _salonPositionVersion.value = _salonPositionVersion.value + 1
+        showFeedback(
+            pickLang(
+                "Position du salon enregistrée. Il apparaîtra sur la carte.",
+                "تم حفظ موقع الصالون. سيظهر على الخريطة.",
+                "Salon position saved. It will show on the map."
+            )
+        )
+        return true
+    }
+
+    /** Takes the salon off the map. */
+    fun clearSalonPosition() {
+        val uid = currentOwnerUid()
+        if (uid.isBlank()) return
+        salonPositions.set(uid, null)
+        _salonPositionVersion.value = _salonPositionVersion.value + 1
+        showFeedback(
+            pickLang(
+                "Position retirée : le salon n'est plus sur la carte.",
+                "تمت إزالة الموقع: لم يعد الصالون على الخريطة.",
+                "Position removed: the salon is no longer on the map."
+            )
+        )
+    }
 
     /** Where sending the salon to the test server stands; null when nothing is sent. */
     sealed interface CatalogPublishStatus {
@@ -986,11 +1047,16 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         SalonKind.PROFESSIONAL -> combine(
             dao.getProProfileById(target.establishmentId),
             dao.getCustomProServices(),
-            dao.getProGalleryForEstablishment(target.uid, target.establishmentId)
-        ) { profile, services, gallery ->
+            dao.getProGalleryForEstablishment(target.uid, target.establishmentId),
+            salonPositionFlow(target.uid)
+        ) { profile, services, gallery, position ->
             profile?.let {
                 LocalCatalog(
-                    salon = SalonCatalog.salonFromProfile(it),
+                    salon = SalonCatalog.salonFromProfile(
+                        it,
+                        activity = target.record.draft.activityType?.code.orEmpty(),
+                        position = position
+                    ),
                     services = SalonCatalog.servicesFrom(services.filter { row -> row.establishmentId == target.establishmentId }),
                     photos = SalonCatalog.photosFrom(gallery)
                 )
@@ -999,9 +1065,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         SalonKind.MERCHANT -> {
             val communeName = AlgeriaGeoData.getCommunesForWilaya(target.record.draft.wilayaCode)
                 .find { it.code == target.record.draft.communeCode }?.nameFr.orEmpty()
-            dao.getShopProducts(target.uid, target.shopId).map { rows ->
+            combine(dao.getShopProducts(target.uid, target.shopId), salonPositionFlow(target.uid)) { rows, position ->
                 LocalCatalog(
-                    salon = SalonCatalog.shopFromRecord(target.record, communeName),
+                    salon = SalonCatalog.shopFromRecord(target.record, communeName, position),
                     products = SalonCatalog.productsFrom(rows)
                 )
             }
@@ -1017,6 +1083,13 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     private suspend fun restoreCatalog(server: PocketBaseTestServer, target: CatalogTarget): Int? {
         val remote = server.fetchCatalog(target.uid).getOrNull() ?: return null
         var added = 0
+        // The salon's position, set on the phone used before.
+        val remotePosition = remote.salon?.info?.position
+        if (remotePosition != null && salonPositions.get(target.uid) == null) {
+            salonPositions.set(target.uid, remotePosition)
+            _salonPositionVersion.value = _salonPositionVersion.value + 1
+            added++
+        }
         when (target.kind) {
             SalonKind.PROFESSIONAL -> {
                 val est = target.establishmentId
@@ -1313,11 +1386,15 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             )
             val result = server.listEstablishments()
             val list = result.getOrNull()
-            _beautyMap.value = if (list != null && list.places.isNotEmpty()) {
+            // Validated professionals who set the position of their salon (an older server has none).
+            val salonPlaces = server.listSalonPlaces().getOrNull().orEmpty()
+            val places = list?.places.orEmpty() + salonPlaces
+            _beautyMap.value = if (places.isNotEmpty()) {
                 _beautyMap.value.copy(
-                    loading = false, places = list.places, source = MapSource.SERVER,
-                    serverContacts = list.withContacts, serverFailed = false, serverEmpty = false,
-                    truncated = !list.complete
+                    loading = false, places = places, source = MapSource.SERVER,
+                    serverContacts = list?.withContacts ?: (server.state.value.user != null),
+                    serverFailed = false, serverEmpty = false,
+                    truncated = list?.complete == false
                 )
             } else {
                 _beautyMap.value.copy(
@@ -1362,6 +1439,11 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     /** Opens the full page of a demo salon from its pin. */
     fun openMapPlaceDetail(place: MapPlace) {
+        place.serverSalon?.let { salon ->
+            // A salon's page needs an account: without one, the list explains how to sign in.
+            if (testServer?.state?.value?.user == null) openServerSalons() else openServerSalon(salon)
+            return
+        }
         val id = place.catalogEstablishmentId ?: return
         openEstablishmentDetail(id)
     }

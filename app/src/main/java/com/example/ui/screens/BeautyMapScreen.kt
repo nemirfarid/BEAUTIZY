@@ -357,7 +357,9 @@ fun BeautyMapScreen(
                         onClose = { onSelect(null) },
                         onCall = { dial(context, selected.phone) },
                         onDirections = { openDirections(context, selected) },
-                        onOpenDetail = selected.catalogEstablishmentId?.let { { onOpenDetail(selected) } }
+                        onOpenDetail = if (selected.catalogEstablishmentId != null || selected.serverSalon != null) {
+                            { onOpenDetail(selected) }
+                        } else null
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1085,7 +1087,7 @@ private fun pinBitmap(activity: MapActivity, painter: Painter, density: Density,
 
 // ---------- Phone position, calls and directions ----------
 
-private fun hasLocationPermission(context: Context): Boolean =
+internal fun hasLocationPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
@@ -1094,7 +1096,7 @@ private fun hasLocationPermission(context: Context): Boolean =
  * app). The position stays on the phone. Returns false when location is turned off.
  */
 @SuppressLint("MissingPermission")
-private fun requestPhonePosition(context: Context, onResult: (Location?) -> Unit): Boolean {
+internal fun requestPhonePosition(context: Context, onResult: (Location?) -> Unit): Boolean {
     if (!hasLocationPermission(context)) return false
     val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
     val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER).filter {

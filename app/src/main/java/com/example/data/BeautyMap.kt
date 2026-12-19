@@ -38,6 +38,19 @@ enum class MapActivity(
     companion object {
         fun fromCode(code: String?): MapActivity = entries.firstOrNull { it.code == code } ?: AUTRE
 
+        /** Activity of a validated request (ProActivityType code) → map activity. */
+        fun fromProActivity(code: String?, kind: SalonKind = SalonKind.PROFESSIONAL): MapActivity =
+            when (ProActivityType.fromCode(code)) {
+                ProActivityType.HAIR_SALON -> COIFFURE
+                ProActivityType.BARBER -> BARBIER
+                ProActivityType.BEAUTY_INSTITUTE, ProActivityType.HOME_BEAUTICIAN -> ESTHETIQUE
+                ProActivityType.NAIL_BAR -> ONGLERIE
+                ProActivityType.SPA_HAMMAM -> HAMMAM_SPA
+                ProActivityType.MAKEUP_ARTIST -> MAQUILLAGE
+                ProActivityType.COSMETICS_SHOP, ProActivityType.PERFUMERY, ProActivityType.BEAUTY_WHOLESALER -> COSMETIQUES
+                null -> if (kind == SalonKind.MERCHANT) COSMETIQUES else AUTRE
+            }
+
         /** Category of the demo catalogue → activity. */
         fun fromCategoryId(categoryId: String?): MapActivity = when (categoryId) {
             "cat_coiffure" -> COIFFURE
@@ -88,7 +101,9 @@ data class MapPlace(
     val longitude: Double,
     val isDemo: Boolean = false,
     /** Id of the demo catalogue's establishment, to open its full page. */
-    val catalogEstablishmentId: String? = null
+    val catalogEstablishmentId: String? = null,
+    /** A validated professional's salon of the test server, to open its page. */
+    val serverSalon: ServerSalon? = null
 )
 
 /** Text helpers: accents, case and spacing do not matter when comparing names. */

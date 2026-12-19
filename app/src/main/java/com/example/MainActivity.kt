@@ -73,6 +73,7 @@ import com.example.ui.factory.PremiumNavItem
 import com.example.ui.factory.PremiumNavigationRail
 import com.example.ui.screens.AdminModerationScreen
 import com.example.ui.screens.CatalogPublishBanner
+import com.example.ui.screens.SalonPositionCard
 import com.example.ui.screens.ServerSalonDetailScreen
 import com.example.ui.screens.ServerSalonsScreen
 import com.example.ui.screens.BeautyMapScreen
@@ -145,6 +146,7 @@ fun BeautizyAppRoot(
     val testServerState = viewModel.testServerState?.collectAsStateWithLifecycle()?.value
     val ownShopName by viewModel.ownShopName.collectAsStateWithLifecycle()
     val catalogPublishStatus by viewModel.catalogPublishStatus.collectAsStateWithLifecycle()
+    val ownSalonPosition by viewModel.ownSalonPosition.collectAsStateWithLifecycle()
     val serverSalons by viewModel.serverSalons.collectAsStateWithLifecycle()
     val serverSalonDetail by viewModel.serverSalonDetail.collectAsStateWithLifecycle()
     val beautyMap by viewModel.beautyMap.collectAsStateWithLifecycle()
@@ -223,6 +225,14 @@ fun BeautizyAppRoot(
                 sentAtMillis = (publishStatus as? BeautizyViewModel.CatalogPublishStatus.Sent)?.atMillis,
                 failed = publishStatus is BeautizyViewModel.CatalogPublishStatus.Failed,
                 onRetry = { viewModel.retryCatalogPublish() }
+            )
+            // Without a position, the salon is not on the customers' map.
+            SalonPositionCard(
+                strings = strings,
+                position = ownSalonPosition,
+                onSave = { lat, lon -> viewModel.setSalonPosition(lat, lon) },
+                onClear = { viewModel.clearSalonPosition() },
+                onProblem = { viewModel.showFeedback(it) }
             )
         }
     }

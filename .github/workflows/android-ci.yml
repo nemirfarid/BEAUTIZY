@@ -176,6 +176,7 @@ jobs:
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:8090/api/health >/dev/null && break; sleep 1; done
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/pro_applications_contract.mjs || { cat pb.log; exit 1; }
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/salon_catalog_contract.mjs || { cat pb.log; exit 1; }
+          PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/salon_position_contract.mjs || { cat pb.log; exit 1; }
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/etablissements_contract.mjs || { cat pb.log; exit 1; }
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/charge_contract.mjs || { cat pb.log; exit 1; }
       - name: Street map of Algeria (style, fonts, icons, pmtiles tool)
