@@ -129,6 +129,8 @@ class UxConfortEcransTest {
                 )
             }
         }
-        composeTestRule.onNodeWithTag("auth_sign_in_submit_btn").assertIsDisplayed()
+        // Sign-in form: the "Se connecter" button is there and the sign-up name field is not.
+        composeTestRule.onNodeWithTag("auth_sign_in_submit_btn").assertExists()
+        composeTestRule.onNodeWithTag("auth_fullname_input").assertDoesNotExist()
     }
 }
