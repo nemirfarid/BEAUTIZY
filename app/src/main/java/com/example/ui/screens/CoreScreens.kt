@@ -577,7 +577,7 @@ fun HomeScreen(
                             border = BorderStroke(0.8.dp, goldAccent.copy(alpha = 0.65f))
                         ) {
                             Text(
-                                text = strings.pick("MAISON ÉDITORIALE • DZ", "الدار التحريرية • الجزائر", "EDITORIAL HOUSE • DZ"),
+                                text = strings.pick("SALONS DE BEAUTÉ • DZ", "صالونات التجميل • الجزائر", "BEAUTY SALONS • DZ"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = goldAccent,
                                 fontWeight = FontWeight.Bold,
@@ -709,7 +709,7 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${strings.wilayas58Subtitle} (${AlgeriaGeoData.totalOfficialCommunesCount} APC)",
+                                    text = "${strings.wilayas58Subtitle} • ${AlgeriaGeoData.totalOfficialCommunesCount} ${strings.officialCommunesCountLabel}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.accentGoldInk,
                                     fontWeight = FontWeight.Medium
@@ -762,7 +762,7 @@ fun HomeScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PremiumSectionHeader(
-                    eyebrow = strings.pick("RITUELS & SOINS", "طقوس العناية", "SALON RITUALS"),
+                    eyebrow = strings.pick("SOINS", "العناية", "TREATMENTS"),
                     title = strings.categoriesTitle,
                     actionLabel = strings.seeAllBtn,
                     actionTestTag = "see_all_categories_btn",
@@ -787,7 +787,7 @@ fun HomeScreen(
         // 9. Establishments in Selected Wilaya
         item {
             PremiumSectionHeader(
-                eyebrow = strings.pick("ADRESSES VÉRIFIÉES", "عناوين مختارة", "CURATED MAISONS"),
+                eyebrow = strings.pick("ADRESSES VÉRIFIÉES", "عناوين موثقة", "VERIFIED ADDRESSES"),
                 title = "${strings.nearbyEstablishmentsTitle} (${strings.pick(currentWilaya.nameFr, currentWilaya.nameAr, currentWilaya.nameEn)})",
                 subtitle = strings.pick(
                     "Sélection d'établissements de démonstration",
@@ -815,7 +815,7 @@ fun HomeScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PremiumSectionHeader(
-                    eyebrow = strings.pick("TALENTS SIGNATURE", "نخبة الخبراء", "MASTER ARTISTS"),
+                    eyebrow = strings.pick("LES PROS", "الخبراء", "THE PROS"),
                     title = strings.featuredStylistsTitle,
                     subtitle = strings.pick(
                         "Profils experts de démonstration",
@@ -843,16 +843,16 @@ fun HomeScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PremiumSectionHeader(
-                    eyebrow = strings.pick("ÉDITION STUDIO", "إصدار الاستوديو", "STUDIO EDITION"),
+                    eyebrow = strings.pick("À LA UNE", "مختارات", "HIGHLIGHTS"),
                     title = strings.pick(
-                        "Sélections Beauty Luxury",
-                        "مختارات الجمال الفاخر",
-                        "Beauty Luxury Highlights"
+                        "Nos sélections",
+                        "مختاراتنا",
+                        "Our picks"
                     ),
                     subtitle = strings.pick(
-                        "Offres & éditions de démonstration en DZD",
-                        "عروض وإصدارات تجريبية بالدينار الجزائري",
-                        "Curated demo editions priced in DZD"
+                        "Offres de démonstration, prix en dinars",
+                        "عروض تجريبية بالدينار الجزائري",
+                        "Demo offers, prices in DZD"
                     ),
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
@@ -965,7 +965,7 @@ fun HomeScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PremiumSectionHeader(
-                    eyebrow = strings.pick("BOUTIQUE COUTURE", "المتجر الفاخر", "COUTURE BOUTIQUE"),
+                    eyebrow = strings.pick("BOUTIQUE", "المتجر", "SHOP"),
                     title = strings.pick(
                         "7 Univers Boutique Beauté",
                         "7 فئات الجمال الفاخر",
@@ -1036,8 +1036,8 @@ fun HomeScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PremiumSectionHeader(
-                    eyebrow = strings.pick("ICÔNES BEAUTÉ", "الأكثر شهرة", "BEAUTY ICONS"),
-                    title = strings.pick("Produits Populaires", "المنتجات الأكثر طلباً", "Popular Products"),
+                    eyebrow = strings.pick("LES PLUS DEMANDÉS", "الأكثر طلباً", "MOST WANTED"),
+                    title = strings.pick("Produits populaires", "منتجات مطلوبة", "Popular products"),
                     actionLabel = strings.seeAllBtn,
                     onActionClick = { onOpenProductCategory("pcat_all") },
                     modifier = Modifier.padding(horizontal = 16.dp)
@@ -1065,8 +1065,8 @@ fun HomeScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PremiumSectionHeader(
-                    eyebrow = strings.pick("NOUVELLES ARRIVÉES", "إصدارات جديدة", "NEW EDITION"),
-                    title = strings.pick("Nouveautés Boutique", "أحدث الإصدارات", "New Arrivals"),
+                    eyebrow = strings.pick("NOUVEAU", "جديد", "NEW"),
+                    title = strings.pick("Nouveautés de la boutique", "جديد المتجر", "New in the shop"),
                     subtitle = strings.pick(
                         "Dernières créations de démonstration ajoutées",
                         "أحدث المنتجات التجريبية المضافة",
@@ -1100,7 +1100,7 @@ fun HomeScreen(
         if (otherEstablishments.isNotEmpty()) {
             item {
                 PremiumSectionHeader(
-                    eyebrow = strings.pick("ALGÉRIE 58 WILAYAS", "58 ولاية", "NATIONAL SELECTION"),
+                    eyebrow = strings.pick("PARTOUT EN ALGÉRIE", "في كل الجزائر", "ACROSS ALGERIA"),
                     title = strings.nationalEstablishmentsTitle,
                     actionLabel = strings.reopenOnboardingLabel,
                     actionTestTag = "reopen_onboarding_link",
@@ -1375,7 +1375,7 @@ fun ExploreScreen(
             items(featuredWilayaFilters) { wCode ->
                 val isSelected = filterByWilayaCode == wCode
                 val label = if (wCode == null) {
-                    strings.pick("58 Wilayas", "58 ولاية", "All 58 Wilayas")
+                    strings.pick("Toutes les wilayas", "كل الولايات", "All wilayas")
                 } else {
                     val w = AlgeriaGeoData.getWilayaByCode(wCode)
                     "${w.codeStr} - ${strings.pick(w.nameFr, w.nameAr, w.nameEn)}"
@@ -1542,7 +1542,7 @@ fun WilayaCommunePickerScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${strings.wilayas58Subtitle} (${AlgeriaGeoData.totalVerifiedEmbeddedCommunes} ${strings.verifiedOfficialTag})",
+                        text = "${strings.wilayas58Subtitle} • ${AlgeriaGeoData.totalVerifiedEmbeddedCommunes} ${strings.officialCommunesCountLabel}",
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.accentGoldInk,
                         fontWeight = FontWeight.Bold
@@ -1596,7 +1596,7 @@ fun WilayaCommunePickerScreen(
             item {
                 PremiumFilterChip(
                     selected = filterMode == "UNVERIFIED",
-                    label = strings.pick("Non vérifiées / Manquantes", "غير موثقة / ناقصة", "Unverified / Missing"),
+                    label = strings.pick("Noms à vérifier", "أسماء قيد التحقق", "Names to check"),
                     onClick = { filterMode = "UNVERIFIED" },
                     modifier = Modifier.testTag("communes_unverified_only_chip")
                 )
@@ -1729,7 +1729,7 @@ fun WilayaCommunePickerScreen(
                                                 commune.verifiedDate
                                             ).joinToString(" • ")
                                         } else {
-                                            "${strings.pendingRegistryTag} • ${commune.verificationState.name}"
+                                            strings.pendingRegistryTag
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (commune.isVerifiedOfficial) colors.statusSuccess else colors.statusWarning

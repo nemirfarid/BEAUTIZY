@@ -105,9 +105,9 @@ fun FirestoreSalonSearchBar(
                 value = searchQuery,
                 onValueChange = onSearchQueryChange,
                 placeholder = strings.pick(
-                    "Nom du salon, commune ou wilaya (01-58)...",
-                    "اسم الصالون، البلدية أو الولاية (01-58)...",
-                    "Salon name, city or wilaya (01-58)..."
+                    "Nom du salon, commune ou wilaya…",
+                    "اسم الصالون، البلدية أو الولاية…",
+                    "Salon name, commune or wilaya…"
                 ),
                 clearContentDescription = strings.pick(
                     "Effacer la recherche",
@@ -140,15 +140,15 @@ fun FirestoreSalonSearchBar(
                     Icon(
                         imageVector = Icons.Default.LocationOn,
                         contentDescription = strings.pick(
-                            "Choisir parmi les 58 wilayas",
-                            "اختر من بين 58 ولاية",
-                            "Choose from 58 wilayas"
+                            "Choisir une wilaya",
+                            "اختيار الولاية",
+                            "Choose a wilaya"
                         ),
                         tint = if (selectedWilaya != null) colors.onGoldCta else colors.accentGoldInk,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = selectedWilaya?.codeStr ?: "58",
+                        text = selectedWilaya?.codeStr ?: "DZ",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = if (selectedWilaya != null) colors.onGoldCta else colors.inkPrimary
@@ -165,7 +165,7 @@ fun FirestoreSalonSearchBar(
                 PremiumFilterChip(
                     selected = selectedWilayaCode == null,
                     onClick = { onWilayaSelected(null) },
-                    label = strings.pick("58 Wilayas", "58 ولاية", "All 58 Wilayas"),
+                    label = strings.pick("Toutes les wilayas", "كل الولايات", "All wilayas"),
                     modifier = Modifier.testTag("firestore_wilaya_chip_all")
                 )
             }
@@ -187,7 +187,7 @@ fun FirestoreSalonSearchBar(
                 PremiumFilterChip(
                     selected = false,
                     onClick = { showWilayaSheet = true },
-                    label = strings.pick("Toutes (58)...", "كل الولايات...", "More (58)..."),
+                    label = strings.pick("Autres wilayas…", "ولايات أخرى…", "More wilayas…"),
                     leadingIcon = Icons.Default.Tune,
                     modifier = Modifier.testTag("firestore_wilaya_more_chip")
                 )
@@ -204,7 +204,7 @@ fun FirestoreSalonSearchBar(
                 val territorySummary = if (selectedWilaya != null) {
                     "${selectedWilaya.codeStr} - ${strings.pick(selectedWilaya.nameFr, selectedWilaya.nameAr, selectedWilaya.nameEn)}"
                 } else {
-                    strings.pick("58 Wilayas", "58 ولاية", "58 Wilayas")
+                    strings.pick("Toutes les wilayas", "كل الولايات", "All wilayas")
                 }
                 val combinedFilterSummary = if (!extraFilterSummary.isNullOrBlank()) {
                     "$territorySummary • $extraFilterSummary"
@@ -315,9 +315,9 @@ private fun All58WilayasPickerSheet(
         ) {
             Text(
                 text = strings.pick(
-                    "Rechercher dans les 58 Wilayas",
-                    "البحث في 58 ولاية جزائرية",
-                    "Search across 58 Algerian Wilayas"
+                    "Choisissez votre wilaya",
+                    "اختاروا ولايتكم",
+                    "Choose your wilaya"
                 ),
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.inkPrimary,
@@ -355,9 +355,9 @@ private fun All58WilayasPickerSheet(
                 ) {
                     Text(
                         text = strings.pick(
-                            "Toutes les 58 Wilayas d'Algérie",
-                            "جميع الولايات الجزائرية (58 ولاية)",
-                            "All 58 Algerian Wilayas"
+                            "Toutes les wilayas",
+                            "كل الولايات",
+                            "All wilayas"
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
