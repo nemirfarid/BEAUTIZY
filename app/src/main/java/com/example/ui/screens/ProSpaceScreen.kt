@@ -1362,7 +1362,10 @@ private fun ProRescheduleDialog(
     onSave: (String, String, String) -> Unit
 ) {
     val colors = LocalDzDesignTokens.current.colors
-    val dateChoices = remember(strings.langCode) { BookingDates.upcoming(strings.langCode) }
+    // Real days from the phone's date (the list used to be fixed days that had passed).
+    val dateChoices = remember(appointment.id, strings.langCode) {
+        BookingDates.rescheduleChoices(appointment.dateLabel, BookingDates.upcoming(strings.langCode))
+    }
     val timeChoices = listOf("09:30", "11:00", "14:00", "15:30", "17:00", "18:30")
     var chosenDate by remember { mutableStateOf(appointment.dateLabel) }
     var chosenTime by remember { mutableStateOf(appointment.timeSlot) }

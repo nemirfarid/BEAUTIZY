@@ -52,4 +52,11 @@ object BookingDates {
             label(langCode, day)
         }
     }
+
+    /**
+     * The days offered when moving an existing booking: the next days, plus the booking's current
+     * day first when it is not among them, so the dialog opens on what is already chosen.
+     */
+    fun rescheduleChoices(currentLabel: String, upcoming: List<String>): List<String> =
+        if (currentLabel.isBlank() || currentLabel in upcoming) upcoming else listOf(currentLabel) + upcoming
 }

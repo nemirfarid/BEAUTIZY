@@ -202,10 +202,11 @@ fun MerchantSpaceScreen(
                 orders = orders,
                 onUpdateOrderStatus = { id, status ->
                     onUpdateOrderStatus(id, status)
+                    val label = orderStatusLabel(status, strings)
                     feedbackMsg = strings.pick(
-                        "Statut commande mis à jour : $status",
-                        "تم تحديث حالة الطلب: $status",
-                        "Order status updated: $status"
+                        "Statut commande mis à jour : $label",
+                        "تم تحديث حالة الطلب: $label",
+                        "Order status updated: $label"
                     )
                 }
             )
@@ -902,13 +903,7 @@ private fun MerchantOrdersTab(
             }
         } else {
             items(filteredOrders, key = { it.id }) { order ->
-                val statusLabel = when (order.status) {
-                    "PENDING" -> strings.orderPending
-                    "CONFIRMED" -> strings.orderConfirmed
-                    "SHIPPED" -> strings.orderShipped
-                    "DELIVERED" -> strings.orderDelivered
-                    else -> strings.statusCancelled
-                }
+                val statusLabel = orderStatusLabel(order.status, strings)
                 val statusTone = when (order.status) {
                     "DELIVERED" -> PremiumBadgeTone.SUCCESS
                     "CANCELLED" -> PremiumBadgeTone.ERROR
@@ -976,11 +971,7 @@ private fun MerchantOrdersTab(
                                     "CONFIRMED" -> "SHIPPED"
                                     else -> "DELIVERED"
                                 }
-                                val nextStatusLabel = when (nextStatus) {
-                                    "CONFIRMED" -> strings.orderConfirmed
-                                    "SHIPPED" -> strings.orderShipped
-                                    else -> strings.orderDelivered
-                                }
+                                val nextStatusLabel = orderStatusLabel(nextStatus, strings)
                                 PremiumButton(
                                     text = strings.pick("Annuler la commande", "إلغاء الطلب", "Cancel order"),
                                     style = PremiumButtonStyle.DESTRUCTIVE,
@@ -1438,4 +1429,13 @@ private fun FinanceKpiMini(
             )
         }
     }
+}
+
+/** An order status code ("SHIPPED"…) in the merchant's language. */
+private fun orderStatusLabel(status: String, strings: BilingualStrings): String = when (status) {
+    "PENDING" -> strings.orderPending
+    "CONFIRMED" -> strings.orderConfirmed
+    "SHIPPED" -> strings.orderShipped
+    "DELIVERED" -> strings.orderDelivered
+    else -> strings.statusCancelled
 }

@@ -103,6 +103,11 @@ check("compte connecté : fiche complète avec position", full.json?.latitude ==
 const shopSalon = await call("POST", S, salon(shop.id, { kind: "MERCHANT", name: "Boutique " + run, activity: "COSMETICS_SHOP", latitude: 35.6971, longitude: -0.6308 }), shop.token);
 check("boutique créée avec sa position", shopSalon.status === 200, JSON.stringify(shopSalon.json));
 check("boutique sur la carte", (await onMap(shopSalon.json?.id)).item?.kind === "MERCHANT");
+check("la boutique ne peut pas se dire salon de coiffure",
+  (await call("PATCH", `${S}/${shopSalon.json?.id}`, { activity: "HAIR_SALON" }, shop.token)).status >= 400);
+check("activité vide acceptée", (await call("PATCH", `${S}/${shopSalon.json?.id}`, { activity: "" }, shop.token)).status === 200);
+check("la boutique garde l'activité de sa demande",
+  (await call("PATCH", `${S}/${shopSalon.json?.id}`, { activity: "COSMETICS_SHOP" }, shop.token)).status === 200);
 
 // --- Position retirée ---
 check("le pro retire la position", (await call("PATCH", `${S}/${salonId}`, { latitude: 0, longitude: 0 }, pro.token)).status === 200);
