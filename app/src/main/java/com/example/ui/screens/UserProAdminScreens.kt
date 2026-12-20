@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
@@ -105,6 +107,8 @@ import com.example.data.OfflineLocalSyncGateway
 import com.example.data.RestoreStrategy
 import com.example.data.RoleSecurityManager
 import com.example.data.UserPreferencesState
+import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.ConfirmTexts
 import com.example.ui.components.DemoRecordBadge
 import com.example.ui.components.RoleSwitcherBar
 import com.example.ui.components.formatDzd
@@ -1421,13 +1425,15 @@ fun AuthAccountScreen(
     onRegisterOnServer: (fullName: String, phone: String, email: String, password: String) -> Unit = { _, _, _, _ -> },
     onSignInOnServer: (email: String, password: String) -> Unit = { _, _ -> },
     // Called after a new account form is saved, to show the victory screen.
-    onRegistered: (fullName: String) -> Unit = {}
+    onRegistered: (fullName: String) -> Unit = {},
+    // True when the customer tapped "Se connecter" (not "Créer un compte") to get here.
+    startInSignInMode: Boolean = false
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
 
     // "J'ai déjà un compte": e-mail + password only (test server).
-    var signInMode by remember { mutableStateOf(false) }
+    var signInMode by remember(startInSignInMode) { mutableStateOf(startInSignInMode) }
     val showSignIn = testServerActive && !userPrefs.isLoggedIn && signInMode
     var fullName by remember { mutableStateOf(userPrefs.userFullName) }
     var phone by remember { mutableStateOf(userPrefs.userPhone) }
@@ -1526,12 +1532,18 @@ fun AuthAccountScreen(
                             value = fullName,
                             onValueChange = { fullName = it },
                             label = strings.fullNameLabel,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Next
+                            ),
                             modifier = Modifier.testTag("auth_fullname_input")
                         )
                         PremiumTextField(
                             value = phone,
                             onValueChange = { phone = it },
                             label = strings.phoneLabel,
+                            placeholder = "0555 12 34 56",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
                             modifier = Modifier.testTag("auth_phone_input")
                         )
                     }
@@ -1539,6 +1551,7 @@ fun AuthAccountScreen(
                         value = email,
                         onValueChange = { email = it },
                         label = strings.emailLabel,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                         modifier = Modifier.testTag("auth_email_input")
                     )
                     if (askPassword) {
@@ -1800,6 +1813,28 @@ private fun ProfileFirebaseAppointmentsSection(
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Upcoming, 1 = Past
+    var appointmentToCancel by remember { mutableStateOf<FirestoreAppointment?>(null) }
+
+    appointmentToCancel?.let { appt ->
+        ConfirmActionDialog(
+            strings = strings,
+            title = ConfirmTexts.cancelBookingTitle(strings),
+            message = ConfirmTexts.cancelBookingMessage(
+                strings,
+                salon = strings.pick(
+                    appt.establishmentNameFr,
+                    appt.establishmentNameAr.ifBlank { appt.establishmentNameFr },
+                    appt.establishmentNameEn.ifBlank { appt.establishmentNameFr }
+                ),
+                date = appt.dateLabel,
+                time = appt.timeSlot
+            ),
+            confirmLabel = ConfirmTexts.cancelBookingConfirm(strings),
+            onConfirm = { onCancelAppointment(appt.id) },
+            onDismiss = { appointmentToCancel = null },
+            testTagPrefix = "profile_cancel_appt_${appt.id}"
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -2041,7 +2076,7 @@ private fun ProfileFirebaseAppointmentsSection(
                                     if (appt.status == "UPCOMING") {
                                         PremiumButton(
                                             text = strings.cancelAppointmentBtn,
-                                            onClick = { onCancelAppointment(appt.id) },
+                                            onClick = { appointmentToCancel = appt },
                                             style = PremiumButtonStyle.DESTRUCTIVE,
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                             modifier = Modifier

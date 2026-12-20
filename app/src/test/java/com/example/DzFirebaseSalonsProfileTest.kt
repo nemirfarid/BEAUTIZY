@@ -177,6 +177,9 @@ class DzFirebaseSalonsProfileTest {
         composeTestRule.onNodeWithTag("profile_firebase_appt_card_appt_up_1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Maison Vero Luxe Oran").assertIsDisplayed()
         composeTestRule.onNodeWithTag("profile_cancel_appt_appt_up_1").performClick()
+        // A confirmation is asked first: nothing is cancelled yet.
+        assertEquals(null, cancelledId)
+        composeTestRule.onNodeWithTag("profile_cancel_appt_appt_up_1_confirm_btn").performClick()
         assertEquals("appt_up_1", cancelledId)
 
         // Switch to Past tab

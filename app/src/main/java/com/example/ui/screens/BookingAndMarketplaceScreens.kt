@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AlgeriaGeoData
 import com.example.data.AppointmentEntity
 import com.example.data.BeautizyCatalog
+import com.example.data.BookingDates
 import com.example.data.BeautyProduct
 import com.example.data.CartItemEntity
 import com.example.data.CustomServiceEntity
@@ -1018,12 +1019,9 @@ fun BookingWizardScreen(
     var selectedRitualPack by remember { mutableStateOf<RitualPack?>(null) }
     var promoCodeInput by remember { mutableStateOf("") }
     var appliedPromoCode by remember { mutableStateOf("") }
-    val dateOptions = when (strings.langCode) {
-        "ar" -> listOf("السبت 30 نوفمبر", "الأحد 01 ديسمبر", "الإثنين 02 ديسمبر", "الثلاثاء 03 ديسمبر")
-        "en" -> listOf("Sat 30 Nov", "Sun 01 Dec", "Mon 02 Dec", "Tue 03 Dec")
-        else -> listOf("Sam 30 Nov", "Dim 01 Déc", "Lun 02 Déc", "Mar 03 Déc")
-    }
-    var selectedDate by remember { mutableStateOf(dateOptions.first()) }
+    // Real days from tomorrow, with the right week day (not fixed November dates).
+    val dateOptions = remember(strings.langCode) { BookingDates.upcoming(strings.langCode) }
+    var selectedDate by remember(dateOptions) { mutableStateOf(dateOptions.first()) }
     var selectedTime by remember { mutableStateOf(selectedStylist.availableSlots.first()) }
     var notes by remember { mutableStateOf("") }
     var payAtSalon by remember { mutableStateOf(true) }
@@ -1460,11 +1458,7 @@ fun AppointmentsHistoryScreen(
 
     if (editingAppointment != null) {
         val target = editingAppointment!!
-        val dateChoices = when (strings.langCode) {
-            "ar" -> listOf("الأحد 01 ديسمبر", "الإثنين 02 ديسمبر", "الثلاثاء 03 ديسمبر", "الخميس 05 ديسمبر")
-            "en" -> listOf("Sun 01 Dec", "Mon 02 Dec", "Tue 03 Dec", "Thu 05 Dec")
-            else -> listOf("Dim 01 Déc", "Lun 02 Déc", "Mar 03 Déc", "Jeu 05 Déc")
-        }
+        val dateChoices = remember(strings.langCode) { BookingDates.upcoming(strings.langCode) }
         val timeChoices = listOf("10:00", "11:30", "14:00", "15:30", "17:00")
         var newDate by remember(target.id) { mutableStateOf(dateChoices.first()) }
         var newTime by remember(target.id) { mutableStateOf(target.timeSlot) }

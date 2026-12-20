@@ -59,12 +59,15 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AlgeriaGeoData
 import com.example.data.AlgerianValidation
 import com.example.data.AppointmentEntity
+import com.example.data.BookingDates
 import com.example.data.BeautizyCatalog
 import com.example.data.CustomServiceEntity
 import com.example.data.ProClientEntity
 import com.example.data.ProGalleryEntity
 import com.example.data.ProProfileEntity
 import com.example.data.ProTeamMemberEntity
+import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.ConfirmTexts
 import com.example.ui.components.DemoRecordBadge
 import com.example.ui.components.ReceiptAppointmentCard
 import com.example.ui.components.formatDzd
@@ -703,6 +706,18 @@ private fun ProCatalogAndProfileTab(
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
+    var serviceToDelete by remember { mutableStateOf<CustomServiceEntity?>(null) }
+    serviceToDelete?.let { srv ->
+        ConfirmActionDialog(
+            strings = strings,
+            title = ConfirmTexts.deleteTitle(strings, strings.pick(srv.nameFr, srv.nameAr.ifBlank { srv.nameFr }, srv.nameFr)),
+            message = ConfirmTexts.deleteMessage(strings),
+            confirmLabel = ConfirmTexts.deleteConfirm(strings),
+            onConfirm = { onDeleteService(srv.id) },
+            onDismiss = { serviceToDelete = null },
+            testTagPrefix = "pro_delete_srv_${srv.id}"
+        )
+    }
 
     var salonName by remember(proProfile) { mutableStateOf(proProfile?.nameFr ?: "Maison Vero Luxe — Oran") }
     var salonPhone by remember(proProfile) { mutableStateOf(proProfile?.phone ?: "+213 41 72 40 15") }
@@ -742,7 +757,8 @@ private fun ProCatalogAndProfileTab(
                     PremiumTextField(
                         value = salonPhone,
                         onValueChange = { salonPhone = it },
-                        label = strings.phoneLabel
+                        label = strings.phoneLabel,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
                     )
                     PremiumTextField(
                         value = salonAddress,
@@ -920,7 +936,7 @@ private fun ProCatalogAndProfileTab(
                         colors = SwitchDefaults.colors(checkedThumbColor = colors.onGoldCta, checkedTrackColor = colors.accentLightGold)
                     )
                     IconButton(
-                        onClick = { onDeleteService(srv.id) },
+                        onClick = { serviceToDelete = srv },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("pro_delete_srv_${srv.id}")
@@ -1063,6 +1079,30 @@ private fun ProTeamAndGalleryTab(
     onProblem: (String) -> Unit = {}
 ) {
     val colors = LocalDzDesignTokens.current.colors
+    var memberToDelete by remember { mutableStateOf<ProTeamMemberEntity?>(null) }
+    var photoToDelete by remember { mutableStateOf<ProGalleryEntity?>(null) }
+    memberToDelete?.let { member ->
+        ConfirmActionDialog(
+            strings = strings,
+            title = ConfirmTexts.deleteTitle(strings, member.name),
+            message = ConfirmTexts.deleteMessage(strings),
+            confirmLabel = ConfirmTexts.deleteConfirm(strings),
+            onConfirm = { onDeleteTeamMember(member.id) },
+            onDismiss = { memberToDelete = null },
+            testTagPrefix = "pro_delete_member_${member.id}"
+        )
+    }
+    photoToDelete?.let { photo ->
+        ConfirmActionDialog(
+            strings = strings,
+            title = ConfirmTexts.deleteTitle(strings, strings.pick(photo.captionFr, photo.captionAr, photo.captionEn)),
+            message = ConfirmTexts.deleteMessage(strings),
+            confirmLabel = ConfirmTexts.deleteConfirm(strings),
+            onConfirm = { onDeleteGalleryPhoto(photo.id) },
+            onDismiss = { photoToDelete = null },
+            testTagPrefix = "pro_delete_photo_${photo.id}"
+        )
+    }
 
     var memberName by remember { mutableStateOf("") }
     var memberRole by remember { mutableStateOf("") }
@@ -1148,7 +1188,7 @@ private fun ProTeamAndGalleryTab(
                         colors = SwitchDefaults.colors(checkedThumbColor = colors.onGoldCta, checkedTrackColor = colors.accentLightGold)
                     )
                     IconButton(
-                        onClick = { onDeleteTeamMember(member.id) },
+                        onClick = { memberToDelete = member },
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
@@ -1267,7 +1307,7 @@ private fun ProTeamAndGalleryTab(
                         Text(photo.tag, style = MaterialTheme.typography.labelSmall, color = colors.accentGoldInk)
                     }
                     IconButton(
-                        onClick = { onDeleteGalleryPhoto(photo.id) },
+                        onClick = { photoToDelete = photo },
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
@@ -1322,7 +1362,7 @@ private fun ProRescheduleDialog(
     onSave: (String, String, String) -> Unit
 ) {
     val colors = LocalDzDesignTokens.current.colors
-    val dateChoices = listOf("Dim 01 Déc", "Lun 02 Déc", "Mar 03 Déc", "Mer 04 Déc", "Jeu 05 Déc")
+    val dateChoices = remember(strings.langCode) { BookingDates.upcoming(strings.langCode) }
     val timeChoices = listOf("09:30", "11:00", "14:00", "15:30", "17:00", "18:30")
     var chosenDate by remember { mutableStateOf(appointment.dateLabel) }
     var chosenTime by remember { mutableStateOf(appointment.timeSlot) }

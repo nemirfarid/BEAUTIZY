@@ -17,7 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ButtonDefaults
@@ -301,8 +301,9 @@ fun AiBeautyAssistantScreen(
                     .testTag("ai_send_button")
             ) {
                 Icon(
-                    imageVector = Icons.Default.Send,
-                    contentDescription = "Envoyer",
+                    // Mirrored in Arabic so the arrow points the way the text is read.
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = strings.pick("Envoyer", "إرسال", "Send"),
                     tint = colors.canvasBackground
                 )
             }

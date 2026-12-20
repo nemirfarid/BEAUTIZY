@@ -65,6 +65,7 @@ import com.example.data.MerchantProductEntity
 import com.example.data.MerchantTransactionEntity
 import com.example.data.OrderEntity
 import com.example.data.SupplierEntity
+import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.DemoRecordBadge
 import com.example.ui.components.PressableScaleCard
 import com.example.ui.components.formatDzd
@@ -836,6 +837,26 @@ private fun MerchantOrdersTab(
 ) {
     val colors = LocalDzDesignTokens.current.colors
     var statusFilter by remember { mutableStateOf("ALL") }
+    var orderToCancel by remember { mutableStateOf<OrderEntity?>(null) }
+    orderToCancel?.let { order ->
+        ConfirmActionDialog(
+            strings = strings,
+            title = strings.pick(
+                "Annuler la commande ${order.orderCode} ?",
+                "إلغاء الطلب ${order.orderCode}؟",
+                "Cancel order ${order.orderCode}?"
+            ),
+            message = strings.pick(
+                "La commande de ${order.customerName} passera en « annulée ».",
+                "سيصبح طلب ${order.customerName} «ملغى».",
+                "${order.customerName}'s order will be marked as cancelled."
+            ),
+            confirmLabel = strings.pick("Annuler la commande", "إلغاء الطلب", "Cancel order"),
+            onConfirm = { onUpdateOrderStatus(order.id, "CANCELLED") },
+            onDismiss = { orderToCancel = null },
+            testTagPrefix = "merchant_cancel_order_${order.id}"
+        )
+    }
     val statusTabs = listOf("ALL", "PENDING", "CONFIRMED", "SHIPPED", "DELIVERED")
     val filteredOrders = remember(orders, statusFilter) {
         if (statusFilter == "ALL") orders else orders.filter { it.status == statusFilter }
@@ -955,14 +976,20 @@ private fun MerchantOrdersTab(
                                     "CONFIRMED" -> "SHIPPED"
                                     else -> "DELIVERED"
                                 }
+                                val nextStatusLabel = when (nextStatus) {
+                                    "CONFIRMED" -> strings.orderConfirmed
+                                    "SHIPPED" -> strings.orderShipped
+                                    else -> strings.orderDelivered
+                                }
                                 PremiumButton(
-                                    text = strings.cancelAppointmentBtn,
+                                    text = strings.pick("Annuler la commande", "إلغاء الطلب", "Cancel order"),
                                     style = PremiumButtonStyle.DESTRUCTIVE,
-                                    onClick = { onUpdateOrderStatus(order.id, "CANCELLED") },
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                                    onClick = { orderToCancel = order },
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier.testTag("merchant_cancel_order_btn_${order.id}")
                                 )
                                 PremiumButton(
-                                    text = "▸ $nextStatus",
+                                    text = strings.pick("Marquer : $nextStatusLabel", "تحديد: $nextStatusLabel", "Mark: $nextStatusLabel"),
                                     style = PremiumButtonStyle.PRIMARY,
                                     onClick = { onUpdateOrderStatus(order.id, nextStatus) },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),

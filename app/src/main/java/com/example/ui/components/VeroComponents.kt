@@ -312,6 +312,7 @@ fun ReceiptAppointmentCard(
     val colors = tokens.colors
     val context = LocalContext.current
     var showQrPassDialog by remember { mutableStateOf(false) }
+    var showCancelConfirm by remember { mutableStateOf(false) }
 
     val stripColor = when (appointment.status) {
         "UPCOMING" -> colors.accentGoldTrim
@@ -518,7 +519,7 @@ fun ReceiptAppointmentCard(
                         }
                         PremiumButton(
                             text = strings.cancelAppointmentBtn,
-                            onClick = { onCancelClick(appointment.id) },
+                            onClick = { showCancelConfirm = true },
                             style = PremiumButtonStyle.DESTRUCTIVE,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier.testTag("cancel_booking_btn_${appointment.id}")
@@ -535,6 +536,23 @@ fun ReceiptAppointmentCard(
                 }
             }
         }
+    }
+
+    if (showCancelConfirm) {
+        ConfirmActionDialog(
+            strings = strings,
+            title = ConfirmTexts.cancelBookingTitle(strings),
+            message = ConfirmTexts.cancelBookingMessage(
+                strings,
+                salon = if (strings.isArabic) appointment.establishmentNameAr else appointment.establishmentNameFr,
+                date = appointment.dateLabel,
+                time = appointment.timeSlot
+            ),
+            confirmLabel = ConfirmTexts.cancelBookingConfirm(strings),
+            onConfirm = { onCancelClick(appointment.id) },
+            onDismiss = { showCancelConfirm = false },
+            testTagPrefix = "cancel_booking_${appointment.id}"
+        )
     }
 
     if (showQrPassDialog) {

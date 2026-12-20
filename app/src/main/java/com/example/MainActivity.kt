@@ -141,6 +141,8 @@ fun BeautizyAppRoot(
     }
     // Welcome screen (sign in / create account / continue without account), once per launch.
     var welcomeGateOpen by rememberSaveable { mutableStateOf(showWelcomeOnLaunch) }
+    // "Se connecter" on the welcome screen opens the account screen on the sign-in form.
+    var authStartsInSignIn by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val userPrefs by viewModel.userPrefs.collectAsStateWithLifecycle()
     val testServerState = viewModel.testServerState?.collectAsStateWithLifecycle()?.value
@@ -359,10 +361,12 @@ fun BeautizyAppRoot(
                             strings = strings,
                             onSignIn = {
                                 welcomeGateOpen = false
+                                authStartsInSignIn = true
                                 viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT)
                             },
                             onRegister = {
                                 welcomeGateOpen = false
+                                authStartsInSignIn = false
                                 viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT)
                             },
                             onBrowseAsGuest = { welcomeGateOpen = false },
@@ -881,6 +885,7 @@ fun BeautizyAppRoot(
                     BeautizyScreen.AUTH_ACCOUNT -> AuthAccountScreen(
                         userPrefs = userPrefs,
                         strings = strings,
+                        startInSignInMode = authStartsInSignIn,
                         onSaveAccount = { name, phone, email -> viewModel.saveUserAccount(name, phone, email) },
                         onLogout = { viewModel.logoutUser(context) },
                         onGoogleSignIn = {
