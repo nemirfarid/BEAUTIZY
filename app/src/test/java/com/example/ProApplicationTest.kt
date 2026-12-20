@@ -20,6 +20,7 @@ import com.example.data.ProApplicationDraft
 import com.example.data.ProApplicationError
 import com.example.data.ProApplicationLocalStore
 import com.example.data.ProApplicationPolicy
+import com.example.data.ServerAnswer
 import com.example.data.ProApplicationRecord
 import com.example.data.ProApplicationStatus
 import com.example.data.ProApplicationUiState
@@ -128,6 +129,29 @@ class ProApplicationTest {
     }
 
     // --- Roles come only from the server ---
+
+    @Test
+    fun rolesSavedOnThePhoneAreKeptUntilTheServerHasAnsweredForThisAccount() {
+        val approved: ServerAnswer<ProApplicationRecord?> = ServerAnswer("alice", record(ProApplicationStatus.APPROVED))
+        val notAdmin = ServerAnswer("alice", false)
+        // Cold start or no network: no answer yet, the validated pro keeps their space.
+        assertEquals(null, ProApplicationPolicy.grantedRolesCsvOrKeep("alice", null, null))
+        assertEquals(null, ProApplicationPolicy.grantedRolesCsvOrKeep("alice", approved, null))
+        assertEquals(null, ProApplicationPolicy.grantedRolesCsvOrKeep("alice", null, notAdmin))
+        // An answer still about the previous account changes nothing either.
+        assertEquals(
+            null,
+            ProApplicationPolicy.grantedRolesCsvOrKeep("bob", approved, ServerAnswer("bob", false))
+        )
+        // Once both answers are about this account, the server decides.
+        assertEquals("CUSTOMER,PROFESSIONAL", ProApplicationPolicy.grantedRolesCsvOrKeep("alice", approved, notAdmin))
+        assertEquals(
+            "CUSTOMER",
+            ProApplicationPolicy.grantedRolesCsvOrKeep("alice", ServerAnswer("alice", null), notAdmin)
+        )
+        // Signed out: customer only, without waiting for anything.
+        assertEquals("CUSTOMER", ProApplicationPolicy.grantedRolesCsvOrKeep(null, null, null))
+    }
 
     @Test
     fun onlyAnApprovedRequestOnTheServerOpensAWorkspace() {

@@ -201,10 +201,11 @@ fun MerchantSpaceScreen(
                 orders = orders,
                 onUpdateOrderStatus = { id, status ->
                     onUpdateOrderStatus(id, status)
+                    val label = orderStatusLabel(status, strings)
                     feedbackMsg = strings.pick(
-                        "Statut commande mis à jour : $status",
-                        "تم تحديث حالة الطلب: $status",
-                        "Order status updated: $status"
+                        "Statut commande mis à jour : $label",
+                        "تم تحديث حالة الطلب: $label",
+                        "Order status updated: $label"
                     )
                 }
             )
@@ -881,13 +882,7 @@ private fun MerchantOrdersTab(
             }
         } else {
             items(filteredOrders, key = { it.id }) { order ->
-                val statusLabel = when (order.status) {
-                    "PENDING" -> strings.orderPending
-                    "CONFIRMED" -> strings.orderConfirmed
-                    "SHIPPED" -> strings.orderShipped
-                    "DELIVERED" -> strings.orderDelivered
-                    else -> strings.statusCancelled
-                }
+                val statusLabel = orderStatusLabel(order.status, strings)
                 val statusTone = when (order.status) {
                     "DELIVERED" -> PremiumBadgeTone.SUCCESS
                     "CANCELLED" -> PremiumBadgeTone.ERROR
@@ -962,7 +957,12 @@ private fun MerchantOrdersTab(
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                                 )
                                 PremiumButton(
-                                    text = "▸ $nextStatus",
+                                    // The step in the merchant's language (it used to show the raw code "SHIPPED").
+                                    text = strings.pick(
+                                        "Passer à : ${orderStatusLabel(nextStatus, strings)}",
+                                        "الانتقال إلى: ${orderStatusLabel(nextStatus, strings)}",
+                                        "Mark as: ${orderStatusLabel(nextStatus, strings)}"
+                                    ),
                                     style = PremiumButtonStyle.PRIMARY,
                                     onClick = { onUpdateOrderStatus(order.id, nextStatus) },
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -1411,4 +1411,13 @@ private fun FinanceKpiMini(
             )
         }
     }
+}
+
+/** An order status code ("SHIPPED"…) in the merchant's language. */
+private fun orderStatusLabel(status: String, strings: BilingualStrings): String = when (status) {
+    "PENDING" -> strings.orderPending
+    "CONFIRMED" -> strings.orderConfirmed
+    "SHIPPED" -> strings.orderShipped
+    "DELIVERED" -> strings.orderDelivered
+    else -> strings.statusCancelled
 }

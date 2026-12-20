@@ -79,6 +79,7 @@ import com.example.data.ProApplicationRecord
 import com.example.data.ProWorkspaceBinding
 import com.example.data.ProApplicationStatus
 import com.example.data.ProApplicationUiState
+import com.example.data.ServerAnswer
 import com.example.data.filterEstablishments
 import com.example.data.CatalogDeviceFlags
 import com.example.data.CatalogPhoto
@@ -711,8 +712,11 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     val proApplicationUsesTestServer: Boolean get() = testServerActive
 
     private data class ProServerSnapshot(
+        val uid: String? = null,
         val record: ProApplicationRecord? = null,
-        val error: String? = null
+        val error: String? = null,
+        /** True once the server has answered for [uid] at least once. */
+        val answered: Boolean = false
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -720,19 +724,28 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         _currentFirebaseUid.flatMapLatest { uid ->
             val repo = proApplicationsRepo
             if (uid.isNullOrBlank() || repo == null) {
-                flowOf(ProServerSnapshot())
+                flowOf(ProServerSnapshot(uid = uid, answered = true))
             } else {
                 // On an error the last decision read from the server is kept, and reading starts
                 // again a little later: a Wi-Fi hiccup must not close or reopen a workspace.
                 var lastRecord: ProApplicationRecord? = null
+                var answeredOnce = false
                 repo.observeOwnApplication(uid)
                     .map { record ->
                         lastRecord = record
-                        ProServerSnapshot(record = record)
+                        answeredOnce = true
+                        ProServerSnapshot(uid = uid, record = record, answered = true)
                     }
                     .retryWhen { error, attempt ->
                         if (error is CancellationException) return@retryWhen false
-                        emit(ProServerSnapshot(record = lastRecord, error = error.localizedMessage ?: "server error"))
+                        emit(
+                            ProServerSnapshot(
+                                uid = uid,
+                                record = lastRecord,
+                                error = error.localizedMessage ?: "server error",
+                                answered = answeredOnce
+                            )
+                        )
                         // 15 s, then 30 s, 60 s… up to 2 min, with a random part: when the server
                         // comes back, thousands of phones do not all knock at the same second.
                         delay(RetryBackoff.delayMs(attempt))
@@ -741,11 +754,18 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, ProServerSnapshot())
 
+    /** The server's answer on "is this account an administrator", kept with the account it is about. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val isServerAdmin: StateFlow<Boolean> =
+    private val serverAdminAnswer: StateFlow<ServerAnswer<Boolean>?> =
         _currentFirebaseUid.flatMapLatest { uid ->
             val repo = proApplicationsRepo
-            if (uid.isNullOrBlank() || repo == null) flowOf(false) else repo.observeIsAdmin(uid)
+            if (uid.isNullOrBlank() || repo == null) flowOf(null)
+            else repo.observeIsAdmin(uid).map { ServerAnswer(uid, it) }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val isServerAdmin: StateFlow<Boolean> =
+        combine(_currentFirebaseUid, serverAdminAnswer) { uid, answer ->
+            answer != null && answer.uid == uid && answer.value
         }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** Where the applicant's own request stands: nothing, kept on the phone, or on the server. */
@@ -808,11 +828,14 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         if (firestoreProApplicationsRepo != null || testServer != null) {
             val serverState = testServer?.state ?: flowOf(TestServerState())
             viewModelScope.launch {
-                combine(_currentFirebaseUid, proServerSnapshot, isServerAdmin, serverState) { uid, server, admin, _ ->
-                    when {
-                        proApplicationsRepo == null -> null
-                        uid.isNullOrBlank() -> Triple<String, String?, ProApplicationRecord?>(BusinessRole.CUSTOMER.code, uid, null)
-                        else -> Triple<String, String?, ProApplicationRecord?>(ProApplicationPolicy.authorizedRolesCsvFromServer(server.record, admin), uid, server.record)
+                combine(_currentFirebaseUid, proServerSnapshot, serverAdminAnswer, serverState) { uid, server, admin, _ ->
+                    if (proApplicationsRepo == null) return@combine null
+                    // Nothing changes until the server has answered for this very account.
+                    val application = server.uid
+                        ?.takeIf { server.answered }
+                        ?.let { ServerAnswer(it, server.record) }
+                    ProApplicationPolicy.grantedRolesCsvOrKeep(uid, application, admin)?.let { csv ->
+                        Triple<String, String?, ProApplicationRecord?>(csv, uid, if (uid.isNullOrBlank()) null else server.record)
                     }
                 }.collect { granted ->
                     if (granted != null) {
@@ -1102,8 +1125,16 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     for (remotePhoto in remote.photos) {
                         val key = remotePhoto.photo.localKey
                         if (!SalonCatalog.isValidKey(key) || remotePhoto.fileName.isBlank()) continue
-                        val bytes = server.downloadPicture(server.photoUrl(remotePhoto.id, remotePhoto.fileName, thumb = false))
-                            .getOrNull() ?: return null
+                        val download = server.downloadPicture(server.photoUrl(remotePhoto.id, remotePhoto.fileName, thumb = false))
+                        val bytes = download.getOrNull()
+                        if (bytes == null) {
+                            // A picture the server no longer has (404…) is skipped: one broken photo
+                            // must not stop the whole salon from being restored and sent, every 30 s,
+                            // forever. A network or server error still tries everything again later.
+                            val status = (download.exceptionOrNull() as? TestServerException)?.httpStatus
+                            if (status != null && status in 400..499) continue
+                            return null
+                        }
                         if (!withContext(Dispatchers.IO) { photoStore.save(key, bytes) }) continue
                         photosToAdd += remotePhoto.photo
                     }
@@ -2402,7 +2433,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     ownerUid = currentOwnerUid()
                 )
             )
-            prefsRepo.addLoyaltyPoints((effectivePrice / 100).coerceAtLeast(10))
+            prefsRepo.addLoyaltyPoints(bookingLoyaltyPoints(effectivePrice))
             dao.insertNotification(
                 NotificationEntity(
                     titleFr = "Nouveau RDV Confirmé #$ticketCode",
@@ -2535,6 +2566,15 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         return owned
     }
 
+    private fun invalidAmountMessage(): String = pickLang(
+        "Montant invalide : il doit être supérieur à 0 DA.",
+        "مبلغ غير صالح: يجب أن يكون أكبر من 0 دج.",
+        "Invalid amount: it must be more than 0 DA."
+    )
+
+    /** The points a booking earns, taken back if the customer cancels it. */
+    private fun bookingLoyaltyPoints(priceDzd: Int): Int = (priceDzd / 100).coerceAtLeast(10)
+
     private fun appointmentNotYoursMessage(lang: String): String = when (lang) {
         "ar" -> "هذا الموعد لا يخص حسابك أو صالونك"
         "en" -> "This booking does not belong to your account or salon"
@@ -2547,6 +2587,12 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             val targetAppt = dao.getAppointmentById(appointmentId)
             if (!mayManageAppointment(latestPrefs, targetAppt)) return@launch
             dao.updateAppointmentStatus(appointmentId, "CANCELLED")
+            // The points this booking earned on this phone are taken back when the customer cancels
+            // a booking still to come (book and cancel in a loop no longer earns points).
+            val byCustomer = BusinessRole.fromCode(latestPrefs.activeRole) != BusinessRole.PROFESSIONAL
+            if (byCustomer && targetAppt != null && targetAppt.status == "UPCOMING") {
+                prefsRepo.addLoyaltyPoints(-bookingLoyaltyPoints(targetAppt.priceDzd))
+            }
         }
     }
 
@@ -2982,9 +3028,14 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 permission = ProtectedPermission.PRO_MANAGE_OWN_CLIENTS_AND_TEAM,
                 targetEstablishmentId = latestPrefs.ownedEstablishmentId
             ) ?: return@launch
+            if (amountDzd <= 0) {
+                showFeedback(invalidAmountMessage())
+                return@launch
+            }
+            // The amount is recorded as typed: a 300 DA visit is not turned into 500 DA.
             dao.logOwnClientVisit(
                 id = clientId,
-                amountDzd = amountDzd.coerceAtLeast(500),
+                amountDzd = amountDzd,
                 points = (amountDzd / 100).coerceAtLeast(10),
                 visitLabel = "Aujourd'hui",
                 ownerUid = currentOwnerUid(),
@@ -3190,6 +3241,11 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     fun addMerchantFinancialTransaction(type: String, category: String, description: String, amountDzd: Int) {
         viewModelScope.launch {
+            // Recorded as typed: a 50 DA expense stays 50 DA in the cash book.
+            if (amountDzd <= 0) {
+                showFeedback(invalidAmountMessage())
+                return@launch
+            }
             val latestPrefs = prefsRepo.preferencesFlow.first()
             verifyPrivilegedAction(
                 permission = ProtectedPermission.MERCHANT_MANAGE_OWN_FINANCES_AND_EXPORT,
@@ -3200,7 +3256,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     type = type,
                     category = category.ifBlank { if (type == "REVENUE") "Recette" else "Dépense" },
                     description = description.ifBlank { "Opération caisse" },
-                    amountDzd = amountDzd.coerceAtLeast(100),
+                    amountDzd = amountDzd,
                     referenceCode = "${if (type == "REVENUE") "REC" else "DEP"}-${(1000..9999).random()}",
                     ownerUid = currentOwnerUid(),
                     shopId = latestPrefs.ownedMerchantShopId

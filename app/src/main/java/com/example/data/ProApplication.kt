@@ -191,6 +191,25 @@ object ProApplicationPolicy {
             .filter { it in authorizedRolesFromServer(serverRecord, isServerAdmin) }
             .joinToString(",") { it.code }
 
+    /**
+     * The roles to keep on the phone, from what the server has answered so far for [signedInUid];
+     * null means "leave the roles saved on the phone as they are".
+     *
+     * Before the server has answered for this account (cold start, no network, or an answer still
+     * about the previous account), nothing is changed: a validated professional or an administrator
+     * must not be sent back to the customer space just because the first read has not arrived yet.
+     */
+    fun grantedRolesCsvOrKeep(
+        signedInUid: String?,
+        application: ServerAnswer<ProApplicationRecord?>?,
+        admin: ServerAnswer<Boolean>?
+    ): String? {
+        if (signedInUid.isNullOrBlank()) return BusinessRole.CUSTOMER.code
+        if (application == null || admin == null) return null
+        if (application.uid != signedInUid || admin.uid != signedInUid) return null
+        return authorizedRolesCsvFromServer(application.value, admin.value)
+    }
+
     /** The applicant may send a new request when they have none, or when the last one was rejected. */
     fun canSubmit(state: ProApplicationUiState): Boolean = when (state) {
         ProApplicationUiState.None -> true
@@ -279,3 +298,6 @@ object PasswordPolicy {
         )
     }
 }
+
+/** What the server answered for one account ([uid]), kept with the account it is about. */
+data class ServerAnswer<out T>(val uid: String, val value: T)

@@ -56,6 +56,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.BookingDates
 import com.example.data.AlgeriaGeoData
 import com.example.data.AlgerianValidation
 import com.example.data.AppointmentEntity
@@ -1322,7 +1323,10 @@ private fun ProRescheduleDialog(
     onSave: (String, String, String) -> Unit
 ) {
     val colors = LocalDzDesignTokens.current.colors
-    val dateChoices = listOf("Dim 01 Déc", "Lun 02 Déc", "Mar 03 Déc", "Mer 04 Déc", "Jeu 05 Déc")
+    // Real days from the phone's date (the list used to be fixed days that had passed).
+    val dateChoices = remember(appointment.id, strings.langCode) {
+        BookingDates.rescheduleChoices(appointment.dateLabel, BookingDates.upcomingFromNow(strings.langCode))
+    }
     val timeChoices = listOf("09:30", "11:00", "14:00", "15:30", "17:00", "18:30")
     var chosenDate by remember { mutableStateOf(appointment.dateLabel) }
     var chosenTime by remember { mutableStateOf(appointment.timeSlot) }

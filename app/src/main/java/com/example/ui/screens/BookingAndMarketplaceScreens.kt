@@ -73,6 +73,7 @@ import com.example.data.AlgeriaGeoData
 import com.example.data.AppointmentEntity
 import com.example.data.BeautizyCatalog
 import com.example.data.BeautyProduct
+import com.example.data.BookingDates
 import com.example.data.CartItemEntity
 import com.example.data.CustomServiceEntity
 import com.example.data.Establishment
@@ -1009,25 +1010,29 @@ fun BookingWizardScreen(
         return
     }
 
-    var selectedService by remember {
-        mutableStateOf(services.find { it.id == initialServiceId } ?: services.first())
+    // The choices are kept by id with rememberSaveable: turning the phone must neither lose them
+    // nor bring back the Confirm button of a booking that was already made.
+    var selectedServiceId by rememberSaveable(establishment.id) {
+        mutableStateOf((services.find { it.id == initialServiceId } ?: services.first()).id)
     }
-    var selectedStylist by remember {
-        mutableStateOf(stylists.find { it.id == initialProId } ?: stylists.first())
+    val selectedService = services.find { it.id == selectedServiceId } ?: services.first()
+    var selectedStylistId by rememberSaveable(establishment.id) {
+        mutableStateOf((stylists.find { it.id == initialProId } ?: stylists.first()).id)
     }
-    var selectedRitualPack by remember { mutableStateOf<RitualPack?>(null) }
-    var promoCodeInput by remember { mutableStateOf("") }
-    var appliedPromoCode by remember { mutableStateOf("") }
-    val dateOptions = when (strings.langCode) {
-        "ar" -> listOf("السبت 30 نوفمبر", "الأحد 01 ديسمبر", "الإثنين 02 ديسمبر", "الثلاثاء 03 ديسمبر")
-        "en" -> listOf("Sat 30 Nov", "Sun 01 Dec", "Mon 02 Dec", "Tue 03 Dec")
-        else -> listOf("Sam 30 Nov", "Dim 01 Déc", "Lun 02 Déc", "Mar 03 Déc")
-    }
-    var selectedDate by remember { mutableStateOf(dateOptions.first()) }
-    var selectedTime by remember { mutableStateOf(selectedStylist.availableSlots.first()) }
-    var notes by remember { mutableStateOf("") }
-    var payAtSalon by remember { mutableStateOf(true) }
-    var isConfirmed by remember { mutableStateOf(false) }
+    val selectedStylist = stylists.find { it.id == selectedStylistId } ?: stylists.first()
+    var selectedRitualPackId by rememberSaveable(establishment.id) { mutableStateOf<String?>(null) }
+    val selectedRitualPack = BeautizyCatalog.ritualPacks.find { it.id == selectedRitualPackId }
+    var promoCodeInput by rememberSaveable { mutableStateOf("") }
+    var appliedPromoCode by rememberSaveable { mutableStateOf("") }
+    // Real days counted from the phone's date (the list used to be fixed days that had passed).
+    val dateOptions = remember(strings.langCode) { BookingDates.upcomingFromNow(strings.langCode) }
+    var selectedDate by rememberSaveable(strings.langCode) { mutableStateOf(dateOptions.first()) }
+    var chosenTime by rememberSaveable(establishment.id) { mutableStateOf(selectedStylist.availableSlots.first()) }
+    // A time the chosen stylist does not offer is never booked: it falls back to their first slot.
+    val selectedTime = chosenTime.takeIf { it in selectedStylist.availableSlots } ?: selectedStylist.availableSlots.first()
+    var notes by rememberSaveable { mutableStateOf("") }
+    var payAtSalon by rememberSaveable { mutableStateOf(true) }
+    var isConfirmed by rememberSaveable(establishment.id) { mutableStateOf(false) }
 
     val baseTotalDzd = selectedService.priceDzd + (selectedRitualPack?.netAddDzd ?: 0)
     val promoDiscountDzd = BeautizyCatalog.evaluatePromoDiscount(appliedPromoCode, baseTotalDzd)
@@ -1127,7 +1132,7 @@ fun BookingWizardScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { selectedService = srv },
+                            .clickable { selectedServiceId = srv.id },
                         shape = RoundedCornerShape(16.dp),
                         color = if (chosen) colors.accentRoseContainer.copy(alpha = 0.72f) else colors.surfaceCard,
                         border = when {
@@ -1179,7 +1184,7 @@ fun BookingWizardScreen(
                         selected = chosen,
                         label = "${strings.pick(pack.nameFr, pack.nameAr, pack.nameEn)} (+${pack.netAddDzd} DA)",
                         onClick = {
-                            selectedRitualPack = if (chosen) null else pack
+                            selectedRitualPackId = if (chosen) null else pack.id
                         },
                         modifier = Modifier.testTag("ritual_pack_chip_${pack.id}")
                     )
@@ -1205,7 +1210,9 @@ fun BookingWizardScreen(
                         PremiumFilterChip(
                             selected = chosen,
                             label = strings.pick(pro.nameFr, pro.nameAr, pro.nameEn),
-                            onClick = { selectedStylist = pro }
+                            onClick = {
+                                selectedStylistId = pro.id
+                            }
                         )
                     }
                 }
@@ -1231,7 +1238,7 @@ fun BookingWizardScreen(
                         PremiumFilterChip(
                             selected = selectedTime == slot,
                             label = slot,
-                            onClick = { selectedTime = slot }
+                            onClick = { chosenTime = slot }
                         )
                     }
                 }
@@ -1460,10 +1467,8 @@ fun AppointmentsHistoryScreen(
 
     if (editingAppointment != null) {
         val target = editingAppointment!!
-        val dateChoices = when (strings.langCode) {
-            "ar" -> listOf("الأحد 01 ديسمبر", "الإثنين 02 ديسمبر", "الثلاثاء 03 ديسمبر", "الخميس 05 ديسمبر")
-            "en" -> listOf("Sun 01 Dec", "Mon 02 Dec", "Tue 03 Dec", "Thu 05 Dec")
-            else -> listOf("Dim 01 Déc", "Lun 02 Déc", "Mar 03 Déc", "Jeu 05 Déc")
+        val dateChoices = remember(target.id, strings.langCode) {
+            BookingDates.rescheduleChoices(target.dateLabel, BookingDates.upcomingFromNow(strings.langCode))
         }
         val timeChoices = listOf("10:00", "11:30", "14:00", "15:30", "17:00")
         var newDate by remember(target.id) { mutableStateOf(dateChoices.first()) }

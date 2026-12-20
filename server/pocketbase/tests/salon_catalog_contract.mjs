@@ -158,6 +158,10 @@ const hiddenSrv = await call("GET", `${SV}?filter=${encodeURIComponent(`owner="$
 check("validation retirée : les prestations ne sont plus visibles", hiddenSrv.json?.totalItems === 0);
 const own = await call("GET", `${S}?filter=${encodeURIComponent(`owner="${pro.id}"`)}`, null, pro.token);
 check("le pro voit toujours son salon", own.json?.totalItems === 1);
+check("validation retirée : nouvelle prestation refusée",
+  (await call("POST", SV, service(pro.id, { localKey: "apres-refus" }), pro.token)).status >= 400);
+check("validation retirée : prix non modifiable", (await call("PATCH", `${SV}/${srvId}`, { priceDzd: 1 }, pro.token)).status >= 400);
+check("validation retirée : salon non modifiable", (await call("PATCH", `${S}/${salonId}`, { name: "Encore" }, pro.token)).status >= 400);
 check("le pro supprime sa prestation", (await call("DELETE", `${SV}/${srvId}`, null, pro.token)).status === 204);
 
 console.log(`\n${passed} réussis, ${failed} échoués`);
