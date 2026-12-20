@@ -103,7 +103,9 @@ data class MapPlace(
     /** Id of the demo catalogue's establishment, to open its full page. */
     val catalogEstablishmentId: String? = null,
     /** A validated professional's salon of the test server, to open its page. */
-    val serverSalon: ServerSalon? = null
+    val serverSalon: ServerSalon? = null,
+    /** Added from the owner's list and not yet confirmed by the establishment itself. */
+    val toConfirm: Boolean = false
 )
 
 /** Text helpers: accents, case and spacing do not matter when comparing names. */

@@ -351,7 +351,10 @@ class PocketBaseTestServer(
             val name = o.optString("nom").trim()
             if (name.isEmpty()) return null
             val activity = o.optString("activite").trim()
+            // The server keeps the 69 wilayas (law 26-06); the app still shows 58, so a new wilaya
+            // (59 to 69) falls back to its former one.
             val wilaya = o.optInt("wilaya", 0).takeIf { it in 1..58 }
+                ?: o.optInt("wilaya58", 0).takeIf { it in 1..58 }
             return MapPlace(
                 id = o.optString("id"),
                 name = name,
@@ -362,7 +365,8 @@ class PocketBaseTestServer(
                 address = o.optString("adresse").trim(),
                 phone = o.optString("telephone").trim(),
                 latitude = lat,
-                longitude = lon
+                longitude = lon,
+                toConfirm = o.optBoolean("aConfirmer", false)
             )
         }
         const val MAX_PICTURE_BYTES = 6 * 1024 * 1024
@@ -660,8 +664,8 @@ class PocketBaseTestServer(
         }
         val raw = org.json.JSONArray()
         val collection = if (signedIn) ESTABLISHMENTS else ESTABLISHMENTS_MAP
-        val fields = if (signedIn) "id,nom,activite,adresse,wilaya,commune,latitude,longitude,telephone"
-        else "id,nom,activite,wilaya,commune,latitude,longitude"
+        val fields = if (signedIn) "id,nom,activite,adresse,wilaya,wilaya58,commune,latitude,longitude,telephone,aConfirmer"
+        else "id,nom,activite,wilaya,wilaya58,commune,latitude,longitude,aConfirmer"
         val places = mutableListOf<MapPlace>()
         var page = 1
         var complete = false

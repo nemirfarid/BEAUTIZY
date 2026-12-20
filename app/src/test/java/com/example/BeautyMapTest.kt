@@ -154,5 +154,19 @@ class BeautyMapTest {
             JSONObject("""{"id":"r5","nom":"Z","wilaya":0,"latitude":35.7,"longitude":-0.6}""")
         )!!
         assertNull(noWilaya.wilayaCode)
+        assertFalse(noWilaya.toConfirm)
+    }
+
+    @Test
+    fun newWilayaFallsBackToFormerOneAndToConfirmIsRead() {
+        val p = PocketBaseTestServer.parseEstablishment(
+            JSONObject("""{"id":"r6","nom":"Salon","wilaya":68,"wilaya58":28,"latitude":35.21,"longitude":4.17,"aConfirmer":true}""")
+        )!!
+        assertEquals(28, p.wilayaCode)
+        assertTrue(p.toConfirm)
+        val old = PocketBaseTestServer.parseEstablishment(
+            JSONObject("""{"id":"r7","nom":"Salon","wilaya":31,"wilaya58":31,"latitude":35.7,"longitude":-0.6}""")
+        )!!
+        assertEquals(31, old.wilayaCode)
     }
 }

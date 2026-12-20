@@ -41,6 +41,8 @@ check("visiteur : position, activite, wilaya et commune presentes",
   items.every((i) => typeof i.latitude === "number" && typeof i.longitude === "number" && "activite" in i && "wilaya" in i && "commune" in i),
   JSON.stringify(items[0]));
 
+check("visiteur : ancienne wilaya et « a confirmer » presents", items.every((i) => "wilaya58" in i && i.aConfirmer === false), JSON.stringify(items[0]));
+
 const guestFull = await call("GET", `${FULL}?perPage=1000`);
 check("visiteur : fiches completes non lisibles",
   guestFull.status >= 400 || (guestFull.json?.items || []).length === 0, `${guestFull.status} ${JSON.stringify(guestFull.json)}`);
@@ -53,6 +55,8 @@ check("telephone corrige (0 ajoute)", byRef.T2?.telephone === "0661000002", JSON
 check("adresse de la derniere ligne en double", byRef.T1?.adresse === '1 bis rue "de test"; Oran', byRef.T1?.adresse);
 check("latitude et longitude inversees corrigees", byRef.T3?.latitude === 36.7401 && byRef.T3?.longitude === 3.0301 && byRef.T3?.wilaya === 16,
   JSON.stringify(byRef.T3));
+
+check("compte connecte : site web et ancienne wilaya", byRef.T3?.wilaya58 === 16 && "siteWeb" in (byRef.T3 || {}), JSON.stringify(byRef.T3));
 
 // Personne d'autre que l'administrateur ne modifie la liste.
 const fiche = { cle: "x", nom: "[TEST] Intrus", latitude: 35.7, longitude: -0.6 };

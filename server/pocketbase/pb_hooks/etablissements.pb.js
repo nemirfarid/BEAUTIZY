@@ -38,7 +38,7 @@ $app.rootCmd.addCommand(new Command({
         try { record = tx.findFirstRecordByData("etablissements", "cle", fiche.cle); } catch (_) { record = null; }
         const nouvelle = record === null;
         if (nouvelle) record = new Record(collection);
-        for (const champ of ["cle", "ref", "nom", "activite", "adresse", "wilaya", "commune", "latitude", "longitude", "telephone"]) {
+        for (const champ of ["cle", "ref", "nom", "activite", "adresse", "wilaya", "wilaya58", "commune", "latitude", "longitude", "telephone", "siteWeb", "aConfirmer"]) {
           record.set(champ, fiche[champ]);
         }
         try {

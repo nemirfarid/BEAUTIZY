@@ -41,7 +41,16 @@ const casse = csv.analyser("nom;latitude;longitude\nSalon\uFFFD;35.7;-0.6\n");
 check("mauvais encodage signale", casse.remarques.some((r) => r.indexOf("CSV UTF-8") >= 0));
 
 check("lien de carte", JSON.stringify(csv.gpsDe("https://maps.example/@35.69,-0.63,17z")) === "[35.69,-0.63]");
-check("wilaya inconnue", csv.wilayaDe("Paris") === null && csv.wilayaDe("59") === null && csv.wilayaDe("Béjaïa") === 6);
+check("wilaya inconnue", csv.wilayaDe("Paris") === null && csv.wilayaDe("70") === null && csv.wilayaDe("Béjaïa") === 6);
+check("69 wilayas", csv.wilayaDe("59") === 59 && csv.wilayaDe("Bou Saâda") === 68 && csv.wilayaDe("65 - Aïn Ouessara") === 65 && csv.wilayaDe("59", 58) === null);
+
+const nouv = csv.analyser("ref;nom;wilaya;wilaya58;latitude;longitude;site web;a confirmer\nN1;Salon Sud;68;28;35.21;4.17;https://exemple.dz;oui\nN2;Salon Oran;31;;35.7;-0.6;;non\nN3;Salon X;65;99;35.45;2.9;;\n");
+const byNouv = Object.fromEntries(nouv.valides.map((v) => [v.ref, v]));
+check("nouvelle wilaya et ancienne wilaya lues", byNouv.N1 && byNouv.N1.wilaya === 68 && byNouv.N1.wilaya58 === 28, JSON.stringify(byNouv.N1));
+check("site web et a confirmer lus", byNouv.N1 && byNouv.N1.siteWeb === "https://exemple.dz" && byNouv.N1.aConfirmer === true && byNouv.N2.aConfirmer === false && byNouv.N3.aConfirmer === false);
+check("ancienne wilaya vide : 0 quand la colonne existe", byNouv.N2 && byNouv.N2.wilaya58 === 0);
+check("ancienne wilaya inconnue signalee", byNouv.N3 && byNouv.N3.wilaya58 === 0 && nouv.remarques.some((r) => r.indexOf("ancienne wilaya") >= 0));
+check("sans colonne wilaya58, l'ancien numero suit la wilaya", byRef.T2 && byRef.T2.wilaya58 === 31 && byRef.T2.aConfirmer === false);
 
 const r = csv.rapport("x.csv", res, 3, 0, []);
 check("rapport", r.indexOf("Lignes refusees    : 2") >= 0 && r.indexOf("ligne 5 : position hors d'Algerie") >= 0, r);

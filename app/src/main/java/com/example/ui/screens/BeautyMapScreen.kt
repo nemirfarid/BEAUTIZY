@@ -653,6 +653,19 @@ private fun PlaceCard(
                 Icon(Icons.Filled.Close, contentDescription = strings.pick("Fermer", "إغلاق", "Close"), tint = colors.inkSecondary)
             }
         }
+        if (place.toConfirm) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                strings.pick(
+                    "Fiche ajoutée par BEAUTIZY, pas encore confirmée par l'établissement.",
+                    "بطاقة أضافتها BEAUTIZY، لم تؤكدها المؤسسة بعد.",
+                    "Listing added by BEAUTIZY, not yet confirmed by the establishment."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary,
+                modifier = Modifier.testTag("map_place_to_confirm")
+            )
+        }
         Spacer(modifier = Modifier.height(8.dp))
         when {
             !canSeeContacts -> Text(

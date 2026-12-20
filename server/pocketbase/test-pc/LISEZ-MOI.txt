@@ -49,10 +49,16 @@ METTRE VOTRE LISTE D'ETABLISSEMENTS SUR LA CARTE
      longitude   obligatoire, par exemple -0.6308
      activite    Coiffure, Barbier, Esthetique, Onglerie, Hammam, Spa, Maquillage, Mariee,
                  Cosmetiques, Parfumerie... (choisit l'icone sur la carte)
-     wilaya      le numero (31) ou le nom (Oran)
+     wilaya      le numero (31) ou le nom (Oran) ; les 69 wilayas sont reconnues
+                 (59 Aflou ... 69 El Abiodh Sidi Cheikh, a partir du 1er janvier 2027)
+     wilaya58    facultatif : l'ancien numero (1 a 58) d'une fiche des nouvelles wilayas ;
+                 l'appli l'utilise tant qu'elle n'affiche que 58 wilayas
      commune     Bir El Djir, Es Senia...
      adresse
      telephone
+     site_web    facultatif
+     a_confirmer facultatif : "oui" si l'etablissement n'a pas encore confirme sa fiche ;
+                 l'appli affiche alors "pas encore confirmee par l'etablissement"
      ref         facultatif : votre numero de fiche, pour mettre a jour sans doubler
    Le fichier modele-etablissements.csv contient ces titres.
 2. Dans Excel : Fichier, Enregistrer sous, type "CSV UTF-8 (delimite par des virgules)".

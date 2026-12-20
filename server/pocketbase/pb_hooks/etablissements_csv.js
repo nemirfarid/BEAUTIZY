@@ -4,7 +4,8 @@
 // require(). Il ne touche ni au disque ni a la base, pour pouvoir etre teste a part (Node).
 //
 // Colonnes reconnues (majuscules, accents, espaces et ordre sans importance) :
-//   nom (obligatoire), activite, adresse, wilaya (numero ou nom), commune, telephone, ref,
+//   nom (obligatoire), activite, adresse, wilaya (numero ou nom, 69 wilayas), wilaya58 (ancien
+//   numero, facultatif), commune, telephone, site web, a confirmer (oui/non), ref,
 //   latitude + longitude, ou une seule colonne gps "35.6971, -0.6308".
 
 const LIMITES = { latMin: 18.9, latMax: 37.3, lngMin: -8.8, lngMax: 12.1 };
@@ -25,7 +26,13 @@ const WILAYAS = [
   [49, "Timimoun", "تيميمون"], [50, "Bordj Badji Mokhtar", "برج باجي مختار"], [51, "Ouled Djellal", "أولاد جلال"],
   [52, "Béni Abbès", "بني عباس"], [53, "In Salah", "عين صالح"], [54, "In Guezzam", "عين قزام"], [55, "Touggourt", "تقرت"],
   [56, "Djanet", "جانت"], [57, "El M'Ghair", "المغير"], [58, "El Meniaa", "المنيعة"],
+  // Loi 26-06 (JO n° 25 du 5 avril 2026) : 11 nouvelles wilayas a partir du 1er janvier 2027.
+  [59, "Aflou", "آفلو"], [60, "Barika", "بريكة"], [61, "El Kantara", "القنطرة"], [62, "Bir El Ater", "بئر العاتر"],
+  [63, "El Aricha", "العريشة"], [64, "Ksar Chellala", "قصر الشلالة"], [65, "Aïn Ouessara", "عين وسارة"],
+  [66, "Messaad", "مسعد"], [67, "Ksar El Boukhari", "قصر البخاري"], [68, "Bou Saâda", "بوسعادة"],
+  [69, "El Abiodh Sidi Cheikh", "الأبيض سيدي الشيخ"],
 ];
+const DERNIERE_WILAYA = 69;
 
 // Nom de colonne (normalise) -> champ.
 const COLONNES = {
@@ -33,7 +40,10 @@ const COLONNES = {
   nom: ["nom", "name", "etablissement", "nometablissement", "nomdeletablissement", "enseigne", "raisonsociale", "اسم", "الاسم", "اسمالمؤسسة"],
   activite: ["activite", "activites", "activity", "type", "categorie", "specialite", "النشاط"],
   adresse: ["adresse", "address", "العنوان"],
-  wilaya: ["wilaya", "codewilaya", "wilayacode", "numerowilaya", "الولاية"],
+  wilaya: ["wilaya", "codewilaya", "wilayacode", "numerowilaya", "wilaya69", "الولاية"],
+  wilaya58: ["wilaya58", "anciennewilaya", "wilaya58code"],
+  siteWeb: ["siteweb", "site", "web", "siteinternet", "website", "الموقع"],
+  aConfirmer: ["aconfirmer", "aconfirmerparlesalon", "aconfirmerparletablissement", "nonconfirme"],
   commune: ["commune", "communes", "apc", "البلدية"],
   latitude: ["latitude", "lat"],
   longitude: ["longitude", "lng", "lon", "long"],
@@ -71,20 +81,26 @@ const WILAYA_PAR_NOM = (() => {
   }
   m["algiers"] = 16; m["alger centre"] = 16; m["el djazair"] = 16; m["bejaia"] = 6; m["msila"] = 28;
   m["sidi bel abbes"] = 22; m["tizi ouzou"] = 15; m["ain defla"] = 44; m["ain temouchent"] = 46;
+  m["brika"] = 60; m["ain oussera"] = 65; m["ain ouessara"] = 65; m["bou saada"] = 68; m["ksar el boukhari"] = 67;
+  m["el abiodh sidi cheikh"] = 69; m["el abiod sidi cheikh"] = 69; m["ksar chellala"] = 64; m["el kantara"] = 61;
   return m;
 })();
 
-/** "31", "31 - Oran", "Oran", "وهران" -> 31 ; null si inconnue. */
-function wilayaDe(valeur) {
+/** "31", "31 - Oran", "Oran", "وهران" -> 31 ; null si inconnue. [max] : 69 (defaut) ou 58 (ancien decoupage). */
+function wilayaDe(valeur, max) {
+  const limite = max || DERNIERE_WILAYA;
   const s = normaliser(valeur);
   if (!s) return null;
   const debut = /^(\d{1,2})(\D|$)/.exec(s);
-  if (debut) {
-    const n = parseInt(debut[1], 10);
-    return n >= 1 && n <= 58 ? n : null;
-  }
-  if (WILAYA_PAR_NOM[s] !== undefined) return WILAYA_PAR_NOM[s];
-  return null;
+  let n = null;
+  if (debut) n = parseInt(debut[1], 10);
+  else if (WILAYA_PAR_NOM[s] !== undefined) n = WILAYA_PAR_NOM[s];
+  return n !== null && n >= 1 && n <= limite ? n : null;
+}
+
+/** "oui", "1", "vrai", "x", "نعم" -> true. */
+function ouiDe(valeur) {
+  return ["oui", "o", "yes", "y", "1", "vrai", "true", "x", "a confirmer", "نعم"].indexOf(normaliser(valeur)) >= 0;
 }
 
 /** Separateur le plus frequent dans la premiere ligne (hors guillemets). */
@@ -234,6 +250,10 @@ function analyser(texte) {
     const wilaya = wilayaDe(wilayaTexte);
     if (wilayaTexte !== "" && wilaya === null) res.remarques.push("Ligne " + numero + " : wilaya \"" + wilayaTexte + "\" inconnue (fiche importee sans wilaya).");
 
+    const ancienneTexte = lire("wilaya58");
+    const wilaya58 = wilayaDe(ancienneTexte, 58);
+    if (ancienneTexte !== "" && wilaya58 === null) res.remarques.push("Ligne " + numero + " : ancienne wilaya \"" + ancienneTexte + "\" inconnue.");
+
     const tel = telephoneDe(lire("telephone"));
     if (tel.corrige) telephonesCorriges++;
 
@@ -255,10 +275,14 @@ function analyser(texte) {
       activite: couper(lire("activite"), 120),
       adresse: couper(lire("adresse"), 300),
       wilaya: wilaya === null ? 0 : wilaya,
+      // Sans colonne wilaya58, une wilaya de 1 a 58 garde son numero sur l'ancien decoupage.
+      wilaya58: wilaya58 !== null ? wilaya58 : (wilaya !== null && wilaya <= 58 && index.wilaya58 === undefined ? wilaya : 0),
       commune: couper(lire("commune"), 100),
       latitude: Math.round(lat * 1e6) / 1e6,
       longitude: Math.round(lng * 1e6) / 1e6,
       telephone: couper(tel.valeur, 60),
+      siteWeb: couper(lire("siteWeb"), 300),
+      aConfirmer: ouiDe(lire("aConfirmer")),
     });
   }
   if (inverses > 0) res.remarques.push(inverses + " fiche(s) avaient la latitude et la longitude inversees : corrige automatiquement.");
@@ -296,4 +320,4 @@ function rapport(fichier, res, nouvelles, misesAJour, erreurs) {
   return l.join("\r\n") + "\r\n";
 }
 
-module.exports = { analyser, rapport, wilayaDe, gpsDe, nombreDe, separateurDe, lireCsv, normaliser };
+module.exports = { analyser, rapport, wilayaDe, ouiDe, gpsDe, nombreDe, separateurDe, lireCsv, normaliser };
