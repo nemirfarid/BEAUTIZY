@@ -1,9 +1,12 @@
 package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import com.example.data.AppointmentEntity
 import com.example.data.BookingDates
 import com.example.data.UserPreferencesState
@@ -130,7 +133,12 @@ class UxConfortEcransTest {
             }
         }
         // Sign-in form: the "Se connecter" button is there and the sign-up name field is not.
-        composeTestRule.onNodeWithTag("auth_sign_in_submit_btn").assertExists()
+        // The form card is near the top, so it is composed: no sign-up name field there.
+        composeTestRule.onNodeWithTag("auth_email_input").assertExists()
         composeTestRule.onNodeWithTag("auth_fullname_input").assertDoesNotExist()
+        // The list is lazy: scroll down to the "Se connecter" button before checking it.
+        composeTestRule.onNode(hasScrollAction())
+            .performScrollToNode(hasTestTag("auth_sign_in_submit_btn"))
+        composeTestRule.onNodeWithTag("auth_sign_in_submit_btn").assertIsDisplayed()
     }
 }
