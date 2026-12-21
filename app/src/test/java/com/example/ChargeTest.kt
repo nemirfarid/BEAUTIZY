@@ -121,7 +121,7 @@ class ChargeTest {
 
     @Test
     fun mapList_isDownloadedOnce_thenOnlyItsVersionIsAsked() = runBlocking {
-        var version = "2-2026-12-01"
+        var version = "1-2026-12-01"
         val transport = Recorder { url ->
             when {
                 url.endsWith("/api/beautizy/carte-version") -> TestServerResponse(200, """{"version":"$version"}""")
@@ -143,9 +143,40 @@ class ChargeTest {
         assertEquals("Salon Lina", again.places.single().name)
         assertEquals("same version: nothing downloaded again", 1, transport.urls.count { it.contains("/etablissementsCarte/records") })
 
-        version = "3-2026-12-18"
+        version = "1-2026-12-18"
         server.listEstablishments().getOrThrow()
         assertEquals("a new import: the list is downloaded again", 2, transport.urls.count { it.contains("/etablissementsCarte/records") })
+    }
+
+    @Test
+    fun mapList_comesPageByPage_withProgress_untilTheExpectedNumber() = runBlocking {
+        // The server sends 500 per page (fewer than asked): the phone goes on until it has all 1200.
+        val transport = Recorder { url ->
+            when {
+                url.endsWith("/api/beautizy/carte-version") -> TestServerResponse(200, """{"version":"1200-2026-12-21"}""")
+                url.contains("/etablissementsCarte/records") -> {
+                    val page = Regex("[?&]page=(\\d+)").find(url)!!.groupValues[1].toInt()
+                    val from = (page - 1) * 500
+                    val count = minOf(500, maxOf(0, 1200 - from))
+                    val items = (from until from + count).joinToString(",") {
+                        """{"id":"e$it","nom":"Salon $it","activite":"Coiffure","wilaya":65,"wilaya58":17,"latitude":35.45,"longitude":2.9,"aConfirmer":true}"""
+                    }
+                    TestServerResponse(200, """{"items":[$items]}""")
+                }
+                else -> TestServerResponse(404, "{}")
+            }
+        }
+        val server = PocketBaseTestServer(InMemoryTestServerStore(), transport, io = Dispatchers.Unconfined).apply {
+            setServer("192.168.1.15")
+        }
+        val progress = mutableListOf<Pair<Int, Int?>>()
+        val list = server.listEstablishments { loaded, expected -> progress += loaded.size to expected }.getOrThrow()
+        assertEquals(1200, list.places.size)
+        assertTrue(list.complete)
+        assertEquals(listOf(500 to 1200, 1000 to 1200, 1200 to 1200), progress)
+        assertEquals(3, transport.urls.count { it.contains("/etablissementsCarte/records") })
+        assertEquals(17, list.places.first().wilayaCode)
+        assertTrue(list.places.first().toConfirm)
     }
 
     @Test

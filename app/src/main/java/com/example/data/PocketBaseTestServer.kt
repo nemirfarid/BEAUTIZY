@@ -641,7 +641,18 @@ class PocketBaseTestServer(
      * Establishments of the owner's imported list, for the map. Signed in: the full records
      * (address and phone included). Not signed in: the public map view, without address and phone.
      */
-    suspend fun listEstablishments(): Result<ServerEstablishments> = runOnIo {
+    suspend fun listEstablishments(
+        onProgress: (loaded: List<MapPlace>, expected: Int?) -> Unit = { _, _ -> }
+    ): Result<ServerEstablishments> = runOnIo {
+        try {
+            loadEstablishments(onProgress)
+        } catch (e: OutOfMemoryError) {
+            // A very long list on a small phone: an error the map can show, not a crash.
+            throw MapListTooBigException()
+        }
+    }
+
+    private suspend fun loadEstablishments(onProgress: (List<MapPlace>, Int?) -> Unit): ServerEstablishments {
         val signedIn = token != null
         val cacheKey = _state.value.serverUrl + if (signedIn) "|contacts" else "|public"
         // The list changes only when the owner imports a file: the phone keeps it and asks only for
@@ -659,17 +670,20 @@ class PocketBaseTestServer(
             mapCache?.load(cacheKey)?.takeIf { it.first == version }?.let { (_, saved) ->
                 val array = org.json.JSONArray(saved)
                 val places = (0 until array.length()).mapNotNull { parseEstablishment(array.getJSONObject(it)) }
-                return@runOnIo ServerEstablishments(places, withContacts = signedIn, complete = true)
+                return ServerEstablishments(places, withContacts = signedIn, complete = true)
             }
         }
         val raw = org.json.JSONArray()
         val collection = if (signedIn) ESTABLISHMENTS else ESTABLISHMENTS_MAP
         val fields = if (signedIn) "id,nom,activite,adresse,wilaya,wilaya58,commune,latitude,longitude,telephone,aConfirmer"
         else "id,nom,activite,wilaya,wilaya58,commune,latitude,longitude,aConfirmer"
+        // The version is "<number of records>-<last change>": the number tells the map how many to expect.
+        val expected = version?.substringBefore('-')?.toIntOrNull()
         val places = mutableListOf<MapPlace>()
         var page = 1
         var complete = false
         while (page <= MAX_MAP_PAGES) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val path = "/api/collections/$collection/records?perPage=$MAP_PAGE_SIZE&page=$page&skipTotal=1&fields=$fields"
             val json = request("GET", path, null, auth = signedIn)
             val items = json.optJSONArray("items")
@@ -678,11 +692,16 @@ class PocketBaseTestServer(
                 val item = items.getJSONObject(i)
                 parseEstablishment(item)?.let { places += it; raw.put(item) }
             }
-            if (items.length() < MAP_PAGE_SIZE) { complete = true; break }
+            if (items.length() == 0) { complete = true; break }
+            onProgress(places.toList(), expected)
+            if (expected != null && places.size >= expected) { complete = true; break }
+            // A short page ends the list, unless the server sends fewer per page than asked and
+            // more are expected.
+            if (items.length() < MAP_PAGE_SIZE && (expected == null || places.size >= expected)) { complete = true; break }
             page++
         }
         if (complete && version != null) mapCache?.save(cacheKey, version, raw.toString())
-        ServerEstablishments(places, withContacts = signedIn, complete = complete)
+        return ServerEstablishments(places, withContacts = signedIn, complete = complete)
     }
 
     /**
@@ -960,6 +979,9 @@ class PocketBaseTestServer(
         throw TestServerException(response.status, field, code)
     }
 }
+
+/** The list of the map does not fit in this phone's memory. */
+class MapListTooBigException : java.io.IOException("map list too big for this phone")
 
 /** The imported list as the map receives it. [complete] is false when the list was cut short. */
 data class ServerEstablishments(

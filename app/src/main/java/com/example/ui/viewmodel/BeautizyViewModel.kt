@@ -124,6 +124,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 enum class BeautizyScreen {
@@ -1387,10 +1389,21 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         /** Style of the street map installed on the test server, or null to use OpenFreeMap. */
         val planStyleJson: String? = null,
         /** The test server is on but its street map of Algeria is not installed yet. */
-        val planMissingOnServer: Boolean = false
+        val planMissingOnServer: Boolean = false,
+        /** The street map to use is known: the map can be drawn while the salons still arrive. */
+        val planChecked: Boolean = true,
+        /** Establishments received so far, and how many the server announced (null: unknown). */
+        val loadedCount: Int = 0,
+        val expectedCount: Int? = null,
+        /** Why the test server's list could not be shown (null when it could). */
+        val failure: MapLoadFailure? = null
     )
 
+    /** Why the map shows the demo salons instead of the test server's list. */
+    enum class MapLoadFailure { TOO_SLOW, UNREACHABLE, TOO_BIG, SERVER_ERROR }
+
     private val _beautyMap = MutableStateFlow(BeautyMapUiState())
+    private var beautyMapJob: kotlinx.coroutines.Job? = null
     val beautyMap: StateFlow<BeautyMapUiState> = _beautyMap.asStateFlow()
 
     fun openBeautyMap() {
@@ -1404,36 +1417,71 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             _beautyMap.value = _beautyMap.value.copy(
                 loading = false, places = DemoMapPlaces.all(), source = MapSource.DEMO,
                 serverContacts = false, serverFailed = false, serverEmpty = false, truncated = false,
-                planStyleJson = null, planMissingOnServer = false
+                planStyleJson = null, planMissingOnServer = false, planChecked = true,
+                loadedCount = 0, expectedCount = null, failure = null
             )
             return
         }
-        viewModelScope.launch {
-            _beautyMap.value = _beautyMap.value.copy(loading = true)
+        beautyMapJob?.cancel()
+        beautyMapJob = viewModelScope.launch {
+            _beautyMap.update {
+                it.copy(loading = true, planChecked = false, loadedCount = 0, expectedCount = null, failure = null)
+            }
             val plan = server.mapPlan().getOrNull()
-            _beautyMap.value = _beautyMap.value.copy(
-                planStyleJson = plan?.styleJson,
-                planMissingOnServer = plan != null && plan.styleJson == null
-            )
-            val result = server.listEstablishments()
-            val list = result.getOrNull()
+            // The map is drawn now; the salons are added as they arrive.
+            _beautyMap.update {
+                it.copy(
+                    planStyleJson = plan?.styleJson,
+                    planMissingOnServer = plan != null && plan.styleJson == null,
+                    planChecked = true
+                )
+            }
+            var lastShown = 0
+            val result = withTimeoutOrNull(MAP_LOAD_LIMIT_MS) {
+                server.listEstablishments { loaded, expected ->
+                    // Points shown every 5 000 received (redrawing the map for each page is slow).
+                    val showNow = loaded.size - lastShown >= MAP_PROGRESS_STEP || lastShown == 0
+                    if (showNow) lastShown = loaded.size
+                    _beautyMap.update { st ->
+                        st.copy(
+                            loadedCount = loaded.size,
+                            expectedCount = expected,
+                            places = if (showNow) loaded else st.places,
+                            source = if (showNow) MapSource.SERVER else st.source
+                        )
+                    }
+                }
+            }
+            val list = result?.getOrNull()
             // Validated professionals who set the position of their salon (an older server has none).
-            val salonPlaces = server.listSalonPlaces().getOrNull().orEmpty()
+            val salonPlaces = if (result == null) emptyList() else server.listSalonPlaces().getOrNull().orEmpty()
             val places = list?.places.orEmpty() + salonPlaces
-            _beautyMap.value = if (places.isNotEmpty()) {
-                _beautyMap.value.copy(
-                    loading = false, places = places, source = MapSource.SERVER,
-                    serverContacts = list?.withContacts ?: (server.state.value.user != null),
-                    serverFailed = false, serverEmpty = false,
-                    truncated = list?.complete == false
-                )
-            } else {
-                _beautyMap.value.copy(
-                    loading = false, places = DemoMapPlaces.all(), source = MapSource.DEMO,
-                    serverContacts = false, serverFailed = result.isFailure, serverEmpty = list != null,
-                    truncated = false
-                )
-            }.let { st -> if (st.places.none { it.id == st.selectedId }) st.copy(selectedId = null) else st }
+            val failure = when {
+                result == null -> MapLoadFailure.TOO_SLOW
+                list != null -> null
+                else -> when (result.exceptionOrNull()) {
+                    is com.example.data.MapListTooBigException -> MapLoadFailure.TOO_BIG
+                    is com.example.data.TestServerException -> MapLoadFailure.SERVER_ERROR
+                    else -> MapLoadFailure.UNREACHABLE
+                }
+            }
+            _beautyMap.update { current ->
+                if (places.isNotEmpty()) {
+                    current.copy(
+                        loading = false, places = places, source = MapSource.SERVER,
+                        serverContacts = list?.withContacts ?: (server.state.value.user != null),
+                        serverFailed = false, serverEmpty = false,
+                        truncated = list?.complete == false,
+                        loadedCount = places.size, failure = failure
+                    )
+                } else {
+                    current.copy(
+                        loading = false, places = DemoMapPlaces.all(), source = MapSource.DEMO,
+                        serverContacts = false, serverFailed = failure != null, serverEmpty = list != null,
+                        truncated = false, failure = failure
+                    )
+                }.let { st -> if (st.places.none { it.id == st.selectedId }) st.copy(selectedId = null) else st }
+            }
         }
     }
 
@@ -1482,6 +1530,10 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     private companion object {
         const val CATALOG_DEBOUNCE_MS = 1_500L
         const val CATALOG_RETRY_MS = 30_000L
+        /** The map gives up on the test server's list after 3 minutes and says why. */
+        const val MAP_LOAD_LIMIT_MS = 180_000L
+        /** The map's points are redrawn every this many establishments received. */
+        const val MAP_PROGRESS_STEP = 5_000
     }
 
     fun openProApplication() {

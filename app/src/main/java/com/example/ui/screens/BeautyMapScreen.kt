@@ -111,7 +111,9 @@ import com.example.ui.factory.PremiumFilterChip
 import com.example.ui.strings.BilingualStrings
 import com.example.ui.viewmodel.BeautizyViewModel.BeautyMapUiState
 import com.example.ui.viewmodel.BeautizyViewModel.MapSource
+import com.example.ui.viewmodel.BeautizyViewModel.MapLoadFailure
 import okhttp3.OkHttpClient
+import java.util.Locale
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -303,7 +305,7 @@ fun BeautyMapScreen(
             } else {
                 BeautyMapView(
                     planStyleJson = state.planStyleJson,
-                    styleReady = !state.loading,
+                    styleReady = state.planChecked,
                     places = filtered,
                     satellite = state.satellite,
                     selected = selected,
@@ -505,16 +507,45 @@ private fun <T> ChoiceButton(
 private fun MapSourceBanner(state: BeautyMapUiState, strings: BilingualStrings, shown: Int, onRefresh: () -> Unit) {
     val colors = LocalDzDesignTokens.current.colors
     val text = when {
+        state.loading && state.loadedCount > 0 -> {
+            val n = formatCount(state.loadedCount)
+            val total = state.expectedCount?.let { formatCount(it) }
+            strings.pick(
+                "Chargement des établissements… $n" + (total?.let { " sur $it" } ?: ""),
+                "جارٍ تحميل المؤسسات… $n" + (total?.let { " من $it" } ?: ""),
+                "Loading establishments… $n" + (total?.let { " of $it" } ?: "")
+            )
+        }
         state.loading -> strings.pick("Chargement des établissements…", "جارٍ تحميل المؤسسات…", "Loading establishments…")
+        state.source == MapSource.SERVER && state.failure == MapLoadFailure.TOO_SLOW -> strings.pick(
+            "Le serveur de test a été trop lent : ${state.places.size} établissement(s) seulement. Touchez la flèche pour réessayer.",
+            "خادم الاختبار بطيء جدًا: ${state.places.size} مؤسسة فقط. المس السهم لإعادة المحاولة.",
+            "The test server was too slow: only ${state.places.size} establishment(s). Tap the arrow to try again."
+        )
         state.source == MapSource.SERVER -> strings.pick(
             "$shown établissement(s) affiché(s) sur ${state.places.size}.",
             "$shown مؤسسة معروضة من أصل ${state.places.size}.",
             "$shown of ${state.places.size} establishment(s) shown."
         ) + if (state.truncated) strings.pick(" Liste trop longue : coupée.", " القائمة طويلة جدًا: تم اقتطاعها.", " List too long: cut.") else ""
+        state.failure == MapLoadFailure.TOO_SLOW -> strings.pick(
+            "Le serveur de test a mis plus de 3 minutes à envoyer la liste : salons de démonstration. Touchez la flèche pour réessayer.",
+            "استغرق خادم الاختبار أكثر من 3 دقائق لإرسال القائمة: صالونات تجريبية. المس السهم لإعادة المحاولة.",
+            "The test server took more than 3 minutes to send the list: demo salons. Tap the arrow to try again."
+        )
+        state.failure == MapLoadFailure.TOO_BIG -> strings.pick(
+            "La liste est trop grande pour la mémoire de ce téléphone : salons de démonstration.",
+            "القائمة كبيرة جدًا على ذاكرة هذا الهاتف: صالونات تجريبية.",
+            "The list is too big for this phone's memory: demo salons."
+        )
+        state.failure == MapLoadFailure.SERVER_ERROR -> strings.pick(
+            "Le serveur de test a refusé la liste (reconnectez-vous dans Profil) : salons de démonstration.",
+            "رفض خادم الاختبار القائمة (أعد تسجيل الدخول في الملف الشخصي): صالونات تجريبية.",
+            "The test server refused the list (sign in again in Profile): demo salons."
+        )
         state.serverFailed -> strings.pick(
-            "Le serveur de test ne répond pas : salons de démonstration (positions approximatives).",
-            "خادم الاختبار لا يستجيب: صالونات تجريبية (مواقع تقريبية).",
-            "The test server is not answering: demo salons (approximate positions)."
+            "Le serveur de test ne répond pas (même Wi-Fi ? fenêtre noire ouverte ?) : salons de démonstration (positions approximatives).",
+            "خادم الاختبار لا يستجيب (نفس شبكة Wi-Fi؟ النافذة السوداء مفتوحة؟): صالونات تجريبية (مواقع تقريبية).",
+            "The test server is not answering (same Wi-Fi? black window open?): demo salons (approximate positions)."
         )
         state.serverEmpty -> strings.pick(
             "Aucun établissement importé sur le serveur de test : salons de démonstration (positions approximatives).",
@@ -598,6 +629,9 @@ private fun PlaceList(places: List<MapPlace>, nearby: List<NearbyPlace>, strings
         }
     }
 }
+
+/** 20039 -> "20 039". */
+private fun formatCount(n: Int): String = String.format(Locale.FRANCE, "%,d", n).replace('\u202F', ' ').replace('\u00A0', ' ')
 
 private fun wilayaInfo(code: Int) = AlgeriaGeoData.allWilayas.firstOrNull { it.code == code }
 
