@@ -179,6 +179,18 @@ jobs:
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/salon_position_contract.mjs || { cat pb.log; exit 1; }
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/etablissements_contract.mjs || { cat pb.log; exit 1; }
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/charge_contract.mjs || { cat pb.log; exit 1; }
+          # A list as big as the owner's (20 000 fictional rows): import time, then the pages the phone asks for.
+          node server/pocketbase/tests/generer_etablissements_fictifs.mjs grosse-liste.csv 20000
+          start=$(date +%s)
+          ./pb_linux/pocketbase importer-etablissements grosse-liste.csv \
+            --dir=pb_big_data --migrationsDir=server/pocketbase/pb_migrations --hooksDir=server/pocketbase/pb_hooks
+          echo "import of 20 000 rows: $(( $(date +%s) - start )) s"
+          head -n 8 rapport-import.txt
+          grep -q "Nouvelles fiches   : 20000" rapport-import.txt
+          ./pb_linux/pocketbase serve --http=127.0.0.1:8092 --dir=pb_big_data \
+            --migrationsDir=server/pocketbase/pb_migrations --hooksDir=server/pocketbase/pb_hooks > pb_big.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8092/api/health >/dev/null && break; sleep 1; done
+          PB_URL=http://127.0.0.1:8092 ATTENDU=20000 node server/pocketbase/tests/carte_grosse_liste_contract.mjs || { cat pb_big.log; exit 1; }
       - name: Street map of Algeria (style, fonts, icons, pmtiles tool)
         env:
           GH_TOKEN: ${{ github.token }}
