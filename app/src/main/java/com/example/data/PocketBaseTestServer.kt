@@ -6,7 +6,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -683,7 +685,7 @@ class PocketBaseTestServer(
         var page = 1
         var complete = false
         while (page <= MAX_MAP_PAGES) {
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            currentCoroutineContext().ensureActive()
             val path = "/api/collections/$collection/records?perPage=$MAP_PAGE_SIZE&page=$page&skipTotal=1&fields=$fields"
             val json = request("GET", path, null, auth = signedIn)
             val items = json.optJSONArray("items")
