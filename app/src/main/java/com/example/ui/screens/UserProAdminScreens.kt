@@ -1443,6 +1443,8 @@ fun AuthAccountScreen(
     var password by remember { mutableStateOf("") }
     var passwordConfirmation by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    // The confirmation has its own eye: showing one field does not show the other.
+    var confirmationVisible by remember { mutableStateOf(false) }
     val askPassword = !userPrefs.isLoggedIn
     val passwordCheck = PasswordPolicy.check(password, passwordConfirmation)
     var validationMessage by remember { mutableStateOf<String?>(null) }
@@ -1597,7 +1599,22 @@ fun AuthAccountScreen(
                             onValueChange = { passwordConfirmation = it.take(128) },
                             label = strings.pick("Confirmer le mot de passe", "تأكيد كلمة المرور", "Confirm the password"),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            visualTransformation = transformation,
+                            visualTransformation = if (confirmationVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { confirmationVisible = !confirmationVisible },
+                                    modifier = Modifier.testTag("auth_password_confirm_visibility_toggle")
+                                ) {
+                                    Icon(
+                                        imageVector = if (confirmationVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = if (confirmationVisible) {
+                                            strings.pick("Masquer la confirmation", "إخفاء التأكيد", "Hide confirmation")
+                                        } else {
+                                            strings.pick("Afficher la confirmation", "إظهار التأكيد", "Show confirmation")
+                                        }
+                                    )
+                                }
+                            },
                             isError = mismatch,
                             supportingText = if (mismatch) {
                                 PasswordPolicy.message(PasswordCheck.MISMATCH) { fr, ar, en -> strings.pick(fr, ar, en) }

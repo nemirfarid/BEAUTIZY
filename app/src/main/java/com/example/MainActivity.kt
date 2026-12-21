@@ -1097,7 +1097,8 @@ fun BeautizyAppRoot(
                         onClearNearMe = { viewModel.clearMapNearMe() },
                         onRefresh = { viewModel.refreshBeautyMap() },
                         onOpenDetail = { viewModel.openMapPlaceDetail(it) },
-                        onFeedback = { viewModel.showFeedback(it) }
+                        onFeedback = { viewModel.showFeedback(it) },
+                        onOpenServerAccount = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) }
                     )
 
                     BeautizyScreen.TEST_SERVER_SALON_DETAIL -> {

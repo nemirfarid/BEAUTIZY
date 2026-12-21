@@ -235,7 +235,9 @@ fun BeautyMapScreen(
     onClearNearMe: () -> Unit,
     onRefresh: () -> Unit,
     onOpenDetail: (MapPlace) -> Unit,
-    onFeedback: (String) -> Unit
+    onFeedback: (String) -> Unit,
+    /** Opens the test server's account screen (address and phone need an account there). */
+    onOpenServerAccount: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val filtered = remember(state.places, state.filter) { MapFilters.apply(state.places, state.filter) }
@@ -359,6 +361,7 @@ fun BeautyMapScreen(
                         onClose = { onSelect(null) },
                         onCall = { dial(context, selected.phone) },
                         onDirections = { openDirections(context, selected) },
+                        onSignInServer = onOpenServerAccount,
                         onOpenDetail = if (selected.catalogEstablishmentId != null || selected.serverSalon != null) {
                             { onOpenDetail(selected) }
                         } else null
@@ -663,6 +666,7 @@ private fun PlaceCard(
     onClose: () -> Unit,
     onCall: () -> Unit,
     onDirections: () -> Unit,
+    onSignInServer: () -> Unit,
     onOpenDetail: (() -> Unit)?
 ) {
     val colors = LocalDzDesignTokens.current.colors
@@ -711,22 +715,42 @@ private fun PlaceCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSecondary
             )
-            !serverContacts -> Text(
-                strings.pick(
-                    "Connectez-vous au serveur de test (Profil) pour voir l'adresse et le téléphone.",
-                    "سجّل الدخول إلى خادم الاختبار (الملف الشخصي) لرؤية العنوان والهاتف.",
-                    "Sign in to the test server (Profile) to see the address and phone number."
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkSecondary
-            )
+            !serverContacts -> Column {
+                Text(
+                    strings.pick(
+                        "L'adresse et le téléphone sont gardés sur le serveur de test : connectez-vous avec un compte de ce serveur (le compte de démonstration ne suffit pas).",
+                        "العنوان والهاتف محفوظان في خادم الاختبار: سجّل الدخول بحساب من هذا الخادم (حساب العرض لا يكفي).",
+                        "The address and phone are kept on the test server: sign in with an account of that server (the demo account is not enough)."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                MapPillButton(
+                    Icons.Filled.Info,
+                    strings.pick("Me connecter au serveur", "تسجيل الدخول إلى الخادم", "Sign in to the server"),
+                    primary = false,
+                    tag = "map_server_sign_in",
+                    onClick = onSignInServer
+                )
+            }
             else -> {
-                if (place.address.isNotBlank()) {
-                    Text(place.address, style = MaterialTheme.typography.bodySmall, color = colors.inkPrimary)
-                }
-                if (place.phone.isNotBlank()) {
-                    Text(place.phone, style = MaterialTheme.typography.bodySmall, color = colors.inkPrimary)
-                }
+                Text(
+                    place.address.ifBlank {
+                        strings.pick(
+                            "Adresse non renseignée : le bouton Itinéraire suit la position GPS.",
+                            "العنوان غير متوفر: زر الاتجاهات يتبع موقع GPS.",
+                            "No street address: Directions follows the GPS position."
+                        )
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (place.address.isBlank()) colors.inkSecondary else colors.inkPrimary
+                )
+                Text(
+                    place.phone.ifBlank { strings.pick("Téléphone non renseigné.", "الهاتف غير متوفر.", "No phone number.") },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (place.phone.isBlank()) colors.inkSecondary else colors.inkPrimary
+                )
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
