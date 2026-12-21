@@ -73,13 +73,31 @@ enum class MapActivity(
             COIFFURE to listOf("coiff", "hair", "salon", "brushing", "تصفيف", "كوافير", "حلاقة")
         )
 
+        // Keywords normalised once (normalising them for every establishment made a list of
+        // 20 000 slow to read on a phone).
+        private val normalizedKeywords: List<Pair<MapActivity, List<String>>> by lazy {
+            keywords.map { (activity, words) -> activity to words.map { MapText.normalize(it) } }
+        }
+
+        // A file has only a few different activity texts: each is worked out once.
+        private val byText = java.util.concurrent.ConcurrentHashMap<String, MapActivity>()
+
         /** Free text of the owner's file ("Salon de coiffure dame", "حمام", "Onglerie"…) → activity. */
         fun fromText(raw: String?): MapActivity {
+            val key = raw?.trim().orEmpty()
+            if (key.isEmpty()) return AUTRE
+            byText[key]?.let { return it }
+            val found = compute(key)
+            if (byText.size < 1_000) byText[key] = found
+            return found
+        }
+
+        private fun compute(raw: String): MapActivity {
             val text = MapText.normalize(raw)
             if (text.isEmpty()) return AUTRE
             entries.firstOrNull { it.code == text.replace(' ', '_') }?.let { return it }
-            for ((activity, words) in keywords) {
-                if (words.any { text.contains(MapText.normalize(it)) }) return activity
+            for ((activity, words) in normalizedKeywords) {
+                if (words.any { text.contains(it) }) return activity
             }
             return AUTRE
         }
@@ -113,13 +131,17 @@ object MapText {
     fun normalize(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
         val decomposed = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
-        val noMarks = decomposed.replace(Regex("\\p{M}+"), "")
+        val noMarks = decomposed.replace(MARKS, "")
         return noMarks.lowercase(Locale.ROOT)
             .replace('’', ' ').replace('\'', ' ').replace('-', ' ').replace('_', ' ')
             .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
-            .replace(Regex("\\s+"), " ")
+            .replace(SPACES, " ")
             .trim()
     }
+
+    // Compiled once, not for every name.
+    private val MARKS = Regex("\\p{M}+")
+    private val SPACES = Regex("\\s+")
 }
 
 object GeoMath {
