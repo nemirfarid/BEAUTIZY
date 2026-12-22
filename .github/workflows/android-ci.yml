@@ -179,6 +179,7 @@ jobs:
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/salon_position_contract.mjs || { cat pb.log; exit 1; }
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/etablissements_contract.mjs || { cat pb.log; exit 1; }
           PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/charge_contract.mjs || { cat pb.log; exit 1; }
+          PB_URL=http://127.0.0.1:8090 node server/pocketbase/tests/reservations_commandes_contract.mjs || { cat pb.log; exit 1; }
       - name: Street map of Algeria (style, fonts, icons, pmtiles tool)
         env:
           GH_TOKEN: ${{ github.token }}

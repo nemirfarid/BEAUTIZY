@@ -35,6 +35,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AlgeriaGeoData
+import com.example.data.BookingRequest
+import com.example.data.CustomerContact
+import com.example.data.OrderRequest
 import com.example.data.RemotePhoto
 import com.example.data.SalonKind
 import com.example.data.ServerCatalog
@@ -279,7 +282,12 @@ fun ServerSalonDetailScreen(
     catalog: ServerCatalog?,
     photoUrl: (RemotePhoto, Boolean) -> String?,
     loadPicture: suspend (String) -> Bitmap?,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    contact: CustomerContact = CustomerContact(),
+    sending: Boolean = false,
+    onSendBooking: (BookingRequest, () -> Unit) -> Unit = { _, _ -> },
+    onSendOrder: (OrderRequest, () -> Unit) -> Unit = { _, _ -> },
+    onOpenMyRequests: () -> Unit = {}
 ) {
     val colors = LocalDzDesignTokens.current.colors
     val info = salon.info
@@ -325,49 +333,20 @@ fun ServerSalonDetailScreen(
             }
             else -> {
                 val services = catalog.services.map { it.value }.filter { it.available }
-                if (services.isNotEmpty()) {
-                    item { SectionTitle(strings.pick("Prestations", "الخدمات", "Services")) }
-                    items(services, key = { "svc_" + it.localKey }) { service ->
-                        PremiumCard(contentPadding = PaddingValues(12.dp), modifier = Modifier.fillMaxWidth()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        strings.pick(service.nameFr, service.nameAr.ifBlank { service.nameFr }, service.nameFr),
-                                        color = colors.inkPrimary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text("${service.durationMinutes} min", style = MaterialTheme.typography.labelSmall, color = colors.inkSecondary)
-                                }
-                                Text(formatDzd(service.priceDzd, strings.currencySuffix), color = colors.accentGoldInk, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
                 val products = catalog.products.map { it.value }
-                if (products.isNotEmpty()) {
-                    item { SectionTitle(strings.pick("Produits", "المنتجات", "Products")) }
-                    items(products, key = { "prd_" + it.localKey }) { product ->
-                        PremiumCard(contentPadding = PaddingValues(12.dp), modifier = Modifier.fillMaxWidth()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        strings.pick(product.nameFr, product.nameAr.ifBlank { product.nameFr }, product.nameFr),
-                                        color = colors.inkPrimary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        listOf(
-                                            product.brand,
-                                            if (product.inStock) strings.pick("en stock", "متوفر", "in stock")
-                                            else strings.pick("en rupture", "غير متوفر", "out of stock")
-                                        ).filter { it.isNotBlank() }.joinToString(" • "),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (product.inStock) colors.inkSecondary else colors.statusWarning
-                                    )
-                                }
-                                Text(formatDzd(product.salePriceDzd, strings.currencySuffix), color = colors.accentGoldInk, fontWeight = FontWeight.Bold)
-                            }
-                        }
+                if (services.isNotEmpty() || products.isNotEmpty()) {
+                    // Services with "Réserver", products with quantities and "Commander".
+                    item {
+                        ServerSalonOffer(
+                            strings = strings,
+                            salon = salon,
+                            catalog = catalog,
+                            contact = contact,
+                            sending = sending,
+                            onSendBooking = onSendBooking,
+                            onSendOrder = onSendOrder,
+                            onOpenMyRequests = onOpenMyRequests
+                        )
                     }
                 }
                 if (catalog.photos.isNotEmpty()) {

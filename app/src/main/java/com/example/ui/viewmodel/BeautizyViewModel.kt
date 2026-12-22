@@ -46,6 +46,16 @@ import com.example.data.RestoreExecutionResult
 import com.example.data.RestoreStrategy
 import com.example.data.RoleSecurityManager
 import com.example.data.SalonOffer
+import com.example.data.BookingRequest
+import com.example.data.CustomerAccessPolicy
+import com.example.data.CustomerContact
+import com.example.data.OrderRequest
+import com.example.data.RequestStatus
+import com.example.data.SalonOfferUiState
+import com.example.data.SalonRequests
+import com.example.data.SalonRequestsUiState
+import com.example.data.ServerBooking
+import com.example.data.ServerOrder
 import com.example.data.SecurityCheckResult
 import com.example.data.ServiceOffering
 import com.example.data.SupplierEntity
@@ -151,7 +161,11 @@ enum class BeautizyScreen {
     PRO_APPLICATION,
     TEST_SERVER_SALONS,
     TEST_SERVER_SALON_DETAIL,
-    BEAUTY_MAP
+    BEAUTY_MAP,
+    /** Bookings and orders the customer sent to salons of the server. */
+    MY_SALON_REQUESTS,
+    /** Bookings and orders the professional's salon received. */
+    RECEIVED_SALON_REQUESTS
 }
 
 class BeautizyViewModel(application: Application) : AndroidViewModel(application) {
@@ -1451,6 +1465,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     fun selectMapPlace(id: String?) {
         _beautyMap.value = _beautyMap.value.copy(selectedId = id)
+        loadMapSalonOffer(_beautyMap.value.places.firstOrNull { it.id == id })
     }
 
     fun setMapLocating(locating: Boolean) {
@@ -1466,6 +1481,180 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     fun clearMapNearMe() {
         _beautyMap.value = _beautyMap.value.copy(nearMe = false)
+    }
+
+    // ---------- Services, products, bookings and orders of the server's salons ----------
+
+    private val _mapSalonOffer = MutableStateFlow<SalonOfferUiState?>(null)
+    /** Services and products of the salon selected on the map, for signed-in customers. */
+    val mapSalonOffer: StateFlow<SalonOfferUiState?> = _mapSalonOffer.asStateFlow()
+
+    private val _requestSending = MutableStateFlow(false)
+    val requestSending: StateFlow<Boolean> = _requestSending.asStateFlow()
+
+    private val _myRequests = MutableStateFlow(SalonRequestsUiState())
+    val myRequests: StateFlow<SalonRequestsUiState> = _myRequests.asStateFlow()
+
+    private val _receivedRequests = MutableStateFlow(SalonRequestsUiState())
+    val receivedRequests: StateFlow<SalonRequestsUiState> = _receivedRequests.asStateFlow()
+
+    private val serverSignedIn: Boolean get() = testServer?.state?.value?.user != null
+
+    /** Name, phone and wilaya of the account, to fill in a booking or an order. */
+    fun customerContact(): CustomerContact {
+        val prefs = latestPersistedPrefs
+        val guestName = prefs.userFullName.startsWith("Invité")
+        return CustomerContact(
+            name = if (guestName) "" else prefs.userFullName,
+            phone = prefs.userPhone.trim().takeIf { SalonRequests.digits(it) >= 9 }.orEmpty(),
+            wilayaCode = prefs.selectedWilayaCode
+        )
+    }
+
+    /** Asks a visitor without an account to create one (or sign in) before booking or buying. */
+    private fun requireAccount(): Boolean {
+        if (CustomerAccessPolicy.canBookAndOrder(latestPersistedPrefs)) return true
+        showFeedback(
+            pickLang(
+                "Créez votre compte gratuit pour réserver et acheter.",
+                "أنشئي حسابك المجاني للحجز والشراء.",
+                "Create your free account to book and buy."
+            )
+        )
+        navigateTo(BeautizyScreen.AUTH_ACCOUNT)
+        return false
+    }
+
+    private fun loadMapSalonOffer(place: MapPlace?) {
+        val salon = place?.serverSalon
+        val server = testServer
+        if (salon == null || server == null || !serverSignedIn ||
+            !CustomerAccessPolicy.canSeeEstablishmentDetails(latestPersistedPrefs)
+        ) {
+            _mapSalonOffer.value = null
+            return
+        }
+        if (_mapSalonOffer.value?.salonId == salon.id && _mapSalonOffer.value?.failed == false) return
+        _mapSalonOffer.value = SalonOfferUiState(salonId = salon.id)
+        viewModelScope.launch {
+            val result = server.fetchCatalog(salon.ownerId)
+            if (_mapSalonOffer.value?.salonId != salon.id) return@launch
+            _mapSalonOffer.value = SalonOfferUiState(
+                salonId = salon.id,
+                loading = false,
+                failed = result.isFailure,
+                catalog = result.getOrNull()
+            )
+        }
+    }
+
+    fun retryMapSalonOffer() {
+        val place = _beautyMap.value.places.firstOrNull { it.id == _beautyMap.value.selectedId }
+        _mapSalonOffer.value = null
+        loadMapSalonOffer(place)
+    }
+
+    private fun requestErrorMessage(error: Throwable?): String =
+        (error as? TestServerException)?.serverMessage?.takeIf { error.httpStatus == 400 }
+            ?: if (error is TestServerException && error.httpStatus == 401) pickLang(
+                "Votre session a expiré. Reconnectez-vous, puis réessayez.",
+                "انتهت جلستك. سجّلي الدخول من جديد ثم أعيدي المحاولة.",
+                "Your session expired. Sign in again, then try again."
+            ) else pickLang(
+                "Le serveur ne répond pas. Rien n'a été envoyé : réessayez dans un instant.",
+                "الخادم لا يستجيب. لم يُرسل شيء: أعيدي المحاولة بعد قليل.",
+                "The server is not answering. Nothing was sent: try again in a moment."
+            )
+
+    /** Sends a booking to the salon; [onSent] closes the form once the salon has it. */
+    fun sendServerBooking(request: BookingRequest, onSent: () -> Unit) {
+        val server = testServer ?: return
+        if (!requireAccount() || _requestSending.value) return
+        viewModelScope.launch {
+            _requestSending.value = true
+            val result = server.sendBooking(request)
+            _requestSending.value = false
+            result.onSuccess { booking ->
+                onSent()
+                showFeedback(
+                    pickLang(
+                        "Demande envoyée à ${booking.salonName} pour le ${booking.day} à ${booking.time}. Le salon va la confirmer.",
+                        "أُرسل طلبك إلى ${booking.salonName} ليوم ${booking.day} على الساعة ${booking.time}. سيؤكده الصالون.",
+                        "Request sent to ${booking.salonName} for ${booking.day} at ${booking.time}. The salon will confirm it."
+                    )
+                )
+                refreshMyRequests()
+            }.onFailure { showFeedback(requestErrorMessage(it)) }
+        }
+    }
+
+    /** Sends an order (cash on pick-up or delivery); [onSent] closes the form once the shop has it. */
+    fun sendServerOrder(request: OrderRequest, onSent: () -> Unit) {
+        val server = testServer ?: return
+        if (!requireAccount() || _requestSending.value) return
+        viewModelScope.launch {
+            _requestSending.value = true
+            val result = server.sendOrder(request)
+            _requestSending.value = false
+            result.onSuccess { order ->
+                onSent()
+                showFeedback(
+                    pickLang(
+                        "Commande envoyée à ${order.salonName} : ${order.totalDzd} DA, à payer en espèces. La boutique va la confirmer.",
+                        "أُرسل طلبك إلى ${order.salonName}: ${order.totalDzd} دج، يُدفع نقدًا. سيؤكده المحل.",
+                        "Order sent to ${order.salonName}: ${order.totalDzd} DA, paid in cash. The shop will confirm it."
+                    )
+                )
+                refreshMyRequests()
+            }.onFailure { showFeedback(requestErrorMessage(it)) }
+        }
+    }
+
+    fun openMyRequests() {
+        navigateTo(BeautizyScreen.MY_SALON_REQUESTS)
+        refreshMyRequests()
+    }
+
+    fun openReceivedRequests() {
+        navigateTo(BeautizyScreen.RECEIVED_SALON_REQUESTS)
+        refreshReceivedRequests()
+    }
+
+    private fun refreshRequests(asOwner: Boolean, target: MutableStateFlow<SalonRequestsUiState>) {
+        val server = testServer
+        if (server == null || !serverSignedIn) {
+            target.value = SalonRequestsUiState(signedIn = false)
+            return
+        }
+        viewModelScope.launch {
+            target.value = target.value.copy(loading = true, failed = false, signedIn = true)
+            val result = server.listRequests(asOwner)
+            target.value = result.getOrNull()?.let { SalonRequestsUiState(list = it) }
+                ?: target.value.copy(loading = false, failed = true, signedIn = serverSignedIn)
+        }
+    }
+
+    fun refreshMyRequests() = refreshRequests(asOwner = false, target = _myRequests)
+
+    fun refreshReceivedRequests() = refreshRequests(asOwner = true, target = _receivedRequests)
+
+    /** Changes a booking's status; the server checks that this account may make the change. */
+    fun setBookingStatus(booking: ServerBooking, status: RequestStatus, asOwner: Boolean) {
+        val server = testServer ?: return
+        viewModelScope.launch {
+            server.setBookingStatus(booking.id, status)
+                .onSuccess { if (asOwner) refreshReceivedRequests() else refreshMyRequests() }
+                .onFailure { showFeedback(requestErrorMessage(it)) }
+        }
+    }
+
+    fun setOrderStatus(order: ServerOrder, status: RequestStatus, asOwner: Boolean) {
+        val server = testServer ?: return
+        viewModelScope.launch {
+            server.setOrderStatus(order.id, status)
+                .onSuccess { if (asOwner) refreshReceivedRequests() else refreshMyRequests() }
+                .onFailure { showFeedback(requestErrorMessage(it)) }
+        }
     }
 
     /** Opens the full page of a demo salon from its pin. */
@@ -2282,6 +2471,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun startBookingForService(establishmentId: String, serviceId: String, proId: String? = null) {
+        if (!requireAccount()) return
         _selectedEstablishmentId.value = establishmentId
         _selectedServiceIdForBooking.value = serviceId
         if (proId != null) {
@@ -2637,6 +2827,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     ) {
         // subtotalDzd and totalDzd from the screen are ignored: the order is priced from the
         // database, inside one transaction that also checks the stock (see CommerceOperations).
+        if (!requireAccount()) return
         viewModelScope.launch {
             val result = commerce.placeMarketplaceOrder(
                 CommerceOperations.MarketplaceOrderRequest(

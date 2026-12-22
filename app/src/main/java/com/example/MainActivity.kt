@@ -65,6 +65,7 @@ import com.example.data.BeautizyCatalog
 import com.example.data.BeautyProduct
 import com.example.data.CustomerAccessPolicy
 import com.example.data.SalonOffer
+import com.example.data.SalonRequests
 import com.example.ui.components.VeroTopBar
 import com.example.ui.factory.DzRenderTier
 import com.example.ui.factory.LocalDzDesignTokens
@@ -77,6 +78,9 @@ import com.example.ui.screens.SalonPositionCard
 import com.example.ui.screens.ServerSalonDetailScreen
 import com.example.ui.screens.ServerSalonsScreen
 import com.example.ui.screens.BeautyMapScreen
+import com.example.ui.screens.PlaceCardOffer
+import com.example.ui.screens.ReceivedRequestsEntryCard
+import com.example.ui.screens.SalonRequestsScreen
 import com.example.ui.screens.AiBeautyAssistantScreen
 import com.example.ui.screens.AppointmentsHistoryScreen
 import com.example.ui.screens.AuthAccountScreen
@@ -152,6 +156,10 @@ fun BeautizyAppRoot(
     val serverSalons by viewModel.serverSalons.collectAsStateWithLifecycle()
     val serverSalonDetail by viewModel.serverSalonDetail.collectAsStateWithLifecycle()
     val beautyMap by viewModel.beautyMap.collectAsStateWithLifecycle()
+    val mapSalonOffer by viewModel.mapSalonOffer.collectAsStateWithLifecycle()
+    val requestSending by viewModel.requestSending.collectAsStateWithLifecycle()
+    val myRequests by viewModel.myRequests.collectAsStateWithLifecycle()
+    val receivedRequests by viewModel.receivedRequests.collectAsStateWithLifecycle()
     val dzUiPrefs by viewModel.dzUiPrefs.collectAsStateWithLifecycle()
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val appointments by viewModel.appointments.collectAsStateWithLifecycle()
@@ -217,10 +225,26 @@ fun BeautizyAppRoot(
     val isArabic = userPrefs.languageCode == "ar"
     val strings = AppStrings.forLang(userPrefs.languageCode)
     val publishStatus = catalogPublishStatus
+    // Account screen on the sign-up form, or on the sign-in form.
+    val openRegister: () -> Unit = {
+        authStartsInSignIn = false
+        viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT)
+    }
+    val openSignIn: () -> Unit = {
+        authStartsInSignIn = true
+        viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT)
+    }
     val publishBanner: (@Composable () -> Unit)? = if (publishStatus == null) {
         null
     } else {
         {
+            // Bookings and orders that customers sent to this salon or shop.
+            LaunchedEffect(Unit) { viewModel.refreshReceivedRequests() }
+            ReceivedRequestsEntryCard(
+                strings = strings,
+                pendingCount = SalonRequests.pendingCount(receivedRequests.list),
+                onOpen = { viewModel.openReceivedRequests() }
+            )
             CatalogPublishBanner(
                 strings = strings,
                 sending = publishStatus is BeautizyViewModel.CatalogPublishStatus.Sending,
@@ -428,6 +452,8 @@ fun BeautizyAppRoot(
                 ?: strings.pick("Salon", "صالون", "Salon")
             BeautizyScreen.ONBOARDING -> strings.appName
             BeautizyScreen.BEAUTY_MAP -> strings.pick("Carte des salons", "خريطة الصالونات", "Salon map")
+            BeautizyScreen.MY_SALON_REQUESTS -> strings.pick("Mes demandes", "طلباتي", "My requests")
+            BeautizyScreen.RECEIVED_SALON_REQUESTS -> strings.pick("Demandes des clientes", "طلبات الزبونات", "Customer requests")
         }
 
         val topBarSubtitle = if (currentScreen == BeautizyScreen.HOME || currentScreen == BeautizyScreen.EXPLORE) {
@@ -660,8 +686,9 @@ fun BeautizyAppRoot(
                             onDirectBook = defaultServiceId?.let { srvId ->
                                 { viewModel.startBookingForService(est.id, srvId) }
                             },
-                            showContactDetails = CustomerAccessPolicy.canSeeEstablishmentContacts(userPrefs),
-                            onRequestAccount = { viewModel.navigateTo(BeautizyScreen.AUTH_ACCOUNT) }
+                            showContactDetails = CustomerAccessPolicy.canSeeEstablishmentDetails(userPrefs),
+                            onRequestAccount = openRegister,
+                            onSignIn = openSignIn
                         )
                     }
 
@@ -720,7 +747,10 @@ fun BeautizyAppRoot(
                         },
                         onRebookAppointment = { appt ->
                             viewModel.startBookingForService(appt.establishmentId, appt.serviceId)
-                        }
+                        },
+                        onOpenServerRequests = if (testServerState?.isActive == true) {
+                            { viewModel.openMyRequests() }
+                        } else null
                     )
 
                     BeautizyScreen.MARKETPLACE -> MarketplaceScreen(
@@ -1097,7 +1127,26 @@ fun BeautizyAppRoot(
                         onClearNearMe = { viewModel.clearMapNearMe() },
                         onRefresh = { viewModel.refreshBeautyMap() },
                         onOpenDetail = { viewModel.openMapPlaceDetail(it) },
-                        onFeedback = { viewModel.showFeedback(it) }
+                        onFeedback = { viewModel.showFeedback(it) },
+                        offerFor = { place ->
+                            PlaceCardOffer(
+                                canSeeDetails = CustomerAccessPolicy.canSeeEstablishmentDetails(userPrefs),
+                                serverSignedIn = testServerState?.user != null,
+                                demoServices = place.catalogEstablishmentId
+                                    ?.let { SalonOffer.services(it, customProServices) }
+                                    .orEmpty(),
+                                salonOffer = mapSalonOffer,
+                                contact = viewModel.customerContact(),
+                                sending = requestSending,
+                                onRegister = openRegister,
+                                onSignIn = openSignIn,
+                                onBookDemoService = { estId, srvId -> viewModel.startBookingForService(estId, srvId) },
+                                onSendBooking = { request, onSent -> viewModel.sendServerBooking(request, onSent) },
+                                onSendOrder = { request, onSent -> viewModel.sendServerOrder(request, onSent) },
+                                onOpenMyRequests = { viewModel.openMyRequests() },
+                                onRetryOffer = { viewModel.retryMapSalonOffer() }
+                            )
+                        }
                     )
 
                     BeautizyScreen.TEST_SERVER_SALON_DETAIL -> {
@@ -1113,10 +1162,35 @@ fun BeautizyAppRoot(
                                 catalog = detail.catalog,
                                 photoUrl = { photo, thumb -> viewModel.serverPhotoUrl(photo, thumb) },
                                 loadPicture = { url -> viewModel.loadServerPicture(url) },
-                                onRetry = { viewModel.openServerSalon(detail.salon) }
+                                onRetry = { viewModel.openServerSalon(detail.salon) },
+                                contact = viewModel.customerContact(),
+                                sending = requestSending,
+                                onSendBooking = { request, onSent -> viewModel.sendServerBooking(request, onSent) },
+                                onSendOrder = { request, onSent -> viewModel.sendServerOrder(request, onSent) },
+                                onOpenMyRequests = { viewModel.openMyRequests() }
                             )
                         }
                     }
+
+                    BeautizyScreen.MY_SALON_REQUESTS -> SalonRequestsScreen(
+                        strings = strings,
+                        asOwner = false,
+                        state = myRequests,
+                        onRefresh = { viewModel.refreshMyRequests() },
+                        onOpenAccount = openSignIn,
+                        onBookingStatus = { b, st -> viewModel.setBookingStatus(b, st, asOwner = false) },
+                        onOrderStatus = { o, st -> viewModel.setOrderStatus(o, st, asOwner = false) }
+                    )
+
+                    BeautizyScreen.RECEIVED_SALON_REQUESTS -> SalonRequestsScreen(
+                        strings = strings,
+                        asOwner = true,
+                        state = receivedRequests,
+                        onRefresh = { viewModel.refreshReceivedRequests() },
+                        onOpenAccount = openSignIn,
+                        onBookingStatus = { b, st -> viewModel.setBookingStatus(b, st, asOwner = true) },
+                        onOrderStatus = { o, st -> viewModel.setOrderStatus(o, st, asOwner = true) }
+                    )
 
                     BeautizyScreen.ONBOARDING -> Unit
                 }

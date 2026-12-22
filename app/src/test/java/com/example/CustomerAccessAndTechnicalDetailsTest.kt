@@ -146,10 +146,13 @@ class CustomerAccessAndTechnicalDetailsTest {
 
         composeTestRule.onNodeWithText(salon.phone).assertDoesNotExist()
         composeTestRule.onNodeWithText(salon.addressFr).assertDoesNotExist()
-        composeTestRule.onNodeWithText("Numéro masqué").assertExists()
+        // Services, booking, team and hours are for customers with an account too.
+        composeTestRule.onNodeWithTag("est_direct_book_btn").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("est_working_hours_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("est_detail_tab_0").assertDoesNotExist()
         composeTestRule.onNodeWithTag("est_detail_lazy_column")
-            .performScrollToNode(hasTestTag("est_contact_signin_btn"))
-        composeTestRule.onNodeWithTag("est_contact_signin_btn").performClick()
+            .performScrollToNode(hasTestTag("members_only_register_btn"))
+        composeTestRule.onNodeWithTag("members_only_register_btn").performClick()
         assertTrue(askedForAccount)
     }
 
@@ -160,6 +163,8 @@ class CustomerAccessAndTechnicalDetailsTest {
 
         composeTestRule.onNodeWithText(salon.phone).assertExists()
         composeTestRule.onNodeWithTag("est_contact_signin_btn").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("members_only_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("est_direct_book_btn").assertExists()
     }
 
     @Test

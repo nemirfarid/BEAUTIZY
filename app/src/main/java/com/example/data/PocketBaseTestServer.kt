@@ -82,8 +82,13 @@ data class TestServerState(val serverUrl: String = "", val user: TestServerUser?
 }
 
 /** Why the server refused a request. [code] is PocketBase's validation code, when there is one. */
-class TestServerException(val httpStatus: Int, val field: String? = null, val code: String? = null) :
-    IOException("HTTP $httpStatus${if (field != null) " $field:$code" else ""}")
+class TestServerException(
+    val httpStatus: Int,
+    val field: String? = null,
+    val code: String? = null,
+    /** The server's own explanation (BEAUTIZY's hooks write it in French for the customer). */
+    val serverMessage: String? = null
+) : IOException("HTTP $httpStatus${if (field != null) " $field:$code" else ""}")
 
 data class TestServerResponse(val status: Int, val body: String)
 
@@ -328,6 +333,12 @@ class PocketBaseTestServer(
         const val SERVICES = "salonServices"
         const val PRODUCTS = "salonProducts"
         const val PHOTOS = "salonPhotos"
+        const val BOOKINGS = "salonBookings"
+        const val ORDERS = "salonOrders"
+        const val BOOKING_FIELDS = "id,salon,salonName,customer,owner,customerName,customerPhone,serviceName," +
+            "durationMinutes,priceDzd,day,time,notes,status,created"
+        const val ORDER_FIELDS = "id,salon,salonName,customer,owner,customerName,customerPhone,items,totalDzd," +
+            "deliveryMode,wilayaCode,commune,address,notes,status,created"
         private const val MAX_PAGES = 20
         const val ESTABLISHMENTS = "etablissements"
         const val ESTABLISHMENTS_MAP = "etablissementsCarte"
@@ -823,6 +834,51 @@ class PocketBaseTestServer(
     @Volatile
     private var batchAllowed = true
 
+    // ---------- Bookings and orders sent to salons ----------
+
+    private val signedInId: String
+        get() = _state.value.user?.id?.takeIf { token != null } ?: throw TestServerException(401)
+
+    /** Sends a booking request; the server fills in the service name and price. */
+    suspend fun sendBooking(booking: BookingRequest): Result<ServerBooking> = runOnIo {
+        val json = request("POST", "/api/collections/$BOOKINGS/records", SalonRequests.bookingPayload(signedInId, booking), auth = true)
+        SalonRequests.parseBooking(json)
+    }
+
+    /** Sends an order (cash on pick-up or delivery); the server prices it from the shop's products. */
+    suspend fun sendOrder(order: OrderRequest): Result<ServerOrder> = runOnIo {
+        val json = request("POST", "/api/collections/$ORDERS/records", SalonRequests.orderPayload(signedInId, order), auth = true)
+        SalonRequests.parseOrder(json)
+    }
+
+    /**
+     * The bookings and orders of the signed-in account: those it sent ([asOwner] false) or those its
+     * salon received ([asOwner] true). Newest first.
+     */
+    suspend fun listRequests(asOwner: Boolean): Result<SalonRequestsList> = runOnIo {
+        coroutineScope {
+            val uid = signedInId
+            val filter = (if (asOwner) "owner=" else "customer=") + quote(uid)
+            val bookings = async(io) { listAll(BOOKINGS, filter, "-created", BOOKING_FIELDS) }
+            val orders = async(io) { listAll(ORDERS, filter, "-created", ORDER_FIELDS) }
+            SalonRequestsList(
+                bookings = bookings.await().map(SalonRequests::parseBooking),
+                orders = orders.await().map(SalonRequests::parseOrder)
+            )
+        }
+    }
+
+    /** Only the status is sent; the server checks who may make this change. */
+    suspend fun setBookingStatus(id: String, status: RequestStatus): Result<ServerBooking> = runOnIo {
+        val json = request("PATCH", "/api/collections/$BOOKINGS/records/${enc(id)}", JSONObject().put("status", status.code), auth = true)
+        SalonRequests.parseBooking(json)
+    }
+
+    suspend fun setOrderStatus(id: String, status: RequestStatus): Result<ServerOrder> = runOnIo {
+        val json = request("PATCH", "/api/collections/$ORDERS/records/${enc(id)}", JSONObject().put("status", status.code), auth = true)
+        SalonRequests.parseOrder(json)
+    }
+
     private suspend fun fetchCatalogNow(ownerId: String): ServerCatalog = coroutineScope {
         val filter = "owner=${quote(ownerId)}"
         // The four lists are asked at the same time, not one after the other.
@@ -950,10 +1006,12 @@ class PocketBaseTestServer(
     private fun checkResponse(response: TestServerResponse, auth: Boolean): String {
         if (response.status in 200..299) return response.body
         if (auth && response.status == 401) signOut()
-        val data = try { JSONObject(response.body).optJSONObject("data") } catch (_: Exception) { null }
+        val json = try { JSONObject(response.body) } catch (_: Exception) { null }
+        val data = json?.optJSONObject("data")
         val field = data?.keys()?.asSequence()?.firstOrNull()
         val code = field?.let { data.optJSONObject(it)?.optString("code") }
-        throw TestServerException(response.status, field, code)
+        val message = json?.optString("message")?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
+        throw TestServerException(response.status, field, code, message)
     }
 }
 

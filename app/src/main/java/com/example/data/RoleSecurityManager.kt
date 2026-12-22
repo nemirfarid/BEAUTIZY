@@ -343,8 +343,10 @@ object RoleSecurityManager {
 
 
 /**
- * What a visitor without an account may see. Browsing stays open to everyone; a salon's phone
- * number and street address are shown only once the person has an account, to encourage sign-up.
+ * What a visitor without an account may see. Visitors see that an establishment exists: its name,
+ * its activity and its commune, on the lists and on the map. Everything else (services and prices,
+ * products, photos, team, hours, street address and phone) is for customers with an account, who
+ * can also book and buy directly.
  */
 object CustomerAccessPolicy {
     /** Signed in with Google, or saved their own account details on this phone. */
@@ -354,4 +356,10 @@ object CustomerAccessPolicy {
 
     /** Salon phone numbers and street addresses. */
     fun canSeeEstablishmentContacts(prefs: UserPreferencesState): Boolean = isRegistered(prefs)
+
+    /** A salon's page and map card beyond its name, activity and commune. */
+    fun canSeeEstablishmentDetails(prefs: UserPreferencesState): Boolean = isRegistered(prefs)
+
+    /** Booking an appointment or ordering products. */
+    fun canBookAndOrder(prefs: UserPreferencesState): Boolean = isRegistered(prefs)
 }

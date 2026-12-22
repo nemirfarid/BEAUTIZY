@@ -134,9 +134,11 @@ fun EstablishmentDetailScreen(
     onOpenProfessional: (String) -> Unit,
     onOpenFullGallery: () -> Unit,
     onDirectBook: (() -> Unit)? = null,
-    // Guests (no account) see the commune only: phone and street address are for registered customers.
+    // Guests (no account) see the salon's name, photo and commune only: services, prices, team,
+    // photos, hours, phone and street address are for customers with an account.
     showContactDetails: Boolean = true,
-    onRequestAccount: () -> Unit = {}
+    onRequestAccount: () -> Unit = {},
+    onSignIn: () -> Unit = onRequestAccount
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -253,6 +255,10 @@ fun EstablishmentDetailScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.inkSecondary
                     )
+                    if (!showContactDetails) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        MembersOnlyCard(strings = strings, onRegister = onRequestAccount, onSignIn = onSignIn)
+                    } else {
                     Spacer(modifier = Modifier.height(12.dp))
                     HorizontalDivider(
                         thickness = 0.55.dp,
@@ -415,10 +421,14 @@ fun EstablishmentDetailScreen(
                             .height(52.dp)
                             .testTag("est_direct_book_btn")
                     )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
         }
+
+        // Nothing more for visitors without an account.
+        if (!showContactDetails) return@LazyColumn
 
         item {
             val tabs = listOf(strings.tabServices, strings.tabTeam, strings.tabGallery, strings.tabAbout)
@@ -1451,7 +1461,9 @@ fun AppointmentsHistoryScreen(
     strings: BilingualStrings,
     onCancelAppointment: (Int) -> Unit,
     onRescheduleAppointment: (Int, String, String, String) -> Unit,
-    onRebookAppointment: (AppointmentEntity) -> Unit
+    onRebookAppointment: (AppointmentEntity) -> Unit,
+    /** Bookings and orders sent to the salons of the server; null when there is no server. */
+    onOpenServerRequests: (() -> Unit)? = null
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
@@ -1559,6 +1571,22 @@ fun AppointmentsHistoryScreen(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+
+        if (onOpenServerRequests != null) {
+            PremiumButton(
+                text = strings.pick(
+                    "Mes réservations et commandes envoyées aux salons",
+                    "حجوزاتي وطلباتي المرسلة إلى الصالونات",
+                    "My bookings and orders sent to salons"
+                ),
+                onClick = onOpenServerRequests,
+                style = PremiumButtonStyle.OUTLINED,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("appointments_server_requests_btn")
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         if (filtered.isEmpty()) {
             Box(

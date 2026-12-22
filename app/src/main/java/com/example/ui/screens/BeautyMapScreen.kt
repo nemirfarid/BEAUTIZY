@@ -26,16 +26,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
@@ -105,6 +111,12 @@ import com.example.data.MapFilters
 import com.example.data.MapGeoJson
 import com.example.data.MapPlace
 import com.example.data.NearbyPlace
+import com.example.data.BookingRequest
+import com.example.data.CustomerContact
+import com.example.data.OrderRequest
+import com.example.data.SalonOfferUiState
+import com.example.data.ServiceOffering
+import com.example.ui.components.formatDzd
 import com.example.ui.factory.LocalDzDesignTokens
 import com.example.ui.factory.PremiumCard
 import com.example.ui.factory.PremiumFilterChip
@@ -233,7 +245,9 @@ fun BeautyMapScreen(
     onClearNearMe: () -> Unit,
     onRefresh: () -> Unit,
     onOpenDetail: (MapPlace) -> Unit,
-    onFeedback: (String) -> Unit
+    onFeedback: (String) -> Unit,
+    /** Services, products, booking and buying on the card; null: visitor view for everyone. */
+    offerFor: (MapPlace) -> PlaceCardOffer
 ) {
     val context = LocalContext.current
     val filtered = remember(state.places, state.filter) { MapFilters.apply(state.places, state.filter) }
@@ -354,6 +368,7 @@ fun BeautyMapScreen(
                         distanceKm = state.userLatitude?.let { lat ->
                             state.userLongitude?.let { lon -> GeoMath.distanceKm(lat, lon, selected.latitude, selected.longitude) }
                         },
+                        offer = offerFor(selected),
                         onClose = { onSelect(null) },
                         onCall = { dial(context, selected.phone) },
                         onDirections = { openDirections(context, selected) },
@@ -619,6 +634,23 @@ private fun ActivityBadge(activity: MapActivity) {
 
 // ---------- Card of the selected place ----------
 
+/** What the card of the selected place needs beyond the place itself. */
+class PlaceCardOffer(
+    val canSeeDetails: Boolean,
+    val serverSignedIn: Boolean,
+    val demoServices: List<ServiceOffering>,
+    val salonOffer: SalonOfferUiState?,
+    val contact: CustomerContact,
+    val sending: Boolean,
+    val onRegister: () -> Unit,
+    val onSignIn: () -> Unit,
+    val onBookDemoService: (establishmentId: String, serviceId: String) -> Unit,
+    val onSendBooking: (BookingRequest, () -> Unit) -> Unit,
+    val onSendOrder: (OrderRequest, () -> Unit) -> Unit,
+    val onOpenMyRequests: () -> Unit,
+    val onRetryOffer: () -> Unit
+)
+
 @Composable
 private fun PlaceCard(
     place: MapPlace,
@@ -626,13 +658,19 @@ private fun PlaceCard(
     canSeeContacts: Boolean,
     serverContacts: Boolean,
     distanceKm: Double?,
+    offer: PlaceCardOffer,
     onClose: () -> Unit,
     onCall: () -> Unit,
     onDirections: () -> Unit,
     onOpenDetail: (() -> Unit)?
 ) {
     val colors = LocalDzDesignTokens.current.colors
-    PremiumCard(elevated = true, contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxWidth().testTag("map_place_card")) {
+    PremiumCard(
+        elevated = true,
+        contentPadding = PaddingValues(14.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).testTag("map_place_card")
+    ) {
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.Top) {
             ActivityBadge(place.activity)
             Spacer(modifier = Modifier.width(10.dp))
@@ -654,16 +692,26 @@ private fun PlaceCard(
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
-        when {
-            !canSeeContacts -> Text(
+        if (!offer.canSeeDetails) {
+            // Visitors without an account: the name and the activity only, and how to get the rest.
+            Text(
                 strings.pick(
-                    "Inscrivez-vous pour voir l'adresse et le téléphone.",
-                    "سجّل حسابًا لرؤية العنوان والهاتف.",
-                    "Sign up to see the address and phone number."
+                    "Créez votre compte gratuit pour voir l'adresse, le téléphone, les prestations et les produits, et pour réserver ou acheter directement.",
+                    "أنشئي حسابك المجاني لرؤية العنوان والهاتف والخدمات والمنتجات، وللحجز أو الشراء مباشرة.",
+                    "Create your free account to see the address, phone, services and products, and to book or buy directly."
                 ),
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.inkSecondary
+                color = colors.inkSecondary,
+                modifier = Modifier.testTag("map_members_only_text")
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MapPillButton(Icons.Filled.PersonAdd, strings.pick("Créer mon compte", "إنشاء حسابي", "Create account"), primary = true, tag = "map_register", onClick = offer.onRegister)
+                MapPillButton(Icons.AutoMirrored.Filled.Login, strings.pick("Se connecter", "تسجيل الدخول", "Sign in"), primary = false, tag = "map_sign_in", onClick = offer.onSignIn)
+            }
+        } else {
+        when {
+            !canSeeContacts -> Unit
             !serverContacts -> Text(
                 strings.pick(
                     "Connectez-vous au serveur de test (Profil) pour voir l'adresse et le téléphone.",
@@ -680,6 +728,10 @@ private fun PlaceCard(
                 if (place.phone.isNotBlank()) {
                     Text(place.phone, style = MaterialTheme.typography.bodySmall, color = colors.inkPrimary)
                 }
+                val hours = place.serverSalon?.info?.openingHours.orEmpty()
+                if (hours.isNotBlank()) {
+                    Text(strings.pick("Horaires : ", "أوقات العمل: ", "Hours: ") + hours, style = MaterialTheme.typography.bodySmall, color = colors.inkPrimary)
+                }
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -692,6 +744,82 @@ private fun PlaceCard(
                 MapPillButton(Icons.Filled.Info, strings.pick("Voir le salon", "عرض الصالون", "See salon"), primary = false, tag = "map_open_detail", onClick = onOpenDetail)
             }
         }
+        Spacer(modifier = Modifier.height(10.dp))
+        PlaceOffer(place = place, strings = strings, offer = offer)
+        }
+        }
+    }
+}
+
+/** Services and products of the selected place, with booking and buying (registered customers). */
+@Composable
+private fun PlaceOffer(place: MapPlace, strings: BilingualStrings, offer: PlaceCardOffer) {
+    val colors = LocalDzDesignTokens.current.colors
+    val note: @Composable (String) -> Unit = { text ->
+        Text(text, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary, modifier = Modifier.testTag("map_offer_note"))
+    }
+    val salon = place.serverSalon
+    val estId = place.catalogEstablishmentId
+    when {
+        salon != null && !offer.serverSignedIn -> note(
+            strings.pick(
+                "Connectez-vous à votre compte pour voir les prestations et les produits de ce salon.",
+                "سجّلي الدخول إلى حسابك لرؤية خدمات ومنتجات هذا الصالون.",
+                "Sign in to your account to see this salon's services and products."
+            )
+        )
+        salon != null -> {
+            val state = offer.salonOffer?.takeIf { it.salonId == salon.id }
+            val catalog = state?.catalog
+            when {
+                state == null || state.loading -> note(strings.pick("Chargement des prestations…", "جارٍ تحميل الخدمات…", "Loading services…"))
+                state.failed || catalog == null -> {
+                    note(strings.pick("Le serveur ne répond pas.", "الخادم لا يستجيب.", "The server is not answering."))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    MapPillButton(Icons.Filled.Refresh, strings.pick("Réessayer", "إعادة المحاولة", "Retry"), primary = false, tag = "map_offer_retry", onClick = offer.onRetryOffer)
+                }
+                else -> ServerSalonOffer(
+                    strings = strings,
+                    salon = salon,
+                    catalog = catalog,
+                    contact = offer.contact,
+                    sending = offer.sending,
+                    onSendBooking = offer.onSendBooking,
+                    onSendOrder = offer.onSendOrder,
+                    onOpenMyRequests = offer.onOpenMyRequests
+                )
+            }
+        }
+        estId != null -> {
+            if (offer.demoServices.isEmpty()) {
+                note(strings.pick("Ce salon n'a pas encore publié de prestations.", "لم ينشر هذا الصالون خدمات بعد.", "This salon has not published services yet."))
+            } else {
+                Text(strings.pick("Prestations", "الخدمات", "Services"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.inkPrimary)
+                offer.demoServices.forEach { service ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.pick(service.nameFr, service.nameAr, service.nameEn), color = colors.inkPrimary, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${service.durationMinutes} min · " + formatDzd(service.priceDzd, strings.currencySuffix),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.accentGoldInk
+                            )
+                        }
+                        MapPillButton(Icons.Filled.CalendarMonth, strings.pick("Réserver", "احجزي", "Book"), primary = true, tag = "map_book_${service.id}") {
+                            offer.onBookDemoService(estId, service.id)
+                        }
+                    }
+                }
+            }
+            note(strings.pick("Ce salon ne vend pas encore de produits dans l'appli.", "هذا الصالون لا يبيع منتجات في التطبيق بعد.", "This salon does not sell products in the app yet."))
+        }
+        else -> note(
+            strings.pick(
+                "Cet établissement n'est pas encore inscrit sur BEAUTIZY : ses prestations et produits ne sont pas en ligne. Vous pouvez l'appeler.",
+                "هذا المحل غير مسجل في BEAUTIZY بعد: خدماته ومنتجاته غير متوفرة على الإنترنت. يمكنك الاتصال به.",
+                "This place is not on BEAUTIZY yet: its services and products are not online. You can call it."
+            )
+        )
     }
 }
 
