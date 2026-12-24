@@ -1,11 +1,13 @@
 package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import com.example.data.InMemoryTestServerStore
 import com.example.data.LoyaltyCard
@@ -207,7 +209,9 @@ class LoyaltyTest {
                 )
             }
         }
-        composeTestRule.onNodeWithTag("loyalty_redeem_c1").performScrollTo().performClick()
+        // The customers' cards are below the settings, further down the lazy list.
+        composeTestRule.onNodeWithTag("salon_loyalty_screen").performScrollToNode(hasTestTag("loyalty_redeem_c1"))
+        composeTestRule.onNodeWithTag("loyalty_redeem_c1").performClick()
         assertNull(redeemed)
         composeTestRule.onNodeWithTag("loyalty_redeem_confirm_confirm_btn").performClick()
         composeTestRule.waitForIdle()
