@@ -18,7 +18,9 @@ enum class RequestStatus(val code: String) {
     CONFIRMED("CONFIRMED"),
     DECLINED("DECLINED"),
     CANCELLED("CANCELLED"),
-    DELIVERED("DELIVERED");
+    DELIVERED("DELIVERED"),
+    /** The customer came to the appointment (a stamp on her loyalty card when the salon has one). */
+    DONE("DONE");
 
     companion object {
         fun fromCode(code: String?): RequestStatus = entries.find { it.code == code } ?: PENDING
@@ -269,11 +271,15 @@ object SalonRequests {
         else -> emptyList()
     }
 
-    fun ownerMoves(booking: ServerBooking): List<RequestStatus> = when (booking.status) {
-        RequestStatus.PENDING -> listOf(RequestStatus.CONFIRMED, RequestStatus.DECLINED)
-        RequestStatus.CONFIRMED -> listOf(RequestStatus.CANCELLED)
-        else -> emptyList()
-    }
+    /** [today] "yyyy-MM-dd": a visit can be marked done on the day of the appointment or after. */
+    fun ownerMoves(booking: ServerBooking, today: String = isoDay(Calendar.getInstance())): List<RequestStatus> =
+        when (booking.status) {
+            RequestStatus.PENDING -> listOf(RequestStatus.CONFIRMED, RequestStatus.DECLINED)
+            RequestStatus.CONFIRMED ->
+                if (booking.day.isNotEmpty() && booking.day <= today) listOf(RequestStatus.DONE, RequestStatus.CANCELLED)
+                else listOf(RequestStatus.CANCELLED)
+            else -> emptyList()
+        }
 
     fun customerMoves(order: ServerOrder): List<RequestStatus> = when (order.status) {
         RequestStatus.PENDING -> listOf(RequestStatus.CANCELLED)

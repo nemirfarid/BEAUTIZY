@@ -314,7 +314,8 @@ class PocketBaseTestServer(
         /** Only the columns the app reads (the server sends nothing else). */
         const val APPLICATION_FIELDS = "id,applicant,requestedRole,activityType,businessName,contactName,phone," +
             "wilayaCode,communeCode,address,tradeRegisterNumber,message,status,decisionReason,created,decidedAt"
-        const val SALON_FIELDS = "id,owner,kind,name,wilayaCode,communeName,address,phone,openingHours,workingDays,bookingOpen,activity,latitude,longitude"
+        const val SALON_FIELDS = "id,owner,kind,name,wilayaCode,communeName,address,phone,openingHours,workingDays,bookingOpen,activity,latitude,longitude," +
+            "loyaltyOn,loyaltyStamps,loyaltyReward"
         /** The public map of salons: no address, no phone. */
         const val SALON_MAP_FIELDS = "id,owner,kind,name,wilayaCode,communeName,activity,latitude,longitude"
         const val SERVICE_FIELDS = "id,localKey,nameFr,nameAr,durationMinutes,priceDzd,available"
@@ -335,6 +336,10 @@ class PocketBaseTestServer(
         const val PHOTOS = "salonPhotos"
         const val BOOKINGS = "salonBookings"
         const val ORDERS = "salonOrders"
+        const val LOYALTY = "loyaltyCards"
+        const val LOYALTY_FIELDS = "id,salon,salonName,customer,owner,customerName,stamps,goal,reward,rewardsReady,rewardsUsed," +
+            "totalStamps,lastStampAt"
+        const val LOYALTY_SALON_FIELDS = "id,kind,loyaltyOn,loyaltyStamps,loyaltyReward"
         const val BOOKING_FIELDS = "id,salon,salonName,customer,owner,customerName,customerPhone,serviceName," +
             "durationMinutes,priceDzd,day,time,notes,status,created"
         const val ORDER_FIELDS = "id,salon,salonName,customer,owner,customerName,customerPhone,items,totalDzd," +
@@ -423,7 +428,8 @@ class PocketBaseTestServer(
                 bookingOpen = o.optBoolean("bookingOpen"),
                 activity = o.optString("activity").takeIf { SalonCatalog.isActivityCode(it) }.orEmpty(),
                 position = SalonPosition.of(o.optDouble("latitude", Double.NaN), o.optDouble("longitude", Double.NaN))
-            )
+            ),
+            loyalty = LoyaltyCards.offered(o)
         )
 
         /** A validated salon with a position → a map place (null without a usable position). */
@@ -877,6 +883,45 @@ class PocketBaseTestServer(
     suspend fun setOrderStatus(id: String, status: RequestStatus): Result<ServerOrder> = runOnIo {
         val json = request("PATCH", "/api/collections/$ORDERS/records/${enc(id)}", JSONObject().put("status", status.code), auth = true)
         SalonRequests.parseOrder(json)
+    }
+
+    // ---------- Loyalty card ----------
+
+    /**
+     * The signed-in professional's loyalty card: the settings of its salon (null id while the salon
+     * was never sent to the server) and its customers' cards, rewards waiting first.
+     */
+    suspend fun loadOwnLoyalty(): Result<OwnLoyalty> = runOnIo {
+        coroutineScope {
+            val filter = "owner=" + quote(signedInId)
+            val salonRows = async(io) { listAll(SALONS, filter, null, LOYALTY_SALON_FIELDS) }
+            val cardRows = async(io) { listAll(LOYALTY, filter, "-lastStampAt", LOYALTY_FIELDS) }
+            val salon = salonRows.await().firstOrNull()
+            OwnLoyalty(
+                salonId = salon?.optString("id")?.takeIf { it.isNotEmpty() },
+                kind = salon?.let { SalonKind.fromCode(it.optString("kind")) } ?: SalonKind.PROFESSIONAL,
+                settings = salon?.let(LoyaltyCards::parseSettings) ?: LoyaltySettings(),
+                cards = LoyaltyCards.sorted(cardRows.await().map(LoyaltyCards::parseCard))
+            )
+        }
+    }
+
+    /** Saves the three loyalty settings of the professional's salon; the server checks them. */
+    suspend fun saveLoyalty(salonId: String, settings: LoyaltySettings): Result<LoyaltySettings> = runOnIo {
+        val json = request("PATCH", "/api/collections/$SALONS/records/${enc(salonId)}?fields=$LOYALTY_SALON_FIELDS",
+            LoyaltyCards.settingsPayload(settings), auth = true)
+        LoyaltyCards.parseSettings(json)
+    }
+
+    /** The signed-in customer's loyalty cards, most recent visit first. */
+    suspend fun listMyLoyaltyCards(): Result<List<LoyaltyCard>> = runOnIo {
+        LoyaltyCards.sorted(listAll(LOYALTY, "customer=" + quote(signedInId), "-lastStampAt", LOYALTY_FIELDS).map(LoyaltyCards::parseCard))
+    }
+
+    /** Marks one reward of a customer's card as used (professional only; the server checks it). */
+    suspend fun redeemReward(card: LoyaltyCard): Result<LoyaltyCard> = runOnIo {
+        val json = request("PATCH", "/api/collections/$LOYALTY/records/${enc(card.id)}", LoyaltyCards.redeemPayload(card), auth = true)
+        LoyaltyCards.parseCard(json)
     }
 
     private suspend fun fetchCatalogNow(ownerId: String): ServerCatalog = coroutineScope {

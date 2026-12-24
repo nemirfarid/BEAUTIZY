@@ -159,7 +159,8 @@ function prepareOrder(app, record, authId) {
 const MOVES = {
   salonBookings: {
     customer: { PENDING: ["CANCELLED"], CONFIRMED: ["CANCELLED"] },
-    owner: { PENDING: ["CONFIRMED", "DECLINED"], CONFIRMED: ["CANCELLED"] },
+    // DONE : la cliente est venue (vaut un tampon de fidélité si le salon a activé sa carte).
+    owner: { PENDING: ["CONFIRMED", "DECLINED"], CONFIRMED: ["DONE", "CANCELLED"] },
   },
   salonOrders: {
     customer: { PENDING: ["CANCELLED"] },
@@ -185,6 +186,9 @@ function prepareUpdate(collection, record, authId) {
     : text(original.get("customer")) === authId ? "customer" : null;
   const allowed = role ? (MOVES[collection][role][before] || []) : [];
   if (allowed.indexOf(after) < 0) fail("Ce changement de statut n'est pas permis.");
+  if (after === "DONE" && text(original.get("day")) > algeriaDay(0)) {
+    fail("Ce rendez-vous n'a pas encore eu lieu : marquez la venue le jour même ou après.");
+  }
 }
 
 module.exports = { prepareBooking, prepareOrder, prepareUpdate, algeriaDay };

@@ -47,6 +47,10 @@ import com.example.data.RestoreStrategy
 import com.example.data.RoleSecurityManager
 import com.example.data.SalonOffer
 import com.example.data.BookingRequest
+import com.example.data.LoyaltyCard
+import com.example.data.LoyaltyCardsUiState
+import com.example.data.LoyaltySettings
+import com.example.data.SalonLoyaltyUiState
 import com.example.data.CustomerAccessPolicy
 import com.example.data.CustomerContact
 import com.example.data.OrderRequest
@@ -165,7 +169,11 @@ enum class BeautizyScreen {
     /** Bookings and orders the customer sent to salons of the server. */
     MY_SALON_REQUESTS,
     /** Bookings and orders the professional's salon received. */
-    RECEIVED_SALON_REQUESTS
+    RECEIVED_SALON_REQUESTS,
+    /** The customer's loyalty cards. */
+    MY_LOYALTY_CARDS,
+    /** The professional's loyalty card: settings and customers' cards. */
+    SALON_LOYALTY
 }
 
 class BeautizyViewModel(application: Application) : AndroidViewModel(application) {
@@ -1498,6 +1506,15 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     private val _receivedRequests = MutableStateFlow(SalonRequestsUiState())
     val receivedRequests: StateFlow<SalonRequestsUiState> = _receivedRequests.asStateFlow()
 
+    private val _myLoyaltyCards = MutableStateFlow(LoyaltyCardsUiState())
+    val myLoyaltyCards: StateFlow<LoyaltyCardsUiState> = _myLoyaltyCards.asStateFlow()
+
+    private val _salonLoyalty = MutableStateFlow(SalonLoyaltyUiState())
+    val salonLoyalty: StateFlow<SalonLoyaltyUiState> = _salonLoyalty.asStateFlow()
+
+    /** Server id of the professional's own salon, read with its loyalty settings. */
+    private var ownSalonServerId: String? = null
+
     private val serverSignedIn: Boolean get() = testServer?.state?.value?.user != null
 
     /** Name, phone and wilaya of the account, to fill in a booking or an order. */
@@ -1643,8 +1660,120 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         val server = testServer ?: return
         viewModelScope.launch {
             server.setBookingStatus(booking.id, status)
-                .onSuccess { if (asOwner) refreshReceivedRequests() else refreshMyRequests() }
+                .onSuccess {
+                    if (status == RequestStatus.DONE) {
+                        showFeedback(
+                            pickLang(
+                                "Venue de ${booking.customerName} enregistrée. Si votre carte de fidélité est activée, elle a reçu un tampon.",
+                                "تم تسجيل زيارة ${booking.customerName}. إذا كانت بطاقة الوفاء مفعّلة، فقد حصلت على ختم.",
+                                "${booking.customerName}'s visit is recorded. If your loyalty card is on, she got a stamp."
+                            )
+                        )
+                    }
+                    if (asOwner) refreshReceivedRequests() else refreshMyRequests()
+                }
                 .onFailure { showFeedback(requestErrorMessage(it)) }
+        }
+    }
+
+    // ---------- Loyalty card ----------
+
+    fun openMyLoyaltyCards() {
+        navigateTo(BeautizyScreen.MY_LOYALTY_CARDS)
+        refreshMyLoyaltyCards()
+    }
+
+    fun refreshMyLoyaltyCards() {
+        val server = testServer
+        if (server == null || !serverSignedIn) {
+            _myLoyaltyCards.value = LoyaltyCardsUiState(signedIn = false)
+            return
+        }
+        viewModelScope.launch {
+            _myLoyaltyCards.value = _myLoyaltyCards.value.copy(loading = true, failed = false, signedIn = true)
+            val result = server.listMyLoyaltyCards()
+            _myLoyaltyCards.value = result.getOrNull()?.let { LoyaltyCardsUiState(cards = it) }
+                ?: _myLoyaltyCards.value.copy(loading = false, failed = true)
+        }
+    }
+
+    fun openSalonLoyalty() {
+        navigateTo(BeautizyScreen.SALON_LOYALTY)
+        refreshSalonLoyalty()
+    }
+
+    fun refreshSalonLoyalty() {
+        val server = testServer
+        if (server == null || !serverSignedIn) {
+            _salonLoyalty.value = SalonLoyaltyUiState(signedIn = false)
+            return
+        }
+        viewModelScope.launch {
+            _salonLoyalty.value = _salonLoyalty.value.copy(loading = true, failed = false, signedIn = true)
+            server.loadOwnLoyalty()
+                .onSuccess { own ->
+                    ownSalonServerId = own.salonId
+                    _salonLoyalty.value = SalonLoyaltyUiState(hasSalon = own.salonId != null, kind = own.kind, settings = own.settings, cards = own.cards)
+                }
+                .onFailure { _salonLoyalty.value = _salonLoyalty.value.copy(loading = false, failed = true) }
+        }
+    }
+
+    /** Saves the loyalty card settings of the professional's salon. */
+    fun saveLoyaltySettings(settings: LoyaltySettings) {
+        val server = testServer ?: return
+        val salonId = ownSalonServerId
+        if (salonId == null) {
+            showFeedback(
+                pickLang(
+                    "Publiez d'abord votre salon sur le serveur, puis réessayez.",
+                    "انشري صالونك أولًا على الخادم ثم أعيدي المحاولة.",
+                    "Publish your salon to the server first, then try again."
+                )
+            )
+            return
+        }
+        if (_salonLoyalty.value.saving) return
+        viewModelScope.launch {
+            _salonLoyalty.value = _salonLoyalty.value.copy(saving = true)
+            server.saveLoyalty(salonId, settings)
+                .onSuccess { saved ->
+                    _salonLoyalty.value = _salonLoyalty.value.copy(saving = false, settings = saved)
+                    showFeedback(
+                        if (saved.on) pickLang(
+                            "Carte de fidélité activée : vos clientes la voient sur la fiche de votre salon.",
+                            "تم تفعيل بطاقة الوفاء: تراها زبوناتك في صفحة صالونك.",
+                            "Loyalty card on: your customers see it on your salon's page."
+                        ) else pickLang(
+                            "Carte de fidélité désactivée. Les cartes déjà commencées sont gardées.",
+                            "تم إيقاف بطاقة الوفاء. البطاقات الحالية محفوظة.",
+                            "Loyalty card off. Cards already started are kept."
+                        )
+                    )
+                }
+                .onFailure {
+                    _salonLoyalty.value = _salonLoyalty.value.copy(saving = false)
+                    showFeedback(requestErrorMessage(it))
+                }
+        }
+    }
+
+    /** Marks one reward of a customer's card as given (the server checks it). */
+    fun redeemLoyaltyReward(card: LoyaltyCard) {
+        val server = testServer ?: return
+        viewModelScope.launch {
+            server.redeemReward(card)
+                .onSuccess {
+                    showFeedback(
+                        pickLang(
+                            "Récompense de ${card.customerName} notée comme donnée.",
+                            "تم تسجيل مكافأة ${card.customerName} كممنوحة.",
+                            "${card.customerName}'s reward is marked as given."
+                        )
+                    )
+                }
+                .onFailure { showFeedback(requestErrorMessage(it)) }
+            refreshSalonLoyalty()
         }
     }
 

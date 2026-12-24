@@ -122,8 +122,8 @@ class PhotoUpload(
 /** One file of a multipart request. */
 class MultipartFile(val field: String, val fileName: String, val mimeType: String, val bytes: ByteArray)
 
-/** A salon as customers see it on the test server. */
-data class ServerSalon(val id: String, val ownerId: String, val info: SalonInfo)
+/** A salon as customers see it on the test server. [loyalty]: its loyalty card, null when it offers none. */
+data class ServerSalon(val id: String, val ownerId: String, val info: SalonInfo, val loyalty: LoyaltySettings? = null)
 
 /** One professional's salon and what it offers, as kept on the server. */
 data class ServerCatalog(

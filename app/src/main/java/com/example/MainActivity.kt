@@ -81,6 +81,9 @@ import com.example.ui.screens.BeautyMapScreen
 import com.example.ui.screens.PlaceCardOffer
 import com.example.ui.screens.ReceivedRequestsEntryCard
 import com.example.ui.screens.SalonRequestsScreen
+import com.example.ui.screens.MyLoyaltyCardsScreen
+import com.example.ui.screens.SalonLoyaltyEntryCard
+import com.example.ui.screens.SalonLoyaltyScreen
 import com.example.ui.screens.AiBeautyAssistantScreen
 import com.example.ui.screens.AppointmentsHistoryScreen
 import com.example.ui.screens.AuthAccountScreen
@@ -160,6 +163,8 @@ fun BeautizyAppRoot(
     val requestSending by viewModel.requestSending.collectAsStateWithLifecycle()
     val myRequests by viewModel.myRequests.collectAsStateWithLifecycle()
     val receivedRequests by viewModel.receivedRequests.collectAsStateWithLifecycle()
+    val myLoyaltyCards by viewModel.myLoyaltyCards.collectAsStateWithLifecycle()
+    val salonLoyalty by viewModel.salonLoyalty.collectAsStateWithLifecycle()
     val dzUiPrefs by viewModel.dzUiPrefs.collectAsStateWithLifecycle()
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val appointments by viewModel.appointments.collectAsStateWithLifecycle()
@@ -245,6 +250,8 @@ fun BeautizyAppRoot(
                 pendingCount = SalonRequests.pendingCount(receivedRequests.list),
                 onOpen = { viewModel.openReceivedRequests() }
             )
+            // Loyalty card offered by BEAUTIZY to registered salons and shops.
+            SalonLoyaltyEntryCard(strings = strings, onOpen = { viewModel.openSalonLoyalty() })
             CatalogPublishBanner(
                 strings = strings,
                 sending = publishStatus is BeautizyViewModel.CatalogPublishStatus.Sending,
@@ -454,6 +461,8 @@ fun BeautizyAppRoot(
             BeautizyScreen.BEAUTY_MAP -> strings.pick("Carte des salons", "خريطة الصالونات", "Salon map")
             BeautizyScreen.MY_SALON_REQUESTS -> strings.pick("Mes demandes", "طلباتي", "My requests")
             BeautizyScreen.RECEIVED_SALON_REQUESTS -> strings.pick("Demandes des clientes", "طلبات الزبونات", "Customer requests")
+            BeautizyScreen.MY_LOYALTY_CARDS -> strings.pick("Mes cartes de fidélité", "بطاقات الوفاء", "My loyalty cards")
+            BeautizyScreen.SALON_LOYALTY -> strings.pick("Carte de fidélité", "بطاقة الوفاء", "Loyalty card")
         }
 
         val topBarSubtitle = if (currentScreen == BeautizyScreen.HOME || currentScreen == BeautizyScreen.EXPLORE) {
@@ -1179,7 +1188,8 @@ fun BeautizyAppRoot(
                         onRefresh = { viewModel.refreshMyRequests() },
                         onOpenAccount = openSignIn,
                         onBookingStatus = { b, st -> viewModel.setBookingStatus(b, st, asOwner = false) },
-                        onOrderStatus = { o, st -> viewModel.setOrderStatus(o, st, asOwner = false) }
+                        onOrderStatus = { o, st -> viewModel.setOrderStatus(o, st, asOwner = false) },
+                        onOpenLoyalty = { viewModel.openMyLoyaltyCards() }
                     )
 
                     BeautizyScreen.RECEIVED_SALON_REQUESTS -> SalonRequestsScreen(
@@ -1190,6 +1200,23 @@ fun BeautizyAppRoot(
                         onOpenAccount = openSignIn,
                         onBookingStatus = { b, st -> viewModel.setBookingStatus(b, st, asOwner = true) },
                         onOrderStatus = { o, st -> viewModel.setOrderStatus(o, st, asOwner = true) }
+                    )
+
+                    BeautizyScreen.MY_LOYALTY_CARDS -> MyLoyaltyCardsScreen(
+                        strings = strings,
+                        state = myLoyaltyCards,
+                        onRefresh = { viewModel.refreshMyLoyaltyCards() },
+                        onOpenAccount = openSignIn
+                    )
+
+                    BeautizyScreen.SALON_LOYALTY -> SalonLoyaltyScreen(
+                        strings = strings,
+                        kind = salonLoyalty.kind,
+                        state = salonLoyalty,
+                        onRefresh = { viewModel.refreshSalonLoyalty() },
+                        onOpenAccount = openSignIn,
+                        onSave = { viewModel.saveLoyaltySettings(it) },
+                        onRedeem = { viewModel.redeemLoyaltyReward(it) }
                     )
 
                     BeautizyScreen.ONBOARDING -> Unit

@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -620,11 +621,12 @@ fun requestStatusLabel(status: RequestStatus, strings: BilingualStrings): String
     RequestStatus.DECLINED -> strings.pick("Refusé", "مرفوض", "Declined")
     RequestStatus.CANCELLED -> strings.pick("Annulé", "ملغى", "Cancelled")
     RequestStatus.DELIVERED -> strings.pick("Remis", "تم التسليم", "Handed over")
+    RequestStatus.DONE -> strings.pick("Venue effectuée", "تمت الزيارة", "Visit done")
 }
 
 private fun statusTone(status: RequestStatus): PremiumBadgeTone = when (status) {
     RequestStatus.PENDING -> PremiumBadgeTone.WARNING
-    RequestStatus.CONFIRMED, RequestStatus.DELIVERED -> PremiumBadgeTone.SUCCESS
+    RequestStatus.CONFIRMED, RequestStatus.DELIVERED, RequestStatus.DONE -> PremiumBadgeTone.SUCCESS
     RequestStatus.DECLINED, RequestStatus.CANCELLED -> PremiumBadgeTone.NEUTRAL
 }
 
@@ -634,6 +636,7 @@ private fun moveLabel(status: RequestStatus, isOrder: Boolean, strings: Bilingua
     RequestStatus.CANCELLED -> if (isOrder) strings.pick("Annuler la commande", "إلغاء الطلب", "Cancel order")
     else strings.pick("Annuler le rendez-vous", "إلغاء الموعد", "Cancel appointment")
     RequestStatus.DELIVERED -> strings.pick("Marquer comme remise", "تم التسليم", "Mark as handed over")
+    RequestStatus.DONE -> strings.pick("Venue effectuée", "تمت الزيارة", "Visit done")
     RequestStatus.PENDING -> ""
 }
 
@@ -649,7 +652,9 @@ fun SalonRequestsScreen(
     onRefresh: () -> Unit,
     onOpenAccount: () -> Unit,
     onBookingStatus: (ServerBooking, RequestStatus) -> Unit,
-    onOrderStatus: (ServerOrder, RequestStatus) -> Unit
+    onOrderStatus: (ServerOrder, RequestStatus) -> Unit,
+    /** Customer side: opens her loyalty cards (null: no button). */
+    onOpenLoyalty: (() -> Unit)? = null
 ) {
     val colors = LocalDzDesignTokens.current.colors
     LazyColumn(
@@ -681,6 +686,16 @@ fun SalonRequestsScreen(
                 }
             }
             return@LazyColumn
+        }
+        if (!asOwner && onOpenLoyalty != null) {
+            item {
+                PremiumButton(
+                    text = strings.pick("Mes cartes de fidélité", "بطاقات الوفاء", "My loyalty cards"),
+                    onClick = onOpenLoyalty,
+                    leadingIcon = Icons.Filled.CardGiftcard,
+                    modifier = Modifier.fillMaxWidth().testTag("open_loyalty_btn")
+                )
+            }
         }
         item {
             PremiumButton(
@@ -796,7 +811,7 @@ private fun RequestCard(
                             // Cancelling or declining cannot be undone: ask once.
                             if (move == RequestStatus.CANCELLED || move == RequestStatus.DECLINED) confirmMove = move else onMove(move)
                         },
-                        style = if (move == RequestStatus.CONFIRMED || move == RequestStatus.DELIVERED) PremiumButtonStyle.PRIMARY else PremiumButtonStyle.OUTLINED,
+                        style = if (move == RequestStatus.CONFIRMED || move == RequestStatus.DELIVERED || move == RequestStatus.DONE) PremiumButtonStyle.PRIMARY else PremiumButtonStyle.OUTLINED,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier.testTag("${tagPrefix}_${move.code.lowercase()}")
                     )

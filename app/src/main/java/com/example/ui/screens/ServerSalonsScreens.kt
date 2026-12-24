@@ -316,6 +316,10 @@ fun ServerSalonDetailScreen(
                 }
             }
         }
+        // The program as the server has it now (the list may be older than the salon's page).
+        (catalog?.salon ?: salon).loyalty?.let { program ->
+            item { LoyaltyProgramCard(program, info.kind, strings) }
+        }
         when {
             loading -> item {
                 Text(strings.pick("Chargement…", "جارٍ التحميل…", "Loading…"), color = colors.inkSecondary)
