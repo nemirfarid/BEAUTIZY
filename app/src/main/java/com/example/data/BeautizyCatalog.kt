@@ -1408,9 +1408,9 @@ object BeautizyCatalog {
             )
             else -> LoyaltyTierInfo(
                 key = "SATIN",
-                titleFr = "Membre Maison Satin",
-                titleAr = "عضوية دار الساتان",
-                titleEn = "Maison Satin Member",
+                titleFr = "Membre Satin",
+                titleAr = "عضوية الساتان",
+                titleEn = "Satin Member",
                 minPoints = 0,
                 nextTierPoints = 250,
                 privilegeFr = "Bienvenue ! Code ORAN500 (-500 DA) actif",

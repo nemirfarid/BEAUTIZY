@@ -1492,7 +1492,7 @@ fun AppointmentsHistoryScreen(
             textContentColor = colors.inkPrimary,
             title = {
                 Text(
-                    text = "${strings.modifyAppointmentBtn} #${target.ticketCode}",
+                    text = "${strings.modifyAppointmentBtn} \u2066#${target.ticketCode}\u2069",
                     color = colors.accentGoldInk,
                     fontWeight = FontWeight.Bold
                 )
@@ -2877,7 +2877,7 @@ fun CartCheckoutScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "#${ord.orderCode} (${ord.source})",
+                            text = "\u2066#${ord.orderCode}\u2069 (${ord.source})",
                             style = MaterialTheme.typography.labelLarge,
                             color = colors.accentGoldInk,
                             fontWeight = FontWeight.Bold

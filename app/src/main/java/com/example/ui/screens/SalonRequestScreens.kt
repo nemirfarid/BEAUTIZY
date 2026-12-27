@@ -187,7 +187,7 @@ fun ServerSalonOffer(
                         Text(serviceName(service, strings), color = colors.inkPrimary, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
                             "${service.durationMinutes} ${strings.durationMinSuffix} · " + formatDzd(service.priceDzd, strings.currencySuffix),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.bodySmall,
                             color = colors.accentGoldInk
                         )
                     }
@@ -215,7 +215,7 @@ fun ServerSalonOffer(
                                 product.brand,
                                 if (product.inStock) "" else strings.pick("en rupture", "غير متوفر", "out of stock")
                             ).filter { it.isNotBlank() }.joinToString(" · "),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.bodySmall,
                             color = if (product.inStock) colors.accentGoldInk else colors.statusWarning
                         )
                     }
@@ -265,7 +265,7 @@ fun ServerSalonOffer(
                     "الدفع نقدًا: في الصالون أو عند الاستلام أو عند التوصيل. لا يُدفع شيء في التطبيق.",
                     "Cash payment: at the salon, on pick-up or on delivery. Nothing is paid in the app."
                 ),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSecondary
             )
         }
@@ -439,7 +439,7 @@ fun ServerBookingDialog(
                         "يؤكد الصالون أو يقترح وقتًا آخر. تدفعين في الصالون نقدًا.",
                         "The salon confirms or suggests another time. You pay at the salon, in cash."
                     ),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary
                 )
                 problem?.let {
@@ -594,7 +594,7 @@ fun ServerOrderDialog(
                         "الدفع نقدًا عند الاستلام. يتصل بك المحل عندما يكون الطلب جاهزًا.",
                         "Cash on pick-up. The shop calls you when the order is ready."
                     ),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary
                 )
                 problem?.let {

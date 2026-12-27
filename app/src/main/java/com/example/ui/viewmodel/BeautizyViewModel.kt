@@ -473,6 +473,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         try { Firebase.auth } catch (_: Throwable) { null }
     } else null
 
+    /** False in a build without Firebase (the signed release of 27 Dec): no Google sign-in. */
+    val googleSignInAvailable: Boolean get() = firebaseAuth != null
+
     private val firestoreDb: FirebaseFirestore? = if (isFirebaseAvailable) {
         try {
             FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
@@ -1842,7 +1845,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             val repo = proApplicationsRepo
             if (repo == null || _currentFirebaseUid.value.isNullOrBlank()) {
                 showFeedback(
-                    if (testServerActive) {
+                    if (testServerActive || !googleSignInAvailable) {
                         pickLang(
                             "Demande enregistrée sur ce téléphone. Connectez-vous à votre compte BEAUTIZY pour l'envoyer.",
                             "تم حفظ الطلب على هذا الهاتف. سجلي الدخول إلى حسابك في BEAUTIZY لإرساله.",
@@ -2693,6 +2696,12 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                             "ar" -> "تمت الإزالة من المفضلة المحلية"
                             "en" -> "Removed from local favorites"
                             else -> "Retiré des favoris locaux"
+                        }
+                    } else if (!googleSignInAvailable) {
+                        when (lang) {
+                            "ar" -> "تم الحفظ على هذا الهاتف"
+                            "en" -> "Saved on this phone"
+                            else -> "Enregistré sur ce téléphone"
                         }
                     } else {
                         when (lang) {

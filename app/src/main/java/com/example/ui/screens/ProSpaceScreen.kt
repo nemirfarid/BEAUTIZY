@@ -1378,7 +1378,7 @@ private fun ProRescheduleDialog(
         textContentColor = colors.inkPrimary,
         title = {
             Text(
-                "${strings.modifyAppointmentBtn} #${appointment.ticketCode}",
+                "${strings.modifyAppointmentBtn} \u2066#${appointment.ticketCode}\u2069",
                 color = colors.accentGoldInk,
                 fontWeight = FontWeight.Bold
             )

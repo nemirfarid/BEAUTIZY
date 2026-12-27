@@ -143,8 +143,14 @@ private fun LoyaltyCardTile(card: LoyaltyCard, asOwner: Boolean, strings: Biling
         Spacer(modifier = Modifier.height(8.dp))
         LoyaltyStamps(card.stamps, card.goal, strings)
         Spacer(modifier = Modifier.height(6.dp))
+        // A reward already earned is said first; the count only speaks of the next one
+        // (« Récompense prête » next to « encore 2 pour … » read as a contradiction).
         Text(
-            strings.pick(
+            if (card.rewardsReady > 0) strings.pick(
+                "Prochaine récompense : ${card.stamps}/${card.goal}",
+                "المكافأة التالية: ${card.stamps}/${card.goal}",
+                "Next reward: ${card.stamps}/${card.goal}"
+            ) else strings.pick(
                 "${card.stamps}/${card.goal} · encore ${card.remaining} pour : ${card.reward}",
                 "${card.stamps}/${card.goal} · بقي ${card.remaining} للحصول على: ${card.reward}",
                 "${card.stamps}/${card.goal} · ${card.remaining} more for: ${card.reward}"

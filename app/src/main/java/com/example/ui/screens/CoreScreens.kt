@@ -71,6 +71,7 @@ import com.example.data.RoleSecurityManager
 import com.example.data.UserPreferencesState
 import com.example.ui.components.DemoRecordBadge
 import com.example.ui.components.RoleSwitcherBar
+import com.example.ui.components.formatCount
 import com.example.ui.components.formatDzd
 import com.example.ui.factory.DzPaletteRegistry
 import com.example.ui.factory.DzRenderTier
@@ -423,16 +424,16 @@ fun HomeScreen(
                             modifier = Modifier.padding(horizontal = 15.dp, vertical = 12.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Search,
+                                imageVector = Icons.Default.ShoppingBag,
                                 contentDescription = null,
                                 tint = colors.accentGoldInk,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = strings.pick(
-                                    "Rechercher…",
-                                    "ابحث…",
-                                    "Search…"
+                                    "Boutique",
+                                    "المتجر",
+                                    "Shop"
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.inkSecondary,
@@ -688,7 +689,7 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${strings.wilayas58Subtitle} • ${AlgeriaGeoData.totalOfficialCommunesCount} ${strings.officialCommunesCountLabel}",
+                                    text = "${strings.wilayas58Subtitle} • ${formatCount(AlgeriaGeoData.totalOfficialCommunesCount)} ${strings.officialCommunesCountLabel}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.accentGoldInk,
                                     fontWeight = FontWeight.Medium
@@ -1521,7 +1522,7 @@ fun WilayaCommunePickerScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${strings.wilayas58Subtitle} • ${AlgeriaGeoData.totalVerifiedEmbeddedCommunes} ${strings.officialCommunesCountLabel}",
+                        text = "${strings.wilayas58Subtitle} • ${formatCount(AlgeriaGeoData.totalVerifiedEmbeddedCommunes)} ${strings.officialCommunesCountLabel}",
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.accentGoldInk,
                         fontWeight = FontWeight.Bold

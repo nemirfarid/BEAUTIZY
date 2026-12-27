@@ -93,6 +93,9 @@ import com.example.ui.strings.BilingualStrings
 import java.text.NumberFormat
 import java.util.Locale
 
+/** A count written like the prices: « 1 541 » (not « 1541 »). */
+fun formatCount(value: Int): String = NumberFormat.getIntegerInstance(Locale.FRANCE).format(value)
+
 fun formatDzd(amount: Int, suffix: String): String {
     val formatted = NumberFormat.getIntegerInstance(Locale.FRANCE).format(amount)
     return "$formatted $suffix"
@@ -572,7 +575,7 @@ fun ReceiptAppointmentCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "#${appointment.ticketCode}",
+                        text = "\u2066#${appointment.ticketCode}\u2069",
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.inkPrimary,
                         fontWeight = FontWeight.Bold

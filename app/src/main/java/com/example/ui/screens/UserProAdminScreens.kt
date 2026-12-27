@@ -180,7 +180,7 @@ fun FavoritesScreen(
     ) {
         item {
             PremiumSectionHeader(
-                eyebrow = strings.pick("CŒUR DE MAISON", "المختارات الخاصة", "MAISON CURATION"),
+                eyebrow = strings.pick("MES FAVORIS", "مفضلتي", "MY FAVORITES"),
                 title = "${strings.favoritesTitle} (${favorites.size})",
                 subtitle = strings.pick(
                     "Sélection privée d'instituts et de soins haute beauté",
@@ -319,7 +319,7 @@ fun NotificationsScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = strings.pick("CONCIERGERIE MAISON", "إشعارات الدار", "MAISON CONCIERGE"),
+                    text = strings.pick("NOTIFICATIONS", "الإشعارات", "NOTIFICATIONS"),
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.accentGoldInk,
                     fontWeight = FontWeight.Bold
@@ -507,6 +507,9 @@ fun ProfileSettingsScreen(
     var confirmDestructiveReplace by remember(lastBackupPreview) { mutableStateOf(false) }
     // Backup and sync diagnostics are technical tools: customers, professionals and merchants never see them.
     val showDeviceTechnicalTools = RoleSecurityManager.canSeeDeviceTechnicalTools(userPrefs)
+    // Without Firebase (signed release of 27 Dec), the Google sections only sent customers to a
+    // sign-in that cannot work: they are left out.
+    val googleSignInAvailable = com.example.ui.components.LocalGoogleSignInAvailable.current
 
     if (lastBackupPreview != null && showDeviceTechnicalTools) {
         AlertDialog(
@@ -864,7 +867,7 @@ fun ProfileSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = strings.pick("Concierge Beauty AI", "مستشار الجمال الذكي", "Beauty AI Concierge"),
+                            text = strings.pick("Conseillère beauté IA", "مستشار الجمال الذكي", "Beauty AI Concierge"),
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.inkPrimary,
                             fontWeight = FontWeight.Bold
@@ -967,7 +970,7 @@ fun ProfileSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = strings.pick("CARTE FIDÉLITÉ MAISON", "بطاقة الوفاء الفاخرة", "MAISON LOYALTY CARD"),
+                            text = strings.pick("CARTE FIDÉLITÉ BEAUTIZY", "بطاقة الوفاء BEAUTIZY", "BEAUTIZY LOYALTY CARD"),
                             style = MaterialTheme.typography.labelSmall,
                             color = loyaltyGold,
                             fontWeight = FontWeight.Bold,
@@ -1013,7 +1016,7 @@ fun ProfileSettingsScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PremiumSectionHeader(
-                    eyebrow = strings.pick("PATRIMOINE MAISON", "السجل الخاص", "MAISON ARCHIVES"),
+                    eyebrow = strings.pick("MON ACTIVITÉ", "نشاطي", "MY ACTIVITY"),
                     title = strings.pick(
                         "Activité & Historique",
                         "النشاط والسجل",
@@ -1071,7 +1074,7 @@ fun ProfileSettingsScreen(
         }
 
         // Firebase Past & Upcoming Appointments Section
-        item(key = "profile_firebase_appointments_section") {
+        if (googleSignInAvailable) item(key = "profile_firebase_appointments_section") {
             ProfileFirebaseAppointmentsSection(
                 state = firestoreAppointmentsState,
                 firebaseUserEmail = firebaseUserEmail,
@@ -1084,7 +1087,7 @@ fun ProfileSettingsScreen(
         }
 
         // Firebase Saved Salons (Favorites) Section
-        item(key = "profile_firebase_favorites_section") {
+        if (googleSignInAvailable) item(key = "profile_firebase_favorites_section") {
             ProfileFirebaseFavoritesSection(
                 state = firestoreFavoritesState,
                 firebaseUserEmail = firebaseUserEmail,
@@ -1720,7 +1723,7 @@ fun AuthAccountScreen(
                     .height(52.dp)
                     .testTag("auth_save_submit_btn")
             )
-            if (!testServerActive) {
+            if (!testServerActive && com.example.ui.components.LocalGoogleSignInAvailable.current) {
                 Spacer(modifier = Modifier.height(10.dp))
                 PremiumButton(
                     text = strings.pick("Se connecter avec Google", "تسجيل الدخول بواسطة جوجل", "Sign in with Google"),
@@ -1786,7 +1789,8 @@ private fun ProfileActivityTile(
         Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = count.toString(),
-            style = MaterialTheme.typography.titleLarge,
+            // Numbers in the text font: Playfair's « 0 » read as the letter « O ».
+            style = MaterialTheme.typography.titleLarge.copy(fontFamily = MaterialTheme.typography.bodyLarge.fontFamily),
             color = colors.inkPrimary,
             fontWeight = FontWeight.Bold,
             maxLines = 1
@@ -2025,7 +2029,7 @@ private fun ProfileFirebaseAppointmentsSection(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "#${appt.ticketCode}",
+                                            text = "\u2066#${appt.ticketCode}\u2069",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = colors.accentGoldInk,
                                             fontWeight = FontWeight.Bold
@@ -2385,9 +2389,9 @@ private fun ProfileFirebaseFavoritesSection(
 
 /** The account's role in words of the language on screen ("CUSTOMER" was shown as is). */
 internal fun roleLabel(role: String, strings: com.example.ui.strings.BilingualStrings): String = when (role) {
-    "CUSTOMER" -> strings.pick("Cliente", "زبونة", "Customer")
-    "PROFESSIONAL" -> strings.pick("Professionnelle", "محترفة", "Professional")
-    "MERCHANT" -> strings.pick("Commerçant", "تاجر", "Merchant")
-    "ADMIN" -> strings.pick("Administrateur", "مسؤول", "Admin")
+    "CUSTOMER" -> strings.roleCustomer
+    "PROFESSIONAL" -> strings.rolePro
+    "MERCHANT" -> strings.roleMerchant
+    "ADMIN" -> strings.roleAdmin
     else -> role
 }

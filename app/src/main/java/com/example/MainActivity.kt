@@ -296,6 +296,9 @@ fun BeautizyAppRoot(
         themePreset = dzUiPrefs.themePreset,
         renderTier = dzUiPrefs.renderTier
     ) {
+      androidx.compose.runtime.CompositionLocalProvider(
+        com.example.ui.components.LocalGoogleSignInAvailable provides viewModel.googleSignInAvailable
+      ) {
         val view = LocalView.current
         val isDark = dzUiPrefs.effectiveDarkTheme
         if (!view.isInEditMode) {
@@ -452,7 +455,7 @@ fun BeautizyAppRoot(
             BeautizyScreen.PRO_DASHBOARD -> strings.proDashboardTitle
             BeautizyScreen.MERCHANT_DASHBOARD -> strings.merchantSpaceTitle
             BeautizyScreen.ADMIN_MODERATION -> strings.adminModerationTitle
-            BeautizyScreen.AI_BEAUTY_ASSISTANT -> strings.pick("Concierge Beauty AI", "مستشار الجمال الذكي", "Beauty AI Concierge")
+            BeautizyScreen.AI_BEAUTY_ASSISTANT -> strings.pick("Conseillère beauté IA", "مستشار الجمال الذكي", "Beauty AI Concierge")
             BeautizyScreen.FIRESTORE_SALONS -> strings.pick("Tous les salons", "كل الصالونات", "All salons")
             BeautizyScreen.PRO_APPLICATION -> strings.pick("Espace professionnel", "الفضاء المهني", "Professional space")
             BeautizyScreen.TEST_SERVER_SALONS -> strings.pick("Salons inscrits", "الصالونات المسجلة", "Registered salons")
@@ -1235,5 +1238,6 @@ fun BeautizyAppRoot(
         }
             }
         }
+      }
     }
 }
