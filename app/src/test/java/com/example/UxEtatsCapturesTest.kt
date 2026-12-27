@@ -6,13 +6,11 @@ import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.example.data.CatalogProduct
 import com.example.data.CatalogService
@@ -33,7 +31,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
 /**
@@ -107,40 +104,28 @@ class UxEtatsCapturesTest {
     @Test fun mesDemandes_serveurMuet_fr() = requestsFailed("fr")
     @Test fun mesDemandes_serveurMuet_ar() = requestsFailed("ar")
 
-    private fun bookingSendFailed(lang: String) {
-        val strings = AppStrings.forLang(lang)
-        val error = strings.pick(
-            "Le serveur ne répond pas. Rien n'a été envoyé : réessayez dans un instant.",
-            "الخادم لا يستجيب. لم يُرسل شيء: أعيدي المحاولة بعد قليل.",
-            "The server is not answering. Nothing was sent: try again in a moment."
-        )
-        val sendError = mutableStateOf<String?>(null)
+    // Only screens: under Robolectric's real drawing, a dialog that changes never settles, so the
+    // booking form with its sending error is checked in SalonRequestsTest instead.
+    private fun productSteppers(lang: String) {
         composeTestRule.setContent {
             Host(lang) {
                 ServerSalonOffer(
-                    strings = strings,
+                    strings = AppStrings.forLang(lang),
                     salon = salon,
                     catalog = catalog,
                     contact = CustomerContact("Amina", "0555123456", 27),
                     sending = false,
-                    // The server did not answer: the form stays open and says why.
-                    onSendBooking = { _, _ -> sendError.value = error },
+                    onSendBooking = { _, _ -> },
                     onSendOrder = { _, _ -> },
-                    onOpenMyRequests = {},
-                    sendError = sendError.value
+                    onOpenMyRequests = {}
                 )
             }
         }
+        composeTestRule.onNodeWithTag("offer_more_prod_1").performClick()
         composeTestRule.waitForIdle()
         save("produits-boutons-48dp-$lang", hostView)
-        composeTestRule.onNodeWithTag("offer_book_svc_1").performClick()
-        composeTestRule.onNodeWithTag("booking_time_1030").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("booking_send_btn").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("booking_send_error").assertExists()
-        save("reservation-envoi-echoue-$lang", ShadowDialog.getLatestDialog()?.window?.decorView)
     }
 
-    @Test fun reservation_envoiEchoue_fr() = bookingSendFailed("fr")
-    @Test fun reservation_envoiEchoue_ar() = bookingSendFailed("ar")
+    @Test fun produits_boutons48dp_fr() = productSteppers("fr")
+    @Test fun produits_boutons48dp_ar() = productSteppers("ar")
 }
