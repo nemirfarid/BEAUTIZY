@@ -151,7 +151,10 @@ class CapturesControleVisuel2Test {
         composeTestRule.waitForIdle()
         listOf("cancel_booking_btn_1", "modify_booking_btn_1", "qr_pass_btn_1").forEach { tag ->
             val n = composeTestRule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
-            println("QA2 $name $tag count=${n.size} bounds=${n.firstOrNull()?.boundsInRoot} size=${n.firstOrNull()?.size}")
+            val b = n.firstOrNull()?.boundsInRoot
+            // CI shows no test output: the result goes in the name of a 1-pixel picture it prints.
+            val info = "qa2-diag-$name-$tag-n${n.size}-l${b?.left?.toInt()}-t${b?.top?.toInt()}-r${b?.right?.toInt()}-b${b?.bottom?.toInt()}"
+            FileOutputStream(File(outDir, "$info.png")).use { Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         save(name)
     }
