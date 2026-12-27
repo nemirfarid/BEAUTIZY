@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -133,6 +135,31 @@ class CapturesControleVisuel2Test {
     @Test fun ticketsLongFr13() = tickets("fr", 1.3f, name = "tickets-long-fr-police130")
     @Test fun ticketsLongAr13() = tickets("ar", 1.3f, name = "tickets-long-ar-police130")
     @Test fun ticketsLongEn() = tickets("en", name = "tickets-long-en")
+    /** English upcoming ticket: is the QR pass there? Prints the bounds of each button. */
+    private fun ticketButtons(lang: String, long: Boolean, name: String) {
+        val t = if (long) longTicket(1, "UPCOMING") else longTicket(1, "UPCOMING").copy(
+            establishmentNameFr = "Maison Vero Luxe", serviceNameFr = "Manucure gel", stylistNameFr = "Yasmine")
+        composeTestRule.setContent {
+            Themed(lang) {
+                val colors = LocalDzDesignTokens.current.colors
+                Column(Modifier.fillMaxSize().background(colors.canvasBackground).padding(16.dp)) {
+                    ReceiptAppointmentCard(appointment = t, strings = AppStrings.forLang(lang),
+                        onCancelClick = {}, onRebookClick = {}, onModifyClick = {})
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        listOf("cancel_booking_btn_1", "modify_booking_btn_1", "qr_pass_btn_1").forEach { tag ->
+            val n = composeTestRule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
+            println("QA2 $name $tag count=${n.size} bounds=${n.firstOrNull()?.boundsInRoot} size=${n.firstOrNull()?.size}")
+        }
+        save(name)
+    }
+
+    @Test fun boutonsEnLong() = ticketButtons("en", true, "boutons-en-long")
+    @Test fun boutonsEnCourt() = ticketButtons("en", false, "boutons-en-court")
+    @Test fun boutonsFrLong() = ticketButtons("fr", true, "boutons-fr-long")
+
     @Test fun ticketsDarkFr() = tickets("fr", dark = true, name = "tickets-long-fr-sombre")
 
     // ---------- profile and home ----------
