@@ -57,6 +57,10 @@ class UxEtatsCapturesTest {
             val bitmap = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
             v.draw(Canvas(bitmap))
             File(outDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            // TEMPORARY: copy the picture into the log, to be looked at where the artifact cannot be opened.
+            val small = Bitmap.createScaledBitmap(bitmap, bitmap.width / 2, bitmap.height / 2, true)
+            val bytes = java.io.ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+            println("UXCAP $name " + java.util.Base64.getEncoder().encodeToString(bytes))
         } catch (t: Throwable) {
             println("Capture $name not saved: $t")
         }
