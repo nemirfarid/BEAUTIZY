@@ -64,6 +64,12 @@ jobs:
                           print(f"FAILED {tc.get('classname')}.{tc.get('name')}: {(x.get('message') or '')[:300]}")
           print(f"TESTS total={t} failures={f} errors={e} skipped={s}")
           PY
+      - name: Print screen captures (base64, for review without artifact download)
+        if: always()
+        run: |
+          d=app/build/reports/captures-direction-artistique
+          [ -d "$d" ] || exit 0
+          for f in "$d"/*.png; do echo "CAPTURE_BEGIN $(basename "$f")"; base64 -w0 "$f"; echo; echo "CAPTURE_END"; done
       - name: Room schema must be committed
         if: always()
         run: |
