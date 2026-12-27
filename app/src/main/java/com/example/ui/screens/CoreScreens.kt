@@ -570,21 +570,9 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // Art direction (Dec 2026): one message per card. The category pill and the
+                        // greeting line are gone from the cover; points live on the loyalty card.
                         DemoRecordBadge(label = strings.demoBadge)
-                        Surface(
-                            shape = RoundedCornerShape(tokens.radius.pill),
-                            color = velvetDark.copy(alpha = 0.72f),
-                            border = BorderStroke(0.8.dp, goldAccent.copy(alpha = 0.65f))
-                        ) {
-                            Text(
-                                text = strings.pick("SALONS DE BEAUTÉ • DZ", "صالونات التجميل • الجزائر", "BEAUTY SALONS • DZ"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = goldAccent,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-                            )
-                        }
                     }
                     Column(
                         modifier = Modifier
@@ -592,15 +580,6 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 20.dp)
                     ) {
-                        Text(
-                            text = "${strings.greetingPrefix} ${userPrefs.userFullName} • ${userPrefs.loyaltyPoints} pts",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = goldAccent,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = strings.brandTagline,
                             style = MaterialTheme.typography.headlineMedium,

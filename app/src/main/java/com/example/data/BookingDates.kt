@@ -54,6 +54,29 @@ object BookingDates {
     }
 
     /**
+     * A saved day label shown in [langCode]. A booking keeps the label of the language it was made
+     * in ("Sam 30 Nov"); this re-reads its week day and month in any of the three languages and
+     * writes them in the language now on screen ("السبت 30 نوفمبر"). A label that is not a
+     * "day number month" label is returned unchanged.
+     */
+    fun display(label: String, langCode: String): String {
+        val parts = label.trim().split(Regex("\\s+"))
+        if (parts.size != 3 || parts[1].toIntOrNull() == null) return label
+        val dayIndex = listOf(daysFr, daysEn, daysAr)
+            .firstNotNullOfOrNull { days -> days.indexOfFirst { it.equals(parts[0], ignoreCase = true) }.takeIf { it >= 0 } }
+            ?: return label
+        val month = listOf(monthsFr, monthsEn, monthsAr)
+            .firstNotNullOfOrNull { months -> months.indexOfFirst { it.equals(parts[2], ignoreCase = true) }.takeIf { it >= 0 } }
+            ?: return label
+        val (days, months) = when (langCode) {
+            "ar" -> daysAr to monthsAr
+            "en" -> daysEn to monthsEn
+            else -> daysFr to monthsFr
+        }
+        return "${days[dayIndex]} ${parts[1]} ${months[month]}"
+    }
+
+    /**
      * The days offered when moving an existing booking: the next days, plus the booking's current
      * day first when it is not among them, so the dialog opens on what is already chosen.
      */

@@ -38,7 +38,9 @@ fun buildBeautizyTypography(isArabic: Boolean): Typography {
     val displayFont = if (isArabic) CairoFontFamily else PlayfairFontFamily
     val bodyFont = if (isArabic) CairoFontFamily else PoppinsFontFamily
     val editorialTracking = if (isArabic) 0.sp else (-0.35).sp
-    val labelTracking = if (isArabic) 0.sp else 0.45.sp
+    // Art direction (Dec 2026): letter spacing only on the small capitals of surtitles (labelSmall);
+    // buttons and labels stay close-set so French fits the 360 dp screens without cuts.
+    val labelTracking = if (isArabic) 0.sp else 0.1.sp
 
     return Typography(
         displayLarge = TextStyle(
