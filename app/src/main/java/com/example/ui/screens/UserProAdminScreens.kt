@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import com.example.data.PasswordPolicy
+import com.example.data.BookingDates
 import com.example.data.PasswordCheck
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
@@ -1825,7 +1826,7 @@ private fun ProfileFirebaseAppointmentsSection(
                     appt.establishmentNameAr.ifBlank { appt.establishmentNameFr },
                     appt.establishmentNameEn.ifBlank { appt.establishmentNameFr }
                 ),
-                date = appt.dateLabel,
+                date = BookingDates.display(appt.dateLabel, strings.langCode),
                 time = appt.timeSlot
             ),
             confirmLabel = ConfirmTexts.cancelBookingConfirm(strings),
@@ -2059,7 +2060,7 @@ private fun ProfileFirebaseAppointmentsSection(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "${appt.dateLabel} • ${appt.timeSlot}",
+                                            text = "${BookingDates.display(appt.dateLabel, strings.langCode)} • ${appt.timeSlot}",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = colors.inkPrimary,
                                             fontWeight = FontWeight.SemiBold

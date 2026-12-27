@@ -78,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppointmentEntity
+import com.example.data.BookingDates
 import com.example.ui.factory.CoutureDashedDivider
 import com.example.ui.factory.CoutureQrPassCanvas
 import com.example.ui.factory.DzPaletteRegistry
@@ -407,7 +408,7 @@ fun ReceiptAppointmentCard(
                         )
                         Text(
                             text = stylistName,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.bodySmall,
                             color = colors.inkSecondary,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -446,7 +447,7 @@ fun ReceiptAppointmentCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "${appointment.dateLabel} • ${appointment.timeSlot}",
+                            text = "${BookingDates.display(appointment.dateLabel, strings.langCode)} • ${appointment.timeSlot}",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkPrimary,
                             fontWeight = FontWeight.Medium
@@ -467,42 +468,48 @@ fun ReceiptAppointmentCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (appointment.status != "CANCELLED") {
-                        PremiumButton(
-                            text = strings.pick("Pass QR", "تذكرة QR", "QR Pass"),
-                            onClick = { showQrPassDialog = true },
-                            style = PremiumButtonStyle.OUTLINED,
-                            leadingIcon = Icons.Default.QrCode2,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("qr_pass_btn_${appointment.id}")
-                        )
-                    }
+                    // Art direction (Dec 2026): one filled plum button per ticket, the others as
+                    // plain text. The filled one comes last, at the end of the row.
+                    val proView = onMarkCompletedClick != null
+                    val qrIsPrimary = appointment.status == "UPCOMING" && !proView
                     if (appointment.status == "UPCOMING") {
+                        PremiumButton(
+                            text = strings.cancelAppointmentBtn,
+                            onClick = { showCancelConfirm = true },
+                            style = PremiumButtonStyle.TEXT_DESTRUCTIVE,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("cancel_booking_btn_${appointment.id}")
+                        )
                         if (onModifyClick != null) {
                             PremiumButton(
                                 text = strings.modifyAppointmentBtn,
                                 onClick = { onModifyClick(appointment) },
-                                style = PremiumButtonStyle.SECONDARY,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                style = PremiumButtonStyle.TEXT,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 modifier = Modifier.testTag("modify_booking_btn_${appointment.id}")
                             )
                         }
+                    }
+                    if (appointment.status != "CANCELLED") {
+                        PremiumButton(
+                            text = strings.pick("Pass QR", "تذكرة QR", "QR Pass"),
+                            onClick = { showQrPassDialog = true },
+                            style = if (qrIsPrimary) PremiumButtonStyle.PRIMARY else PremiumButtonStyle.TEXT,
+                            leadingIcon = Icons.Default.QrCode2,
+                            contentPadding = PaddingValues(horizontal = if (qrIsPrimary) 16.dp else 10.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("qr_pass_btn_${appointment.id}")
+                        )
+                    }
+                    if (appointment.status == "UPCOMING") {
                         if (onMarkCompletedClick != null) {
                             PremiumButton(
                                 text = strings.proMarkCompletedBtn,
                                 onClick = { onMarkCompletedClick(appointment.id) },
                                 style = PremiumButtonStyle.PRIMARY,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                                 modifier = Modifier.testTag("complete_booking_btn_${appointment.id}")
                             )
                         }
-                        PremiumButton(
-                            text = strings.cancelAppointmentBtn,
-                            onClick = { showCancelConfirm = true },
-                            style = PremiumButtonStyle.DESTRUCTIVE,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("cancel_booking_btn_${appointment.id}")
-                        )
                     } else {
                         PremiumButton(
                             text = strings.rebookBtn,
@@ -524,7 +531,7 @@ fun ReceiptAppointmentCard(
             message = ConfirmTexts.cancelBookingMessage(
                 strings,
                 salon = if (strings.isArabic) appointment.establishmentNameAr else appointment.establishmentNameFr,
-                date = appointment.dateLabel,
+                date = BookingDates.display(appointment.dateLabel, strings.langCode),
                 time = appointment.timeSlot
             ),
             confirmLabel = ConfirmTexts.cancelBookingConfirm(strings),
@@ -578,7 +585,7 @@ fun ReceiptAppointmentCard(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "$estName • ${appointment.dateLabel} • ${appointment.timeSlot}",
+                        text = "$estName • ${BookingDates.display(appointment.dateLabel, strings.langCode)} • ${appointment.timeSlot}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkSecondary,
                         textAlign = TextAlign.Center
@@ -603,7 +610,7 @@ fun ReceiptAppointmentCard(
                     style = PremiumButtonStyle.OUTLINED,
                     leadingIcon = Icons.Default.Share,
                     onClick = {
-                        val shareText = "BEAUTIZY DZ — Pass #${appointment.ticketCode}\n$serviceName\n$estName\n${appointment.dateLabel} • ${appointment.timeSlot}\n${formatDzd(appointment.priceDzd, strings.currencySuffix)}"
+                        val shareText = "BEAUTIZY DZ — Pass #${appointment.ticketCode}\n$serviceName\n$estName\n${BookingDates.display(appointment.dateLabel, strings.langCode)} • ${appointment.timeSlot}\n${formatDzd(appointment.priceDzd, strings.currencySuffix)}"
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_SUBJECT, "Pass #${appointment.ticketCode}")

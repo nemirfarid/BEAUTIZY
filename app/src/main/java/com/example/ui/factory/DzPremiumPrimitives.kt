@@ -87,7 +87,11 @@ enum class PremiumButtonStyle {
     PRIMARY,
     SECONDARY,
     OUTLINED,
-    DESTRUCTIVE
+    DESTRUCTIVE,
+    /** No fill, no border: plum text. The quiet second action beside one primary button. */
+    TEXT,
+    /** No fill, no border: red text, for a cancel beside one primary button. */
+    TEXT_DESTRUCTIVE
 }
 
 enum class PremiumBadgeTone {
@@ -263,43 +267,14 @@ fun PremiumButton(
                     0.dp
                 )
             } else {
+                // Art direction (Dec 2026): plum fill, flat on every render tier. The satin
+                // gradient, the rim and the specular sheen read as a glare on a phone screen.
                 val baseFill = colors.accentLightGold
-                val sheenTarget = if (colors.isDark) colors.accentPeachSilk else colors.accentBurgundy
-                val roseTarget = if (colors.isDark) colors.accentRoseGold else colors.accentPlumLuxury
-                val brush = when (tier) {
-                    DzRenderTier.LITE -> Brush.horizontalGradient(listOf(baseFill, baseFill))
-                    DzRenderTier.BALANCED -> Brush.horizontalGradient(
-                        listOf(
-                            lerp(baseFill, sheenTarget, 0.10f),
-                            baseFill,
-                            lerp(baseFill, roseTarget, 0.10f)
-                        )
-                    )
-                    DzRenderTier.REALISTIC -> Brush.linearGradient(
-                        colorStops = arrayOf(
-                            0.0f to lerp(baseFill, sheenTarget, 0.16f),
-                            0.50f to baseFill,
-                            1.0f to lerp(baseFill, roseTarget, 0.16f)
-                        )
-                    )
-                }
-                val rim = if (tier == DzRenderTier.REALISTIC) {
-                    BorderStroke(
-                        width = 0.85.dp,
-                        brush = Brush.horizontalGradient(
-                            listOf(
-                                colors.accentGoldTrim.copy(alpha = 0.75f),
-                                colors.accentRoseGold.copy(alpha = 0.45f)
-                            )
-                        )
-                    )
-                } else {
-                    null
-                }
+                val brush = Brush.horizontalGradient(listOf(baseFill, baseFill))
+                val rim: BorderStroke? = null
                 val elev = when (tier) {
                     DzRenderTier.LITE -> 0.dp
-                    DzRenderTier.BALANCED -> 2.dp
-                    DzRenderTier.REALISTIC -> 5.dp
+                    else -> 2.dp
                 }
                 Quadruple(brush, colors.onGoldCta, rim, elev)
             }
@@ -356,6 +331,20 @@ fun PremiumButton(
                 0.dp
             )
         }
+
+        PremiumButtonStyle.TEXT -> Quadruple(
+            Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)),
+            if (enabled) colors.accentLightGold else colors.inkSecondary,
+            null,
+            0.dp
+        )
+
+        PremiumButtonStyle.TEXT_DESTRUCTIVE -> Quadruple(
+            Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)),
+            if (enabled) colors.statusError else colors.inkSecondary,
+            null,
+            0.dp
+        )
     }
 
     Surface(
@@ -377,13 +366,6 @@ fun PremiumButton(
         Row(
             modifier = Modifier
                 .background(backgroundBrush)
-                .then(
-                    if (style == PremiumButtonStyle.PRIMARY && enabled && tier == DzRenderTier.REALISTIC) {
-                        Modifier.dzRealisticSpecularSheen(colors = colors, tier = tier, highlighted = true)
-                    } else {
-                        Modifier
-                    }
-                )
                 .padding(contentPadding),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
