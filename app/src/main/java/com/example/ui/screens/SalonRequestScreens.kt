@@ -370,12 +370,18 @@ fun ServerBookingDialog(
         containerColor = colors.surfaceElevated,
         modifier = Modifier.testTag("server_booking_dialog"),
         title = {
-            Text(
-                strings.pick("Réserver chez ", "الحجز في ", "Book at ") + salonName,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = colors.inkPrimary
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    strings.pick("Réserver chez ", "الحجز في ", "Book at ") + salonName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.inkPrimary
+                )
+                // Under the title, which never scrolls away: seen wherever the customer is in the form.
+                if (sendError != null && !sending) {
+                    FormProblemText(sendError, modifier = Modifier.testTag("booking_send_error"))
+                }
+            }
         },
         text = {
             Column(
@@ -436,9 +442,6 @@ fun ServerBookingDialog(
                 problem?.let {
                     FormProblemText(problemText(it, strings), modifier = Modifier.testTag("booking_problem"))
                 }
-                if (problem == null && sendError != null && !sending) {
-                    FormProblemText(sendError, modifier = Modifier.testTag("booking_send_error"))
-                }
             }
         },
         confirmButton = {
@@ -496,12 +499,18 @@ fun ServerOrderDialog(
         containerColor = colors.surfaceElevated,
         modifier = Modifier.testTag("server_order_dialog"),
         title = {
-            Text(
-                strings.pick("Commander chez ", "الطلب من ", "Order from ") + salonName,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = colors.inkPrimary
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    strings.pick("Commander chez ", "الطلب من ", "Order from ") + salonName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.inkPrimary
+                )
+                // Under the title, which never scrolls away: seen wherever the customer is in the form.
+                if (sendError != null && !sending) {
+                    FormProblemText(sendError, modifier = Modifier.testTag("order_send_error"))
+                }
+            }
         },
         text = {
             Column(
@@ -587,9 +596,6 @@ fun ServerOrderDialog(
                 )
                 problem?.let {
                     FormProblemText(problemText(it, strings), modifier = Modifier.testTag("order_problem"))
-                }
-                if (problem == null && sendError != null && !sending) {
-                    FormProblemText(sendError, modifier = Modifier.testTag("order_send_error"))
                 }
             }
         },

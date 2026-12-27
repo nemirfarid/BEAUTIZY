@@ -26,10 +26,10 @@ qui est traitée à part.
 
 ## Formulaires (réservation, commande)
 
-- Un champ manquant est signalé sous le formulaire avec `FormProblemText`, ramené à l'écran
-  et lu par TalkBack.
+- Un champ manquant est signalé sous le formulaire avec `FormProblemText`, lu par TalkBack.
 - Si l'envoi échoue, le formulaire **reste ouvert avec ce que la cliente a saisi**, et le
-  message d'erreur s'affiche dedans (un message en bas de l'écran serait caché derrière).
+  message d'erreur s'affiche sous le titre du formulaire, qui reste visible même quand on fait
+  défiler (un message en bas de l'écran serait caché derrière le formulaire).
   Rien n'est perdu : il suffit d'appuyer à nouveau sur « Envoyer la demande ».
 - Fermer le formulaire efface le message d'erreur.
 
