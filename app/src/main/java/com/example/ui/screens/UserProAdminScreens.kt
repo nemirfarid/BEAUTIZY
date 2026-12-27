@@ -82,6 +82,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -832,7 +833,6 @@ fun ProfileSettingsScreen(
         item {
             PremiumCard(
                 onClick = onOpenAiAssistant,
-                highlighted = true,
                 elevated = true,
                 contentPadding = PaddingValues(16.dp),
                 modifier = Modifier
@@ -848,13 +848,13 @@ fun ProfileSettingsScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .background(colors.accentGoldInk),
+                            .background(colors.surfaceBeige),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Star,
                             contentDescription = null,
-                            tint = colors.canvasBackground,
+                            tint = colors.inkPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -886,7 +886,6 @@ fun ProfileSettingsScreen(
         item {
             PremiumCard(
                 onClick = onOpenFirestoreSalons,
-                highlighted = true,
                 elevated = true,
                 contentPadding = PaddingValues(16.dp),
                 modifier = Modifier
@@ -902,13 +901,13 @@ fun ProfileSettingsScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .background(colors.accentRoseGold),
+                            .background(colors.surfaceBeige),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.CloudSync,
                             contentDescription = null,
-                            tint = colors.canvasBackground,
+                            tint = colors.inkPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -941,56 +940,68 @@ fun ProfileSettingsScreen(
             val tierInfo = BeautizyCatalog.resolveLoyaltyTier(userPrefs.loyaltyPoints)
             val span = (tierInfo.nextTierPoints - tierInfo.minPoints).coerceAtLeast(1)
             val progress = ((userPrefs.loyaltyPoints - tierInfo.minPoints).toFloat() / span.toFloat()).coerceIn(0.05f, 1f)
-            PremiumCard(
-                elevated = true,
-                highlighted = true,
-                contentPadding = PaddingValues(16.dp),
+            // Art direction (Dec 2026): the loyalty card is the one place where gold leads.
+            // Plum card, one gold hairline, tier name in the display face, gold progress.
+            val loyaltyCardColor = colors.accentPlumLuxury
+            val loyaltyInk = Color(0xFFFDFBF8)
+            val loyaltyInkSoft = Color(0xFFE6D6CF)
+            val loyaltyGold = colors.accentGoldTrim
+            Surface(
+                shape = RoundedCornerShape(tokens.radius.card),
+                color = loyaltyCardColor,
+                border = BorderStroke(1.dp, loyaltyGold.copy(alpha = 0.60f)),
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("profile_loyalty_vip_card")
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.pick("CARTE FIDÉLITÉ MAISON", "بطاقة الوفاء الفاخرة", "MAISON LOYALTY CARD"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = loyaltyGold,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = strings.pick(tierInfo.titleFr, tierInfo.titleAr, tierInfo.titleEn),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = loyaltyInk,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = strings.pick("CARTE FIDÉLITÉ MAISON", "بطاقة الوفاء الفاخرة", "MAISON LOYALTY CARD"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.accentGoldInk,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = strings.pick(tierInfo.titleFr, tierInfo.titleAr, tierInfo.titleEn),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.inkPrimary,
-                            fontWeight = FontWeight.Bold
+                            text = "${userPrefs.loyaltyPoints} / ${tierInfo.nextTierPoints} pts",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = loyaltyGold,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
-                    PremiumBadge(
-                        text = "${userPrefs.loyaltyPoints} / ${tierInfo.nextTierPoints} pts",
-                        tone = PremiumBadgeTone.GOLD,
-                        leadingIcon = Icons.Default.WorkspacePremium
+                    Spacer(modifier = Modifier.height(14.dp))
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(tokens.radius.pill)),
+                        color = loyaltyGold,
+                        trackColor = loyaltyInk.copy(alpha = 0.18f)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = strings.pick(tierInfo.privilegeFr, tierInfo.privilegeAr, tierInfo.privilegeEn),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = loyaltyInkSoft,
+                        fontWeight = FontWeight.Medium
                     )
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(tokens.radius.pill)),
-                    color = colors.accentLightGold,
-                    trackColor = colors.surfaceBeige
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = strings.pick(tierInfo.privilegeFr, tierInfo.privilegeAr, tierInfo.privilegeEn),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkSecondary,
-                    fontWeight = FontWeight.Medium
-                )
             }
         }
 
@@ -1745,58 +1756,43 @@ private fun ProfileActivityTile(
 ) {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
+    // Art direction (Dec 2026): icon on top, then the number, then the label on the full width
+    // of the tile, so a word such as « Commandes » is never broken in the middle.
     PremiumCard(
         onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         modifier = modifier
             .minimumInteractiveComponentSize()
             .testTag(testTag)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceBeige),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(colors.surfaceBeige),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = colors.accentGoldInk,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = count.toString(),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.inkPrimary,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.inkSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.inkSecondary.copy(alpha = 0.7f),
+                imageVector = icon,
+                contentDescription = label,
+                tint = colors.inkPrimary,
                 modifier = Modifier.size(18.dp)
             )
         }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.titleLarge,
+            color = colors.inkPrimary,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.inkSecondary,
+            maxLines = 2
+        )
     }
 }
 

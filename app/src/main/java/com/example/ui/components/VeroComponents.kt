@@ -314,15 +314,12 @@ fun ReceiptAppointmentCard(
     var showQrPassDialog by remember { mutableStateOf(false) }
     var showCancelConfirm by remember { mutableStateOf(false) }
 
+    // Art direction (Dec 2026): the left strip is the only status colour on the ticket.
+    // Upcoming = the action colour (plum in light, gold in dark), done = green, cancelled = red.
     val stripColor = when (appointment.status) {
-        "UPCOMING" -> colors.accentGoldTrim
+        "UPCOMING" -> colors.accentLightGold
         "COMPLETED" -> colors.statusSuccess
         else -> colors.statusError
-    }
-    val statusTone = when (appointment.status) {
-        "UPCOMING" -> PremiumBadgeTone.GOLD
-        "COMPLETED" -> PremiumBadgeTone.SUCCESS
-        else -> PremiumBadgeTone.ERROR
     }
     val statusText = when (appointment.status) {
         "UPCOMING" -> strings.statusUpcoming
@@ -363,49 +360,25 @@ fun ReceiptAppointmentCard(
                     .weight(1f)
                     .padding(16.dp)
             ) {
+                // Status: a small dot in the strip colour and a plain word that never gets cut.
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.testTag("receipt_status_${appointment.id}")
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(colors.accentRoseContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Spa,
-                                contentDescription = null,
-                                tint = colors.accentRoseInk,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(tokens.radius.badge),
-                            color = colors.surfaceBeige.copy(alpha = 0.72f),
-                            border = null
-                        ) {
-                            Text(
-                                text = "${strings.ticketReferenceLabel} #${appointment.ticketCode}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.accentGoldInk,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                    PremiumBadge(
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(stripColor)
+                    )
+                    Text(
                         text = statusText,
-                        tone = statusTone
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkSecondary,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
-
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
@@ -445,12 +418,18 @@ fun ReceiptAppointmentCard(
                     Text(
                         text = appointment.notes,
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.accentRoseInk
+                        color = colors.inkSecondary
                     )
                 }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${strings.ticketReferenceLabel} #${appointment.ticketCode}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.inkSecondary
+                )
 
                 Spacer(modifier = Modifier.height(12.dp))
-                CoutureDashedDivider(color = colors.accentGoldTrim.copy(alpha = 0.45f))
+                CoutureDashedDivider(color = colors.borderSubtle)
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
@@ -462,7 +441,7 @@ fun ReceiptAppointmentCard(
                         Icon(
                             imageVector = Icons.Default.Schedule,
                             contentDescription = null,
-                            tint = colors.accentGoldInk,
+                            tint = colors.inkSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -476,7 +455,7 @@ fun ReceiptAppointmentCard(
                     Text(
                         text = formatDzd(appointment.priceDzd, strings.currencySuffix),
                         style = MaterialTheme.typography.titleMedium,
-                        color = colors.accentGoldInk,
+                        color = colors.inkPrimary,
                         fontWeight = FontWeight.Bold
                     )
                 }

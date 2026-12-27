@@ -166,37 +166,18 @@ internal fun tierCardElevation(elevated: Boolean = false): Dp {
 internal fun tierCardBorder(highlighted: Boolean = false): BorderStroke? {
     val tokens = LocalDzDesignTokens.current
     val colors = tokens.colors
+    // Art direction (Dec 2026): cards are set apart by space and a soft shadow, not by outlines.
+    // A highlighted card gets one fine champagne hairline, never a rose or multi-colour gradient.
     return when (LocalDzRenderTier.current) {
         DzRenderTier.LITE -> if (highlighted) {
-            BorderStroke(1.25.dp, colors.accentGoldTrim.copy(alpha = 0.85f))
+            BorderStroke(1.dp, colors.accentGoldTrim.copy(alpha = 0.55f))
         } else {
             BorderStroke(0.65.dp, colors.borderSubtle.copy(alpha = 0.65f))
         }
-        DzRenderTier.BALANCED -> if (highlighted) {
-            BorderStroke(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    listOf(colors.accentGoldTrim, colors.accentRoseGold.copy(alpha = 0.78f))
-                )
-            )
+        DzRenderTier.BALANCED, DzRenderTier.REALISTIC -> if (highlighted) {
+            BorderStroke(0.75.dp, colors.accentGoldTrim.copy(alpha = if (colors.isDark) 0.45f else 0.40f))
         } else if (colors.isDark) {
             BorderStroke(0.55.dp, colors.borderSubtle.copy(alpha = 0.32f))
-        } else {
-            null
-        }
-        DzRenderTier.REALISTIC -> if (highlighted) {
-            BorderStroke(
-                width = 1.2.dp,
-                brush = Brush.linearGradient(
-                    listOf(
-                        colors.accentGoldTrim,
-                        colors.accentPeachSilk,
-                        colors.accentRoseGold
-                    )
-                )
-            )
-        } else if (colors.isDark) {
-            BorderStroke(0.6.dp, colors.glassBorder.copy(alpha = 0.35f))
         } else {
             null
         }
