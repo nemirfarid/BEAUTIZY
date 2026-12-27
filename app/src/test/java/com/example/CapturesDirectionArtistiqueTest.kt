@@ -1,6 +1,7 @@
 package com.example
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,12 +11,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onRoot
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import com.example.data.AppointmentEntity
@@ -48,13 +47,17 @@ import java.io.FileOutputStream
 class CapturesDirectionArtistiqueTest {
 
     @get:Rule
-    val composeTestRule = createComposeRule()
+    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
     private val outDir = File("build/reports/captures-direction-artistique").apply { mkdirs() }
 
     private fun save(name: String) {
         composeTestRule.waitForIdle()
-        val bitmap = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
+        // Software draw of the content view: captureToImage() waits for a hardware frame that
+        // Robolectric never produces, so the view is drawn on a bitmap canvas instead.
+        val view = composeTestRule.activity.findViewById<android.view.View>(android.R.id.content)
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        composeTestRule.runOnUiThread { view.draw(Canvas(bitmap)) }
         FileOutputStream(File(outDir, "$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
