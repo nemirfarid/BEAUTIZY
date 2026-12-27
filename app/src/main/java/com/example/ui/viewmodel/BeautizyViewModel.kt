@@ -7,6 +7,7 @@ import androidx.room.withTransaction
 import com.example.AuthManager
 import com.example.BuildConfig
 import com.example.data.AdminAuditLogEntity
+import com.example.data.BookingDates
 import com.example.data.DemoDataPolicy
 import com.example.data.CommerceOperations
 import com.example.data.AdminCategoryEntity
@@ -1607,9 +1608,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 onSent()
                 showFeedback(
                     pickLang(
-                        "Demande envoyée à ${booking.salonName} pour le ${booking.day} à ${booking.time}. Le salon va la confirmer.",
-                        "أُرسل طلبك إلى ${booking.salonName} ليوم ${booking.day} على الساعة ${booking.time}. سيؤكده الصالون.",
-                        "Request sent to ${booking.salonName} for ${booking.day} at ${booking.time}. The salon will confirm it."
+                        "Demande envoyée à ${booking.salonName} pour le ${BookingDates.isoDisplay(booking.day, "fr")} à ${booking.time}. Le salon va la confirmer.",
+                        "أُرسل طلبك إلى ${booking.salonName} ليوم ${BookingDates.isoDisplay(booking.day, "ar")} على الساعة ${booking.time}. سيؤكده الصالون.",
+                        "Request sent to ${booking.salonName} for ${BookingDates.isoDisplay(booking.day, "en")} at ${booking.time}. The salon will confirm it."
                     )
                 )
                 refreshMyRequests()

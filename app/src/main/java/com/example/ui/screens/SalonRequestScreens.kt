@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.AlertDialog
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AlgeriaGeoData
+import com.example.data.BookingDates
 import com.example.data.BookingRequest
 import com.example.data.CatalogProduct
 import com.example.data.CatalogService
@@ -67,6 +69,7 @@ import com.example.data.ServerCatalog
 import com.example.data.ServerOrder
 import com.example.data.ServerSalon
 import com.example.ui.components.FormProblemText
+import com.example.ui.components.RefreshOrLoading
 import com.example.ui.components.ServerProblemNotice
 import com.example.ui.components.formatDzd
 import com.example.ui.factory.LocalDzDesignTokens
@@ -675,7 +678,9 @@ fun SalonRequestsScreen(
     onBookingStatus: (ServerBooking, RequestStatus) -> Unit,
     onOrderStatus: (ServerOrder, RequestStatus) -> Unit,
     /** Customer side: opens her loyalty cards (null: no button). */
-    onOpenLoyalty: (() -> Unit)? = null
+    onOpenLoyalty: (() -> Unit)? = null,
+    /** Customer side: opens the salons map from the empty list (null: no button). */
+    onOpenMap: (() -> Unit)? = null
 ) {
     val colors = LocalDzDesignTokens.current.colors
     LazyColumn(
@@ -718,22 +723,11 @@ fun SalonRequestsScreen(
                 )
             }
         }
-        // While the server is silent, "Réessayer" in the notice replaces this button.
-        if (!state.failed) item {
-            PremiumButton(
-                text = if (state.loading) strings.pick("Chargement…", "جارٍ التحميل…", "Loading…") else strings.pick("Actualiser", "تحديث", "Refresh"),
-                onClick = onRefresh,
-                enabled = !state.loading,
-                style = PremiumButtonStyle.OUTLINED,
-                modifier = Modifier.fillMaxWidth().testTag("requests_refresh_btn")
-            )
-        }
-        if (state.failed) {
-            item { ServerProblemNotice(strings, retrying = state.loading, onRetry = onRefresh) }
-        }
         val bookings = state.list.bookings
         val orders = state.list.orders
-        if (!state.loading && !state.failed && bookings.isEmpty() && orders.isEmpty()) {
+        val empty = !state.loading && !state.failed && bookings.isEmpty() && orders.isEmpty()
+        // Empty list: the message first, then the way out (the map), then "Actualiser".
+        if (empty) {
             item {
                 Text(
                     if (asOwner) strings.pick("Aucune demande pour l'instant.", "لا توجد طلبات حاليًا.", "No request yet.")
@@ -745,6 +739,21 @@ fun SalonRequestsScreen(
                     color = colors.inkSecondary
                 )
             }
+            if (!asOwner && onOpenMap != null) item {
+                PremiumButton(
+                    text = strings.pick("Voir la carte des salons", "عرض خريطة الصالونات", "See the salons map"),
+                    onClick = onOpenMap,
+                    leadingIcon = Icons.Filled.Map,
+                    modifier = Modifier.fillMaxWidth().testTag("requests_open_map_btn")
+                )
+            }
+        }
+        // While the server is silent, "Réessayer" in the notice replaces this button.
+        if (!state.failed) item {
+            RefreshOrLoading(strings, state.loading, onRefresh, "requests_refresh_btn")
+        }
+        if (state.failed) {
+            item { ServerProblemNotice(strings, retrying = state.loading, onRetry = onRefresh) }
         }
         if (bookings.isNotEmpty()) {
             item { OfferTitle(strings.pick("Rendez-vous", "المواعيد", "Appointments")) }
@@ -756,7 +765,7 @@ fun SalonRequestsScreen(
                     status = b.status,
                     lines = listOfNotNull(
                         if (asOwner) "${b.customerName} · ${b.customerPhone}" else b.salonName,
-                        "${b.day} · ${b.time} · ${b.durationMinutes} ${strings.durationMinSuffix}",
+                        "${BookingDates.isoDisplay(b.day, strings.langCode)} · ${b.time} · ${b.durationMinutes} ${strings.durationMinSuffix}",
                         formatDzd(b.priceDzd, strings.currencySuffix) + " · " + strings.pick("à payer au salon", "يُدفع في الصالون", "paid at the salon"),
                         b.notes.ifBlank { null }
                     ),

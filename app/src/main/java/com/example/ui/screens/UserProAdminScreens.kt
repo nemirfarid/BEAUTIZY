@@ -678,9 +678,9 @@ fun ProfileSettingsScreen(
                         )
                         Text(
                             text = strings.pick(
-                                "Compte local • ${userPrefs.activeRole}",
-                                "حساب محلي • ${userPrefs.activeRole}",
-                                "Local account • ${userPrefs.activeRole}"
+                                "Compte local • ${roleLabel(userPrefs.activeRole, strings)}",
+                                "حساب محلي • ${roleLabel(userPrefs.activeRole, strings)}",
+                                "Local account • ${roleLabel(userPrefs.activeRole, strings)}"
                             ),
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.accentGoldInk,
@@ -2382,3 +2382,12 @@ private fun ProfileFirebaseFavoritesSection(
 }
 
 
+
+/** The account's role in words of the language on screen ("CUSTOMER" was shown as is). */
+internal fun roleLabel(role: String, strings: com.example.ui.strings.BilingualStrings): String = when (role) {
+    "CUSTOMER" -> strings.pick("Cliente", "زبونة", "Customer")
+    "PROFESSIONAL" -> strings.pick("Professionnelle", "محترفة", "Professional")
+    "MERCHANT" -> strings.pick("Commerçant", "تاجر", "Merchant")
+    "ADMIN" -> strings.pick("Administrateur", "مسؤول", "Admin")
+    else -> role
+}

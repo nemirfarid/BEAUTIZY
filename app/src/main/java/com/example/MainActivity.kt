@@ -1194,7 +1194,8 @@ fun BeautizyAppRoot(
                         onOpenAccount = openSignIn,
                         onBookingStatus = { b, st -> viewModel.setBookingStatus(b, st, asOwner = false) },
                         onOrderStatus = { o, st -> viewModel.setOrderStatus(o, st, asOwner = false) },
-                        onOpenLoyalty = { viewModel.openMyLoyaltyCards() }
+                        onOpenLoyalty = { viewModel.openMyLoyaltyCards() },
+                        onOpenMap = { viewModel.openBeautyMap() }
                     )
 
                     BeautizyScreen.RECEIVED_SALON_REQUESTS -> SalonRequestsScreen(

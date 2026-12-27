@@ -724,7 +724,8 @@ fun PremiumSectionHeader(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary,
-                    maxLines = 2,
+                    // 3 lines: with the large system font, 2 cut the sentence in the middle.
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 10.5.dp)
                 )

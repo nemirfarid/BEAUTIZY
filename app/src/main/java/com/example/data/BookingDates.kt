@@ -54,6 +54,23 @@ object BookingDates {
     }
 
     /**
+     * A server day ("2027-01-09") written for people, in [langCode]: "Sam 09 Jan",
+     * "Sat 09 Jan", "السبت 09 جانفي". Anything that is not such a day is returned unchanged.
+     */
+    fun isoDisplay(iso: String, langCode: String): String {
+        val parts = iso.trim().split("-")
+        if (parts.size != 3) return iso
+        val year = parts[0].toIntOrNull() ?: return iso
+        val month = parts[1].toIntOrNull()?.takeIf { it in 1..12 } ?: return iso
+        val day = parts[2].toIntOrNull()?.takeIf { it in 1..31 } ?: return iso
+        val calendar = Calendar.getInstance().apply {
+            clear()
+            set(year, month - 1, day)
+        }
+        return label(langCode, calendar)
+    }
+
+    /**
      * A saved day label shown in [langCode]. A booking keeps the label of the language it was made
      * in ("Sam 30 Nov"); this re-reads its week day and month in any of the three languages and
      * writes them in the language now on screen ("السبت 30 نوفمبر"). A label that is not a

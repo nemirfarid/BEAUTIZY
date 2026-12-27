@@ -49,6 +49,7 @@ import com.example.data.LoyaltySettings
 import com.example.data.SalonKind
 import com.example.data.SalonLoyaltyUiState
 import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.RefreshOrLoading
 import com.example.ui.components.ServerProblemNotice
 import com.example.ui.factory.LocalDzDesignTokens
 import com.example.ui.factory.PremiumBadge
@@ -236,13 +237,7 @@ fun MyLoyaltyCardsScreen(
         }
         // While the server is silent, "Réessayer" in the notice replaces this button.
         if (!state.failed) item {
-            PremiumButton(
-                text = if (state.loading) strings.pick("Chargement…", "جارٍ التحميل…", "Loading…") else strings.pick("Actualiser", "تحديث", "Refresh"),
-                onClick = onRefresh,
-                enabled = !state.loading,
-                style = PremiumButtonStyle.OUTLINED,
-                modifier = Modifier.fillMaxWidth().testTag("loyalty_refresh_btn")
-            )
+            RefreshOrLoading(strings, state.loading, onRefresh, "loyalty_refresh_btn")
         }
         if (state.failed) item { ServerProblemNotice(strings, retrying = state.loading, onRetry = onRefresh) }
         if (!state.loading && !state.failed && state.cards.isEmpty()) {
@@ -414,13 +409,7 @@ fun SalonLoyaltyScreen(
         }
         // While the server is silent, "Réessayer" in the notice replaces this button.
         if (!state.failed) item {
-            PremiumButton(
-                text = if (state.loading) strings.pick("Chargement…", "جارٍ التحميل…", "Loading…") else strings.pick("Actualiser", "تحديث", "Refresh"),
-                onClick = onRefresh,
-                enabled = !state.loading,
-                style = PremiumButtonStyle.OUTLINED,
-                modifier = Modifier.fillMaxWidth().testTag("salon_loyalty_refresh_btn")
-            )
+            RefreshOrLoading(strings, state.loading, onRefresh, "salon_loyalty_refresh_btn")
         }
         if (!state.loading && !state.failed && state.cards.isEmpty()) {
             item {

@@ -430,9 +430,9 @@ fun HomeScreen(
                             )
                             Text(
                                 text = strings.pick(
-                                    "Rechercher un produit...",
-                                    "ابحث عن منتج فاخر...",
-                                    "Search luxury beauty..."
+                                    "Rechercher…",
+                                    "ابحث…",
+                                    "Search…"
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.inkSecondary,

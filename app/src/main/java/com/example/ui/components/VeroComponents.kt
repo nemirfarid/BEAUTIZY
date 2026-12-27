@@ -424,7 +424,8 @@ fun ReceiptAppointmentCard(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${strings.ticketReferenceLabel} #${appointment.ticketCode}",
+                    // The code is isolated (LRI … PDI) so "#" stays in front of it in Arabic.
+                    text = "${strings.ticketReferenceLabel} \u2066#${appointment.ticketCode}\u2069",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.inkSecondary
                 )
@@ -463,61 +464,74 @@ fun ReceiptAppointmentCard(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                FlowRow(
+                // Art direction (Dec 2026): one filled plum button per ticket, the others as plain
+                // text. Second visual check (27 Dec): the three buttons in one FlowRow filled the
+                // English line to the pixel and "QR Pass" was laid out but never drawn. Now the
+                // text buttons (Annuler, Modifier) have their own line and the filled button always
+                // starts the last line, in every language and font size.
+                val proView = onMarkCompletedClick != null
+                val qrIsPrimary = appointment.status == "UPCOMING" && !proView
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Art direction (Dec 2026): one filled plum button per ticket, the others as
-                    // plain text. The filled one comes last, at the end of the row.
-                    val proView = onMarkCompletedClick != null
-                    val qrIsPrimary = appointment.status == "UPCOMING" && !proView
                     if (appointment.status == "UPCOMING") {
-                        PremiumButton(
-                            text = strings.cancelAppointmentBtn,
-                            onClick = { showCancelConfirm = true },
-                            style = PremiumButtonStyle.TEXT_DESTRUCTIVE,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("cancel_booking_btn_${appointment.id}")
-                        )
-                        if (onModifyClick != null) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             PremiumButton(
-                                text = strings.modifyAppointmentBtn,
-                                onClick = { onModifyClick(appointment) },
-                                style = PremiumButtonStyle.TEXT,
+                                text = strings.cancelAppointmentBtn,
+                                onClick = { showCancelConfirm = true },
+                                style = PremiumButtonStyle.TEXT_DESTRUCTIVE,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("modify_booking_btn_${appointment.id}")
+                                modifier = Modifier.testTag("cancel_booking_btn_${appointment.id}")
                             )
+                            if (onModifyClick != null) {
+                                PremiumButton(
+                                    text = strings.modifyAppointmentBtn,
+                                    onClick = { onModifyClick(appointment) },
+                                    style = PremiumButtonStyle.TEXT,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("modify_booking_btn_${appointment.id}")
+                                )
+                            }
                         }
                     }
-                    if (appointment.status != "CANCELLED") {
-                        PremiumButton(
-                            text = strings.pick("Pass QR", "تذكرة QR", "QR Pass"),
-                            onClick = { showQrPassDialog = true },
-                            style = if (qrIsPrimary) PremiumButtonStyle.PRIMARY else PremiumButtonStyle.TEXT,
-                            leadingIcon = Icons.Default.QrCode2,
-                            contentPadding = PaddingValues(horizontal = if (qrIsPrimary) 16.dp else 10.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("qr_pass_btn_${appointment.id}")
-                        )
-                    }
-                    if (appointment.status == "UPCOMING") {
-                        if (onMarkCompletedClick != null) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (appointment.status != "CANCELLED") {
                             PremiumButton(
-                                text = strings.proMarkCompletedBtn,
-                                onClick = { onMarkCompletedClick(appointment.id) },
-                                style = PremiumButtonStyle.PRIMARY,
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("complete_booking_btn_${appointment.id}")
+                                text = strings.pick("Pass QR", "تذكرة QR", "QR Pass"),
+                                onClick = { showQrPassDialog = true },
+                                style = if (qrIsPrimary) PremiumButtonStyle.PRIMARY else PremiumButtonStyle.TEXT,
+                                leadingIcon = Icons.Default.QrCode2,
+                                contentPadding = PaddingValues(horizontal = if (qrIsPrimary) 16.dp else 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("qr_pass_btn_${appointment.id}")
                             )
                         }
-                    } else {
-                        PremiumButton(
-                            text = strings.rebookBtn,
-                            onClick = { onRebookClick(appointment) },
-                            style = PremiumButtonStyle.PRIMARY,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                            modifier = Modifier.testTag("rebook_btn_${appointment.id}")
-                        )
+                        if (appointment.status == "UPCOMING") {
+                            if (onMarkCompletedClick != null) {
+                                PremiumButton(
+                                    text = strings.proMarkCompletedBtn,
+                                    onClick = { onMarkCompletedClick(appointment.id) },
+                                    style = PremiumButtonStyle.PRIMARY,
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("complete_booking_btn_${appointment.id}")
+                                )
+                            }
+                        } else {
+                            PremiumButton(
+                                text = strings.rebookBtn,
+                                onClick = { onRebookClick(appointment) },
+                                style = PremiumButtonStyle.PRIMARY,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag("rebook_btn_${appointment.id}")
+                            )
+                        }
                     }
                 }
             }

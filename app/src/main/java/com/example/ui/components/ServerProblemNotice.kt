@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.example.ui.factory.LocalDzDesignTokens
 import com.example.ui.factory.PremiumButton
@@ -104,4 +106,46 @@ fun FormProblemText(text: String, modifier: Modifier = Modifier) {
         style = MaterialTheme.typography.bodySmall,
         modifier = modifier.semantics { liveRegion = LiveRegionMode.Assertive }
     )
+}
+
+/**
+ * The top of a list read from the server: "Actualiser" when it is shown, a small turning ring
+ * with "Chargement…" while it loads (a greyed button alone did not say that something was
+ * happening).
+ */
+@Composable
+fun RefreshOrLoading(
+    strings: BilingualStrings,
+    loading: Boolean,
+    onRefresh: () -> Unit,
+    buttonTag: String,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalDzDesignTokens.current.colors
+    if (loading) {
+        val label = strings.pick("Chargement…", "جارٍ التحميل…", "Loading…")
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp)
+                .testTag("list_loading")
+                .semantics { contentDescription = label },
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                color = colors.accentLightGold,
+                strokeWidth = 2.dp
+            )
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
+        }
+    } else {
+        PremiumButton(
+            text = strings.pick("Actualiser", "تحديث", "Refresh"),
+            onClick = onRefresh,
+            style = PremiumButtonStyle.OUTLINED,
+            modifier = modifier.fillMaxWidth().testTag(buttonTag)
+        )
+    }
 }

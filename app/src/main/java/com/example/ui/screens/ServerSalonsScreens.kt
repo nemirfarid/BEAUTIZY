@@ -42,6 +42,8 @@ import com.example.data.RemotePhoto
 import com.example.data.SalonKind
 import com.example.data.ServerCatalog
 import com.example.data.ServerSalon
+import com.example.ui.components.RefreshOrLoading
+import com.example.ui.components.ServerProblemNotice
 import com.example.ui.components.formatDzd
 import com.example.ui.factory.LocalDzDesignTokens
 import com.example.ui.factory.PremiumButton
@@ -203,28 +205,12 @@ fun ServerSalonsScreen(
             }
             return@LazyColumn
         }
-        item {
-            PremiumButton(
-                text = if (loading) strings.pick("Chargement…", "جارٍ التحميل…", "Loading…")
-                else strings.pick("Actualiser", "تحديث", "Refresh"),
-                onClick = onRefresh,
-                enabled = !loading,
-                style = PremiumButtonStyle.OUTLINED,
-                modifier = Modifier.fillMaxWidth()
-            )
+        // Same server problem as the other lists: one notice, its "Réessayer" replaces "Actualiser".
+        if (!failed) item {
+            RefreshOrLoading(strings, loading, onRefresh, "server_salons_refresh_btn")
         }
         if (failed) {
-            item {
-                InfoCard(
-                    text = strings.pick(
-                        "Le serveur de test ne répond pas. Vérifiez que l'ordinateur est allumé, que le serveur est démarré et que le téléphone est sur le même Wi-Fi.",
-                        "خادم الاختبار لا يستجيب. تأكدي أن الحاسوب مشغّل والخادم يعمل والهاتف على نفس شبكة الواي فاي.",
-                        "The test server is not answering. Check that the computer is on, the server is started and the phone is on the same Wi-Fi."
-                    ),
-                    buttonText = strings.pick("Réessayer", "إعادة المحاولة", "Retry"),
-                    onClick = onRefresh
-                )
-            }
+            item { ServerProblemNotice(strings, retrying = loading, onRetry = onRefresh) }
         } else if (!loading && salons.isEmpty()) {
             item {
                 Text(
