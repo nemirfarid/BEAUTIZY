@@ -6,6 +6,7 @@ import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -113,6 +114,7 @@ class UxEtatsCapturesTest {
             "الخادم لا يستجيب. لم يُرسل شيء: أعيدي المحاولة بعد قليل.",
             "The server is not answering. Nothing was sent: try again in a moment."
         )
+        val sendError = mutableStateOf<String?>(null)
         composeTestRule.setContent {
             Host(lang) {
                 ServerSalonOffer(
@@ -121,10 +123,11 @@ class UxEtatsCapturesTest {
                     catalog = catalog,
                     contact = CustomerContact("Amina", "0555123456", 27),
                     sending = false,
-                    onSendBooking = { _, _ -> },
+                    // The server did not answer: the form stays open and says why.
+                    onSendBooking = { _, _ -> sendError.value = error },
                     onSendOrder = { _, _ -> },
                     onOpenMyRequests = {},
-                    sendError = error
+                    sendError = sendError.value
                 )
             }
         }
@@ -132,7 +135,7 @@ class UxEtatsCapturesTest {
         save("produits-boutons-48dp-$lang", hostView)
         composeTestRule.onNodeWithTag("offer_book_svc_1").performClick()
         composeTestRule.onNodeWithTag("booking_time_1030").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("booking_send_error").performScrollTo()
+        composeTestRule.onNodeWithTag("booking_send_btn").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("booking_send_error").assertExists()
         save("reservation-envoi-echoue-$lang", ShadowDialog.getLatestDialog()?.window?.decorView)
