@@ -957,8 +957,9 @@ fun ProfileSettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     // Eyebrow and points share the first line, so the tier name has the full width.
-                    // The numbers are isolated left-to-right so « 240 / 250 » reads the same in Arabic.
-                    val pointsLtr = "\u2066${userPrefs.loyaltyPoints} / ${tierInfo.nextTierPoints}\u2069"
+                    // Arabic says « 240 من 250 نقطة »: a word between the numbers keeps their order in RTL.
+                    val points = userPrefs.loyaltyPoints
+                    val nextPoints = tierInfo.nextTierPoints
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -973,7 +974,7 @@ fun ProfileSettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = strings.pick("$pointsLtr pts", "$pointsLtr نقطة", "$pointsLtr pts"),
+                            text = strings.pick("$points / $nextPoints pts", "$points من $nextPoints نقطة", "$points / $nextPoints pts"),
                             style = MaterialTheme.typography.labelLarge,
                             color = loyaltyGold,
                             fontWeight = FontWeight.SemiBold
