@@ -956,34 +956,36 @@ fun ProfileSettingsScreen(
                     .testTag("profile_loyalty_vip_card")
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
+                    // Eyebrow and points share the first line, so the tier name has the full width.
+                    // The numbers are isolated left-to-right so « 240 / 250 » reads the same in Arabic.
+                    val pointsLtr = "\u2066${userPrefs.loyaltyPoints} / ${tierInfo.nextTierPoints}\u2069"
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.pick("CARTE FIDÉLITÉ MAISON", "بطاقة الوفاء الفاخرة", "MAISON LOYALTY CARD"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = loyaltyGold,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = strings.pick(tierInfo.titleFr, tierInfo.titleAr, tierInfo.titleEn),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = loyaltyInk,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        Text(
+                            text = strings.pick("CARTE FIDÉLITÉ MAISON", "بطاقة الوفاء الفاخرة", "MAISON LOYALTY CARD"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = loyaltyGold,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "${userPrefs.loyaltyPoints} / ${tierInfo.nextTierPoints} pts",
+                            text = strings.pick("$pointsLtr pts", "$pointsLtr نقطة", "$pointsLtr pts"),
                             style = MaterialTheme.typography.labelLarge,
                             color = loyaltyGold,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = strings.pick(tierInfo.titleFr, tierInfo.titleAr, tierInfo.titleEn),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = loyaltyInk,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Spacer(modifier = Modifier.height(14.dp))
                     LinearProgressIndicator(
                         progress = { progress },
