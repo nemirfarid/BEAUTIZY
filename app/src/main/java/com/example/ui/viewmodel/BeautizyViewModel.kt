@@ -1500,6 +1500,17 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
     private val _requestSending = MutableStateFlow(false)
     val requestSending: StateFlow<Boolean> = _requestSending.asStateFlow()
 
+    /**
+     * Why the last booking or order could not be sent, shown inside the form that is still open
+     * (a snackbar would sit behind the form and stay unseen). Cleared on the next try or on close.
+     */
+    private val _requestError = MutableStateFlow<String?>(null)
+    val requestError: StateFlow<String?> = _requestError.asStateFlow()
+
+    fun clearRequestError() {
+        _requestError.value = null
+    }
+
     private val _myRequests = MutableStateFlow(SalonRequestsUiState())
     val myRequests: StateFlow<SalonRequestsUiState> = _myRequests.asStateFlow()
 
@@ -1585,10 +1596,11 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     /** Sends a booking to the salon; [onSent] closes the form once the salon has it. */
     fun sendServerBooking(request: BookingRequest, onSent: () -> Unit) {
-        val server = testServer ?: return
+        val server = testServer ?: run { _requestError.value = requestErrorMessage(null); return }
         if (!requireAccount() || _requestSending.value) return
         viewModelScope.launch {
             _requestSending.value = true
+            _requestError.value = null
             val result = server.sendBooking(request)
             _requestSending.value = false
             result.onSuccess { booking ->
@@ -1601,16 +1613,17 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     )
                 )
                 refreshMyRequests()
-            }.onFailure { showFeedback(requestErrorMessage(it)) }
+            }.onFailure { _requestError.value = requestErrorMessage(it) }
         }
     }
 
     /** Sends an order (cash on pick-up or delivery); [onSent] closes the form once the shop has it. */
     fun sendServerOrder(request: OrderRequest, onSent: () -> Unit) {
-        val server = testServer ?: return
+        val server = testServer ?: run { _requestError.value = requestErrorMessage(null); return }
         if (!requireAccount() || _requestSending.value) return
         viewModelScope.launch {
             _requestSending.value = true
+            _requestError.value = null
             val result = server.sendOrder(request)
             _requestSending.value = false
             result.onSuccess { order ->
@@ -1623,7 +1636,7 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                     )
                 )
                 refreshMyRequests()
-            }.onFailure { showFeedback(requestErrorMessage(it)) }
+            }.onFailure { _requestError.value = requestErrorMessage(it) }
         }
     }
 

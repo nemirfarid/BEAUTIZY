@@ -28,9 +28,11 @@ import com.example.data.TestServerException
 import com.example.data.TestServerResponse
 import com.example.data.TestServerTransport
 import com.example.data.UserPreferencesState
+import com.example.ui.components.ServerProblemNotice
 import com.example.ui.screens.ServerSalonOffer
 import com.example.ui.strings.AppStrings
 import com.example.ui.theme.BeautizyTheme
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -316,5 +318,50 @@ class SalonRequestsTest {
         composeTestRule.waitForIdle()
         assertEquals("10:30", sent!!.time)
         assertEquals("svc_1", sent!!.serviceKey)
+    }
+
+    @Test
+    fun bookingForm_keepsTheFormOpenAndShowsWhyNothingWasSent() {
+        val sendError = mutableStateOf<String?>(null)
+        var cleared = false
+        composeTestRule.setContent {
+            BeautizyTheme(darkTheme = false, isArabic = false) {
+                ServerSalonOffer(
+                    strings = AppStrings.forLang("fr"),
+                    salon = salon,
+                    catalog = catalog,
+                    contact = CustomerContact("Amina", "0555123456", 27),
+                    sending = false,
+                    // The server did not answer: the form stays open, onSent is never called.
+                    onSendBooking = { _, _ -> sendError.value = "Le serveur ne répond pas. Rien n'a été envoyé." },
+                    onSendOrder = { _, _ -> },
+                    onOpenMyRequests = {},
+                    sendError = sendError.value,
+                    onClearSendError = { cleared = true; sendError.value = null }
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("offer_book_svc_1").performClick()
+        composeTestRule.onNodeWithTag("booking_time_1030").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("booking_send_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("server_booking_dialog").assertExists()
+        composeTestRule.onNodeWithTag("booking_send_error").assertExists()
+        composeTestRule.onNodeWithTag("booking_close_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(cleared)
+    }
+
+    @Test
+    fun serverProblemNotice_offersRetryRightUnderTheMessage() {
+        var retried = 0
+        composeTestRule.setContent {
+            BeautizyTheme(darkTheme = false, isArabic = false) {
+                ServerProblemNotice(strings = AppStrings.forLang("fr"), onRetry = { retried++ })
+            }
+        }
+        composeTestRule.onNodeWithTag("server_problem_notice").assertExists()
+        composeTestRule.onNodeWithTag("server_problem_retry").assertIsEnabled().performClick()
+        assertEquals(1, retried)
     }
 }

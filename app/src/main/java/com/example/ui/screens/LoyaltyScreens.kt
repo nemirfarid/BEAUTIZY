@@ -49,6 +49,7 @@ import com.example.data.LoyaltySettings
 import com.example.data.SalonKind
 import com.example.data.SalonLoyaltyUiState
 import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.ServerProblemNotice
 import com.example.ui.factory.LocalDzDesignTokens
 import com.example.ui.factory.PremiumBadge
 import com.example.ui.factory.PremiumBadgeTone
@@ -209,17 +210,6 @@ private fun SignInCard(strings: BilingualStrings, onOpenAccount: () -> Unit) {
     }
 }
 
-@Composable
-private fun ServerSilentText(strings: BilingualStrings) {
-    Text(
-        strings.pick(
-            "Le serveur ne répond pas. Vérifiez la connexion, puis actualisez.",
-            "الخادم لا يستجيب. تحققي من الاتصال ثم حدّثي.",
-            "The server is not answering. Check the connection, then refresh."
-        ),
-        color = LocalDzDesignTokens.current.colors.statusWarning
-    )
-}
 
 // ---------- Customer ----------
 
@@ -253,7 +243,7 @@ fun MyLoyaltyCardsScreen(
                 modifier = Modifier.fillMaxWidth().testTag("loyalty_refresh_btn")
             )
         }
-        if (state.failed) item { ServerSilentText(strings) }
+        if (state.failed) item { ServerProblemNotice(strings, retrying = state.loading, onRetry = onRefresh) }
         if (!state.loading && !state.failed && state.cards.isEmpty()) {
             item {
                 Text(
@@ -349,7 +339,7 @@ fun SalonLoyaltyScreen(
             item { SignInCard(strings, onOpenAccount) }
             return@LazyColumn
         }
-        if (state.failed) item { ServerSilentText(strings) }
+        if (state.failed) item { ServerProblemNotice(strings, retrying = state.loading, onRetry = onRefresh) }
         if (!state.loading && !state.failed && !state.hasSalon) {
             item {
                 Text(

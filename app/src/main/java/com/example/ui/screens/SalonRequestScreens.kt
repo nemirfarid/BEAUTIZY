@@ -66,6 +66,8 @@ import com.example.data.ServerBooking
 import com.example.data.ServerCatalog
 import com.example.data.ServerOrder
 import com.example.data.ServerSalon
+import com.example.ui.components.FormProblemText
+import com.example.ui.components.ServerProblemNotice
 import com.example.ui.components.formatDzd
 import com.example.ui.factory.LocalDzDesignTokens
 import com.example.ui.factory.PremiumBadge
@@ -149,7 +151,9 @@ fun ServerSalonOffer(
     sending: Boolean,
     onSendBooking: (BookingRequest, onSent: () -> Unit) -> Unit,
     onSendOrder: (OrderRequest, onSent: () -> Unit) -> Unit,
-    onOpenMyRequests: () -> Unit
+    onOpenMyRequests: () -> Unit,
+    sendError: String? = null,
+    onClearSendError: () -> Unit = {}
 ) {
     val colors = LocalDzDesignTokens.current.colors
     val info = catalog.salon?.info ?: salon.info
@@ -216,16 +220,16 @@ fun ServerSalonOffer(
                         IconButton(
                             onClick = { quantities[product.localKey] = (qty - 1).coerceAtLeast(0) },
                             enabled = qty > 0,
-                            modifier = Modifier.size(36.dp).testTag("offer_less_${product.localKey}")
+                            modifier = Modifier.size(48.dp).testTag("offer_less_${product.localKey}")
                         ) {
-                            Icon(Icons.Filled.Remove, contentDescription = strings.pick("Moins", "أقل", "Less"), tint = colors.inkPrimary)
+                            Icon(Icons.Filled.Remove, contentDescription = strings.pick("Moins", "أقل", "Less") + " : " + productName(product, strings), tint = colors.inkPrimary)
                         }
                         Text("$qty", color = colors.inkPrimary, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("offer_qty_${product.localKey}"))
                         IconButton(
                             onClick = { quantities[product.localKey] = (qty + 1).coerceAtMost(SalonRequests.MAX_QTY) },
-                            modifier = Modifier.size(36.dp).testTag("offer_more_${product.localKey}")
+                            modifier = Modifier.size(48.dp).testTag("offer_more_${product.localKey}")
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = strings.pick("Plus", "أكثر", "More"), tint = colors.inkPrimary)
+                            Icon(Icons.Filled.Add, contentDescription = strings.pick("Plus", "أكثر", "More") + " : " + productName(product, strings), tint = colors.inkPrimary)
                         }
                     }
                 }
@@ -282,7 +286,8 @@ fun ServerSalonOffer(
                     BookingRequest(salon.id, service.localKey, day, time, name, phone, notes)
                 ) { bookingFor = null }
             },
-            onDismiss = { bookingFor = null }
+            onDismiss = { bookingFor = null; onClearSendError() },
+            sendError = sendError
         )
     }
     if (orderOpen) {
@@ -310,7 +315,8 @@ fun ServerSalonOffer(
                     quantities.clear()
                 }
             },
-            onDismiss = { orderOpen = false }
+            onDismiss = { orderOpen = false; onClearSendError() },
+            sendError = sendError
         )
     }
 }
@@ -347,7 +353,8 @@ fun ServerBookingDialog(
     contact: CustomerContact,
     sending: Boolean,
     onSend: (day: String, time: String, name: String, phone: String, notes: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    sendError: String? = null
 ) {
     val colors = LocalDzDesignTokens.current.colors
     val days = remember(strings.langCode) { SalonRequests.bookingDays(strings.langCode) }
@@ -427,7 +434,10 @@ fun ServerBookingDialog(
                     color = colors.inkSecondary
                 )
                 problem?.let {
-                    Text(problemText(it, strings), color = colors.statusError, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("booking_problem"))
+                    FormProblemText(problemText(it, strings), modifier = Modifier.testTag("booking_problem"))
+                }
+                if (problem == null && sendError != null && !sending) {
+                    FormProblemText(sendError, modifier = Modifier.testTag("booking_send_error"))
                 }
             }
         },
@@ -450,7 +460,8 @@ fun ServerBookingDialog(
                 text = strings.pick("Fermer", "إغلاق", "Close"),
                 onClick = onDismiss,
                 enabled = !sending,
-                style = PremiumButtonStyle.OUTLINED
+                style = PremiumButtonStyle.OUTLINED,
+                modifier = Modifier.testTag("booking_close_btn")
             )
         }
     )
@@ -465,7 +476,8 @@ fun ServerOrderDialog(
     contact: CustomerContact,
     sending: Boolean,
     onSend: (DeliveryMode, wilaya: Int, commune: String, address: String, name: String, phone: String, notes: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    sendError: String? = null
 ) {
     val colors = LocalDzDesignTokens.current.colors
     var mode by remember { mutableStateOf(DeliveryMode.RETRAIT) }
@@ -574,7 +586,10 @@ fun ServerOrderDialog(
                     color = colors.inkSecondary
                 )
                 problem?.let {
-                    Text(problemText(it, strings), color = colors.statusError, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("order_problem"))
+                    FormProblemText(problemText(it, strings), modifier = Modifier.testTag("order_problem"))
+                }
+                if (problem == null && sendError != null && !sending) {
+                    FormProblemText(sendError, modifier = Modifier.testTag("order_send_error"))
                 }
             }
         },
@@ -707,16 +722,7 @@ fun SalonRequestsScreen(
             )
         }
         if (state.failed) {
-            item {
-                Text(
-                    strings.pick(
-                        "Le serveur ne répond pas. Vérifiez la connexion, puis actualisez.",
-                        "الخادم لا يستجيب. تحققي من الاتصال ثم حدّثي.",
-                        "The server is not answering. Check the connection, then refresh."
-                    ),
-                    color = colors.statusWarning
-                )
-            }
+            item { ServerProblemNotice(strings, retrying = state.loading, onRetry = onRefresh) }
         }
         val bookings = state.list.bookings
         val orders = state.list.orders

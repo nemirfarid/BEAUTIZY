@@ -161,6 +161,7 @@ fun BeautizyAppRoot(
     val beautyMap by viewModel.beautyMap.collectAsStateWithLifecycle()
     val mapSalonOffer by viewModel.mapSalonOffer.collectAsStateWithLifecycle()
     val requestSending by viewModel.requestSending.collectAsStateWithLifecycle()
+    val requestError by viewModel.requestError.collectAsStateWithLifecycle()
     val myRequests by viewModel.myRequests.collectAsStateWithLifecycle()
     val receivedRequests by viewModel.receivedRequests.collectAsStateWithLifecycle()
     val myLoyaltyCards by viewModel.myLoyaltyCards.collectAsStateWithLifecycle()
@@ -1153,7 +1154,9 @@ fun BeautizyAppRoot(
                                 onSendBooking = { request, onSent -> viewModel.sendServerBooking(request, onSent) },
                                 onSendOrder = { request, onSent -> viewModel.sendServerOrder(request, onSent) },
                                 onOpenMyRequests = { viewModel.openMyRequests() },
-                                onRetryOffer = { viewModel.retryMapSalonOffer() }
+                                onRetryOffer = { viewModel.retryMapSalonOffer() },
+                                sendError = requestError,
+                                onClearSendError = { viewModel.clearRequestError() }
                             )
                         }
                     )
@@ -1176,7 +1179,9 @@ fun BeautizyAppRoot(
                                 sending = requestSending,
                                 onSendBooking = { request, onSent -> viewModel.sendServerBooking(request, onSent) },
                                 onSendOrder = { request, onSent -> viewModel.sendServerOrder(request, onSent) },
-                                onOpenMyRequests = { viewModel.openMyRequests() }
+                                onOpenMyRequests = { viewModel.openMyRequests() },
+                                sendError = requestError,
+                                onClearSendError = { viewModel.clearRequestError() }
                             )
                         }
                     }

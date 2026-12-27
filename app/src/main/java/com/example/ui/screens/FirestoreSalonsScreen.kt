@@ -247,9 +247,9 @@ fun FirestoreSalonsScreen(
                     PremiumEmptyState(
                         icon = Icons.Default.Search,
                         title = strings.pick(
-                            "Aucun salon trouvé dans cette wilaya",
-                            "لم يتم العثور على صالون في هذه الولاية",
-                            "No salons found for this search"
+                            "Aucun salon ne correspond à votre recherche",
+                            "لا يوجد صالون يطابق بحثك",
+                            "No salons match your search"
                         ),
                         subtitle = strings.pick(
                             "Essayez un autre nom de salon, commune ou sélectionnez parmi les 58 wilayas.",

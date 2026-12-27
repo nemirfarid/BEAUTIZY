@@ -287,7 +287,9 @@ fun ServerSalonDetailScreen(
     sending: Boolean = false,
     onSendBooking: (BookingRequest, () -> Unit) -> Unit = { _, _ -> },
     onSendOrder: (OrderRequest, () -> Unit) -> Unit = { _, _ -> },
-    onOpenMyRequests: () -> Unit = {}
+    onOpenMyRequests: () -> Unit = {},
+    sendError: String? = null,
+    onClearSendError: () -> Unit = {}
 ) {
     val colors = LocalDzDesignTokens.current.colors
     val info = salon.info
@@ -349,7 +351,9 @@ fun ServerSalonDetailScreen(
                             sending = sending,
                             onSendBooking = onSendBooking,
                             onSendOrder = onSendOrder,
-                            onOpenMyRequests = onOpenMyRequests
+                            onOpenMyRequests = onOpenMyRequests,
+                            sendError = sendError,
+                            onClearSendError = onClearSendError
                         )
                     }
                 }

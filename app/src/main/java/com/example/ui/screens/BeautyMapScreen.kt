@@ -554,7 +554,7 @@ private fun MapSourceBanner(state: BeautyMapUiState, strings: BilingualStrings, 
         Icon(Icons.Filled.Info, contentDescription = null, tint = colors.inkSecondary, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Text(text + planNote, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary, modifier = Modifier.weight(1f))
-        IconButton(onClick = onRefresh, modifier = Modifier.size(36.dp).testTag("map_refresh")) {
+        IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp).testTag("map_refresh")) {
             Icon(Icons.Filled.Refresh, contentDescription = strings.pick("Actualiser", "تحديث", "Refresh"), tint = colors.inkSecondary)
         }
     }
@@ -648,7 +648,9 @@ class PlaceCardOffer(
     val onSendBooking: (BookingRequest, () -> Unit) -> Unit,
     val onSendOrder: (OrderRequest, () -> Unit) -> Unit,
     val onOpenMyRequests: () -> Unit,
-    val onRetryOffer: () -> Unit
+    val onRetryOffer: () -> Unit,
+    val sendError: String? = null,
+    val onClearSendError: () -> Unit = {}
 )
 
 @Composable
@@ -687,7 +689,7 @@ private fun PlaceCard(
                     )
                 }
             }
-            IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Close, contentDescription = strings.pick("Fermer", "إغلاق", "Close"), tint = colors.inkSecondary)
             }
         }
@@ -786,7 +788,9 @@ private fun PlaceOffer(place: MapPlace, strings: BilingualStrings, offer: PlaceC
                     sending = offer.sending,
                     onSendBooking = offer.onSendBooking,
                     onSendOrder = offer.onSendOrder,
-                    onOpenMyRequests = offer.onOpenMyRequests
+                    onOpenMyRequests = offer.onOpenMyRequests,
+                    sendError = offer.sendError,
+                    onClearSendError = offer.onClearSendError
                 )
             }
         }
