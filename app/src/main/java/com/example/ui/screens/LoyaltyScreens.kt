@@ -234,7 +234,8 @@ fun MyLoyaltyCardsScreen(
             item { SignInCard(strings, onOpenAccount) }
             return@LazyColumn
         }
-        item {
+        // While the server is silent, "Réessayer" in the notice replaces this button.
+        if (!state.failed) item {
             PremiumButton(
                 text = if (state.loading) strings.pick("Chargement…", "جارٍ التحميل…", "Loading…") else strings.pick("Actualiser", "تحديث", "Refresh"),
                 onClick = onRefresh,
@@ -411,7 +412,8 @@ fun SalonLoyaltyScreen(
         item {
             Text(strings.pick("Cartes de mes clientes", "بطاقات زبوناتي", "My customers' cards"), fontWeight = FontWeight.Bold, color = colors.inkPrimary)
         }
-        item {
+        // While the server is silent, "Réessayer" in the notice replaces this button.
+        if (!state.failed) item {
             PremiumButton(
                 text = if (state.loading) strings.pick("Chargement…", "جارٍ التحميل…", "Loading…") else strings.pick("Actualiser", "تحديث", "Refresh"),
                 onClick = onRefresh,

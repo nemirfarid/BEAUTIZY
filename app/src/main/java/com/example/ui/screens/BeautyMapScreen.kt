@@ -804,7 +804,7 @@ private fun PlaceOffer(place: MapPlace, strings: BilingualStrings, offer: PlaceC
                         Column(modifier = Modifier.weight(1f)) {
                             Text(strings.pick(service.nameFr, service.nameAr, service.nameEn), color = colors.inkPrimary, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${service.durationMinutes} min · " + formatDzd(service.priceDzd, strings.currencySuffix),
+                                "${service.durationMinutes} ${strings.durationMinSuffix} · " + formatDzd(service.priceDzd, strings.currencySuffix),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.accentGoldInk
                             )

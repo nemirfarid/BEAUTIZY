@@ -183,7 +183,7 @@ fun ServerSalonOffer(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(serviceName(service, strings), color = colors.inkPrimary, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "${service.durationMinutes} min · " + formatDzd(service.priceDzd, strings.currencySuffix),
+                            "${service.durationMinutes} ${strings.durationMinSuffix} · " + formatDzd(service.priceDzd, strings.currencySuffix),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.accentGoldInk
                         )
@@ -389,7 +389,7 @@ fun ServerBookingDialog(
                 modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    serviceName(service, strings) + " · ${service.durationMinutes} min · " + formatDzd(service.priceDzd, strings.currencySuffix),
+                    serviceName(service, strings) + " · ${service.durationMinutes} ${strings.durationMinSuffix} · " + formatDzd(service.priceDzd, strings.currencySuffix),
                     color = colors.accentGoldInk,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -718,7 +718,8 @@ fun SalonRequestsScreen(
                 )
             }
         }
-        item {
+        // While the server is silent, "Réessayer" in the notice replaces this button.
+        if (!state.failed) item {
             PremiumButton(
                 text = if (state.loading) strings.pick("Chargement…", "جارٍ التحميل…", "Loading…") else strings.pick("Actualiser", "تحديث", "Refresh"),
                 onClick = onRefresh,
@@ -755,7 +756,7 @@ fun SalonRequestsScreen(
                     status = b.status,
                     lines = listOfNotNull(
                         if (asOwner) "${b.customerName} · ${b.customerPhone}" else b.salonName,
-                        "${b.day} · ${b.time} · ${b.durationMinutes} min",
+                        "${b.day} · ${b.time} · ${b.durationMinutes} ${strings.durationMinSuffix}",
                         formatDzd(b.priceDzd, strings.currencySuffix) + " · " + strings.pick("à payer au salon", "يُدفع في الصالون", "paid at the salon"),
                         b.notes.ifBlank { null }
                     ),

@@ -3,7 +3,9 @@ package com.example
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -23,6 +25,7 @@ import com.example.data.ServerCatalog
 import com.example.data.ServerSalon
 import com.example.ui.screens.SalonRequestsScreen
 import com.example.ui.screens.ServerSalonOffer
+import com.example.ui.factory.LocalDzDesignTokens
 import com.example.ui.strings.AppStrings
 import com.example.ui.theme.BeautizyTheme
 import org.junit.Rule
@@ -70,7 +73,12 @@ class UxEtatsCapturesTest {
     private fun Host(lang: String, content: @Composable () -> Unit) {
         hostView = LocalView.current.rootView
         BeautizyTheme(darkTheme = false, isArabic = lang == "ar") {
-            Box(Modifier.size(360.dp, 740.dp)) { content() }
+            Box(
+                Modifier
+                    .size(360.dp, 740.dp)
+                    .background(LocalDzDesignTokens.current.colors.canvasBackground)
+                    .padding(16.dp)
+            ) { content() }
         }
     }
 
