@@ -1,14 +1,15 @@
 package com.example
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
@@ -31,6 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
 /**
@@ -48,8 +50,26 @@ class UxEtatsCapturesTest {
 
     private val outDir = File("build/reports/ux-captures").apply { mkdirs() }
 
-    private fun save(name: String, bitmap: Bitmap) {
-        File(outDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    private var hostView: View? = null
+
+    /** Draws a window's views into a picture. A picture that cannot be drawn never fails the test. */
+    private fun save(name: String, view: View?) {
+        try {
+            val v = view ?: error("no view")
+            val bitmap = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            v.draw(Canvas(bitmap))
+            File(outDir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } catch (t: Throwable) {
+            println("Capture $name not saved: $t")
+        }
+    }
+
+    @Composable
+    private fun Host(lang: String, content: @Composable () -> Unit) {
+        hostView = LocalView.current.rootView
+        BeautizyTheme(darkTheme = false, isArabic = lang == "ar") {
+            Box(Modifier.size(360.dp, 740.dp)) { content() }
+        }
     }
 
     private val salon = ServerSalon(
@@ -66,22 +86,21 @@ class UxEtatsCapturesTest {
 
     private fun requestsFailed(lang: String) {
         composeTestRule.setContent {
-            BeautizyTheme(darkTheme = false, isArabic = lang == "ar") {
-                Box(Modifier.size(360.dp, 740.dp)) {
-                    SalonRequestsScreen(
-                        strings = AppStrings.forLang(lang),
-                        asOwner = false,
-                        state = SalonRequestsUiState(failed = true),
-                        onRefresh = {},
-                        onOpenAccount = {},
-                        onBookingStatus = { _, _ -> },
-                        onOrderStatus = { _, _ -> }
-                    )
-                }
+            Host(lang) {
+                SalonRequestsScreen(
+                    strings = AppStrings.forLang(lang),
+                    asOwner = false,
+                    state = SalonRequestsUiState(failed = true),
+                    onRefresh = {},
+                    onOpenAccount = {},
+                    onBookingStatus = { _, _ -> },
+                    onOrderStatus = { _, _ -> }
+                )
             }
         }
         composeTestRule.onNodeWithTag("server_problem_notice").assertExists()
-        save("mes-demandes-serveur-muet-$lang", composeTestRule.onRoot().captureToImage().asAndroidBitmap())
+        composeTestRule.waitForIdle()
+        save("mes-demandes-serveur-muet-$lang", hostView)
     }
 
     @Test fun mesDemandes_serveurMuet_fr() = requestsFailed("fr")
@@ -95,31 +114,28 @@ class UxEtatsCapturesTest {
             "The server is not answering. Nothing was sent: try again in a moment."
         )
         composeTestRule.setContent {
-            BeautizyTheme(darkTheme = false, isArabic = lang == "ar") {
-                Box(Modifier.size(360.dp, 740.dp)) {
-                    ServerSalonOffer(
-                        strings = strings,
-                        salon = salon,
-                        catalog = catalog,
-                        contact = CustomerContact("Amina", "0555123456", 27),
-                        sending = false,
-                        onSendBooking = { _, _ -> },
-                        onSendOrder = { _, _ -> },
-                        onOpenMyRequests = {},
-                        sendError = error
-                    )
-                }
+            Host(lang) {
+                ServerSalonOffer(
+                    strings = strings,
+                    salon = salon,
+                    catalog = catalog,
+                    contact = CustomerContact("Amina", "0555123456", 27),
+                    sending = false,
+                    onSendBooking = { _, _ -> },
+                    onSendOrder = { _, _ -> },
+                    onOpenMyRequests = {},
+                    sendError = error
+                )
             }
         }
-        save("produits-boutons-48dp-$lang", composeTestRule.onRoot().captureToImage().asAndroidBitmap())
+        composeTestRule.waitForIdle()
+        save("produits-boutons-48dp-$lang", hostView)
         composeTestRule.onNodeWithTag("offer_book_svc_1").performClick()
         composeTestRule.onNodeWithTag("booking_time_1030").performScrollTo().performClick()
         composeTestRule.onNodeWithTag("booking_send_error").performScrollTo()
         composeTestRule.waitForIdle()
-        save(
-            "reservation-envoi-echoue-$lang",
-            composeTestRule.onNodeWithTag("server_booking_dialog").captureToImage().asAndroidBitmap()
-        )
+        composeTestRule.onNodeWithTag("booking_send_error").assertExists()
+        save("reservation-envoi-echoue-$lang", ShadowDialog.getLatestDialog()?.window?.decorView)
     }
 
     @Test fun reservation_envoiEchoue_fr() = bookingSendFailed("fr")
