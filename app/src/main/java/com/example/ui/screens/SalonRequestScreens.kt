@@ -833,7 +833,12 @@ private fun RequestCard(
                             // Cancelling or declining cannot be undone: ask once.
                             if (move == RequestStatus.CANCELLED || move == RequestStatus.DECLINED) confirmMove = move else onMove(move)
                         },
-                        style = if (move == RequestStatus.CONFIRMED || move == RequestStatus.DELIVERED || move == RequestStatus.DONE) PremiumButtonStyle.PRIMARY else PremiumButtonStyle.OUTLINED,
+                        // Same rule as the tickets: one filled plum button, cancelling or declining in red text.
+                        style = when (move) {
+                            RequestStatus.CONFIRMED, RequestStatus.DELIVERED, RequestStatus.DONE -> PremiumButtonStyle.PRIMARY
+                            RequestStatus.CANCELLED, RequestStatus.DECLINED -> PremiumButtonStyle.TEXT_DESTRUCTIVE
+                            else -> PremiumButtonStyle.OUTLINED
+                        },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier.testTag("${tagPrefix}_${move.code.lowercase()}")
                     )
