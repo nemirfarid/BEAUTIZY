@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import com.example.data.AppointmentEntity
@@ -171,7 +172,7 @@ class CapturesDirectionArtistiqueTest {
             }
         }
         save("accueil-haut-$lang")
-        composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("home_hero_card"))
+        composeTestRule.onNodeWithTag("home_screen_list").performScrollToNode(hasTestTag("home_hero_card"))
         save("accueil-vedette-$lang")
     }
 
