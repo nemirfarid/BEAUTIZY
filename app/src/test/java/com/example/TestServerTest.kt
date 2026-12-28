@@ -11,6 +11,9 @@ import com.example.data.TestServerException
 import com.example.data.TestServerResponse
 import com.example.data.TestServerTransport
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -289,5 +292,43 @@ class TestServerTest {
             "pmtiles://http://10.0.0.7:8090/carte/algerie.pmtiles",
             PocketBaseTestServer.localizeMapStyle("pmtiles://__SERVEUR__/carte/algerie.pmtiles", "http://10.0.0.7:8090/")
         )
+    }
+
+    // ---------- Retries ----------
+
+    @Test
+    fun aBusyServer_isTriedAgain_thenTheAnswerIsUsed() = runBlocking {
+        var busy = 2
+        val transport = object : TestServerTransport {
+            var calls = 0
+            override fun execute(method: String, url: String, headers: Map<String, String>, body: String?, timeoutMs: Int): TestServerResponse {
+                calls++
+                if (url.contains("auth-with-password")) return authOk
+                return if (busy-- > 0) TestServerResponse(503, "{}") else TestServerResponse(200, """{"items":[]}""")
+            }
+        }
+        val s = PocketBaseTestServer(InMemoryTestServerStore(), transport, io = Dispatchers.Unconfined, retryDelaysMs = listOf(1L, 1L))
+            .apply { setServer("192.168.1.15") }
+        s.signIn("yasmine@example.dz", "secret-123")
+        val page = s.listSalonsPage(1)
+        assertTrue(page.isSuccess)
+        assertEquals(4, transport.calls)
+    }
+
+    @Test
+    fun aRetryPause_stopsAtOnce_whenTheWorkIsCancelled() = runBlocking {
+        val transport = object : TestServerTransport {
+            override fun execute(method: String, url: String, headers: Map<String, String>, body: String?, timeoutMs: Int): TestServerResponse =
+                if (url.contains("auth-with-password")) authOk else TestServerResponse(503, "{}")
+        }
+        val s = PocketBaseTestServer(InMemoryTestServerStore(), transport, io = Dispatchers.IO, retryDelaysMs = listOf(60_000L))
+            .apply { setServer("192.168.1.15") }
+        s.signIn("yasmine@example.dz", "secret-123")
+        val job = launch(Dispatchers.IO) { s.listSalonsPage(1) }
+        delay(200)
+        val started = System.currentTimeMillis()
+        job.cancelAndJoin()
+        // The old pause (Thread.sleep) held the thread for the whole minute.
+        assertTrue(System.currentTimeMillis() - started < 5_000)
     }
 }

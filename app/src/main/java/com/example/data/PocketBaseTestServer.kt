@@ -534,14 +534,14 @@ class PocketBaseTestServer(
 
     // ---------- Professional requests ----------
 
-    private fun fetchOwn(uid: String): ProApplicationRecord? {
+    private suspend fun fetchOwn(uid: String): ProApplicationRecord? {
         val filter = URLEncoder.encode("applicant=${quote(uid)}", "UTF-8")
         val json = request("GET", "/api/collections/$COLLECTION/records?perPage=1&skipTotal=1&fields=$APPLICATION_FIELDS&filter=$filter", null, auth = true)
         val items = json.optJSONArray("items") ?: return null
         return if (items.length() == 0) null else parseRecord(items.getJSONObject(0))
     }
 
-    private fun fetchOwnId(uid: String): String? {
+    private suspend fun fetchOwnId(uid: String): String? {
         val filter = URLEncoder.encode("applicant=${quote(uid)}", "UTF-8")
         val json = request("GET", "/api/collections/$COLLECTION/records?perPage=1&skipTotal=1&fields=id&filter=$filter", null, auth = true)
         val items = json.optJSONArray("items") ?: return null
@@ -803,7 +803,7 @@ class PocketBaseTestServer(
      * Sends [writes] in groups of [BATCH_SIZE]. Each group is all-or-nothing on the server. A server
      * that does not accept groups (not yet updated) gets them one by one, as before.
      */
-    private fun sendWrites(writes: List<BatchWrite>) {
+    private suspend fun sendWrites(writes: List<BatchWrite>) {
         if (writes.isEmpty()) return
         if (writes.size == 1 || !batchAllowed) {
             writes.forEach { request(it.method, it.url, it.body, auth = true) }
@@ -969,7 +969,7 @@ class PocketBaseTestServer(
         ServerCatalog(ownerId, salon, services, products, photos)
     }
 
-    private fun listAll(collection: String, filter: String?, sort: String?, fields: String): List<JSONObject> {
+    private suspend fun listAll(collection: String, filter: String?, sort: String?, fields: String): List<JSONObject> {
         val result = mutableListOf<JSONObject>()
         var page = 1
         while (page <= MAX_PAGES) {
@@ -997,7 +997,7 @@ class PocketBaseTestServer(
         }
     }
 
-    private fun request(method: String, path: String, body: JSONObject?, auth: Boolean): JSONObject {
+    private suspend fun request(method: String, path: String, body: JSONObject?, auth: Boolean): JSONObject {
         val text = requestRaw(method, path, body, auth)
         return if (text.isBlank()) JSONObject() else JSONObject(text)
     }
@@ -1007,7 +1007,7 @@ class PocketBaseTestServer(
      * later each time, when the network fails or the server is busy (429, 502, 503, 504). A write is
      * never sent twice: it could have been done the first time.
      */
-    private fun requestRaw(method: String, path: String, body: JSONObject?, auth: Boolean): String {
+    private suspend fun requestRaw(method: String, path: String, body: JSONObject?, auth: Boolean): String {
         val base = _state.value.serverUrl
         if (base.isEmpty()) throw IllegalStateException("no test server")
         val headers = mutableMapOf("Accept" to "application/json")
@@ -1028,7 +1028,8 @@ class PocketBaseTestServer(
             if (response != null && (response.status !in RETRY_STATUSES || attempt >= retries.size)) {
                 return checkResponse(response, auth)
             }
-            Thread.sleep(withJitter(retries[attempt]))
+            // A pause that stops as soon as the work is cancelled, and holds no thread meanwhile.
+            delay(withJitter(retries[attempt]))
             attempt++
         }
     }

@@ -2,6 +2,7 @@ package com.example.data
 
 import androidx.room.withTransaction
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 
 /**
  * Money and stock operations for the Marketplace, the POS till and supplier payments.
@@ -13,6 +14,19 @@ import java.util.UUID
 class CommerceOperations(private val database: BeautizyDatabase) {
 
     private val dao get() = database.dao()
+
+    /**
+     * Like runCatching, but a cancellation is not turned into an error: when the work is
+     * cancelled (the app is closed mid-operation), it stops quietly and the Room transaction is
+     * rolled back, instead of reporting a failure that shows an error message.
+     */
+    private inline fun <T> runCatchingKeepCancel(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
 
     sealed class CommerceError(message: String) : Exception(message) {
         object EmptyCart : CommerceError("Panier vide")
@@ -54,7 +68,7 @@ class CommerceOperations(private val database: BeautizyDatabase) {
      * Nothing is written if one product is missing or short. Prices come from the database,
      * not from the screen.
      */
-    suspend fun placeMarketplaceOrder(request: MarketplaceOrderRequest): Result<OrderOutcome> = runCatching {
+    suspend fun placeMarketplaceOrder(request: MarketplaceOrderRequest): Result<OrderOutcome> = runCatchingKeepCancel {
         database.withTransaction {
             val cart = dao.getCartItemsForOwnerNow(request.ownerUid).filter { it.quantity > 0 }
             if (cart.isEmpty()) throw CommerceError.EmptyCart
@@ -147,7 +161,7 @@ class CommerceOperations(private val database: BeautizyDatabase) {
         communeName: String,
         ownerUid: String,
         shopId: String = ""
-    ): Result<OrderOutcome> = runCatching {
+    ): Result<OrderOutcome> = runCatchingKeepCancel {
         database.withTransaction {
             val lines = basket.mapNotNull { (productId, qty) ->
                 if (qty <= 0) return@mapNotNull null
@@ -223,7 +237,7 @@ class CommerceOperations(private val database: BeautizyDatabase) {
         requestedDzd: Int,
         ownerUid: String = "",
         shopId: String = ""
-    ): Result<SupplierPaymentOutcome> = runCatching {
+    ): Result<SupplierPaymentOutcome> = runCatchingKeepCancel {
         if (requestedDzd <= 0) throw CommerceError.InvalidAmount
         database.withTransaction {
             val supplier = dao.getSupplierById(supplierId)
@@ -260,7 +274,7 @@ class CommerceOperations(private val database: BeautizyDatabase) {
         newStatus: String,
         ownerUid: String,
         shopId: String
-    ): Result<Unit> = runCatching {
+    ): Result<Unit> = runCatchingKeepCancel {
         database.withTransaction {
             val order = dao.getOrderById(orderId)
                 ?.takeIf { it.shopId == shopId || it.shopId.isEmpty() }

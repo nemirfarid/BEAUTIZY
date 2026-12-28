@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AlgeriaGeoData
@@ -145,6 +146,12 @@ fun BeautizyAppRoot(
     var celebrationName by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(showOnboardingOnLaunch) {
         if (showOnboardingOnLaunch) viewModel.openOnboardingIfFirstLaunch()
+    }
+    // Tells the app when it is on the screen: the pro request is not read on the server while
+    // the phone is in a pocket (see BeautizyViewModel.setAppOnScreen).
+    LifecycleStartEffect(viewModel) {
+        viewModel.setAppOnScreen(true)
+        onStopOrDispose { viewModel.setAppOnScreen(false) }
     }
     // Welcome screen (sign in / create account / continue without account), once per launch.
     var welcomeGateOpen by rememberSaveable { mutableStateOf(showWelcomeOnLaunch) }

@@ -137,6 +137,9 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -745,17 +748,50 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
         val answered: Boolean = false
     )
 
+    /**
+     * True while the app is on the screen, set by the app's root screen (BeautizyAppRoot).
+     * It starts true, so code that runs without a screen (the tests) reads the server as before.
+     */
+    private val _appOnScreen = MutableStateFlow(true)
+
+    /** Called by the root screen when the app comes on the screen (true) or leaves it (false). */
+    fun setAppOnScreen(onScreen: Boolean) {
+        _appOnScreen.value = onScreen
+    }
+
+    /**
+     * Whether the request may be read on the server now. Reading pauses 5 s after the app leaves
+     * the screen (so a screen rotation changes nothing) and starts again as soon as it comes back:
+     * no battery or mobile data is spent on it while the phone is in a pocket.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val serverReadsAllowed: kotlinx.coroutines.flow.Flow<Boolean> =
+        _appOnScreen.transformLatest { onScreen ->
+            if (!onScreen) delay(APP_OFF_SCREEN_GRACE_MS)
+            emit(onScreen)
+        }.distinctUntilChanged()
+
+    /** The last answer about the request, kept so a pause in the reading forgets nothing. */
+    private var lastProServerSnapshot = ProServerSnapshot()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val proServerSnapshot: StateFlow<ProServerSnapshot> =
-        _currentFirebaseUid.flatMapLatest { uid ->
+        combine(_currentFirebaseUid, serverReadsAllowed) { uid, allowed -> uid to allowed }
+            .distinctUntilChanged()
+            .flatMapLatest { (uid, allowed) ->
             val repo = proApplicationsRepo
             if (uid.isNullOrBlank() || repo == null) {
                 flowOf(ProServerSnapshot(uid = uid, answered = true))
+            } else if (!allowed) {
+                // App in the background: nothing is read, the last answer stays as it is.
+                emptyFlow()
             } else {
                 // On an error the last decision read from the server is kept, and reading starts
                 // again a little later: a Wi-Fi hiccup must not close or reopen a workspace.
-                var lastRecord: ProApplicationRecord? = null
-                var answeredOnce = false
+                // After a pause in the background, reading goes on from the last answer.
+                val previous = lastProServerSnapshot.takeIf { it.uid == uid }
+                var lastRecord: ProApplicationRecord? = previous?.record
+                var answeredOnce = previous?.answered == true
                 repo.observeOwnApplication(uid)
                     .map { record ->
                         lastRecord = record
@@ -778,7 +814,9 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                         true
                     }
             }
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, ProServerSnapshot())
+        }
+            .onEach { lastProServerSnapshot = it }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, ProServerSnapshot())
 
     /** The server's answer on "is this account an administrator", kept with the account it is about. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -1816,6 +1854,8 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
 
     private companion object {
         const val CATALOG_DEBOUNCE_MS = 1_500L
+        /** Time the app may spend off the screen before the request stops being read on the server. */
+        const val APP_OFF_SCREEN_GRACE_MS = 5_000L
         const val CATALOG_RETRY_MS = 30_000L
     }
 
