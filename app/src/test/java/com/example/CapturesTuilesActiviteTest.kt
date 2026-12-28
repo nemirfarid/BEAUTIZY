@@ -10,7 +10,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.and
 import com.example.data.UserPreferencesState
 import com.example.ui.factory.DzRenderTier
 import com.example.ui.factory.DzThemePreset
