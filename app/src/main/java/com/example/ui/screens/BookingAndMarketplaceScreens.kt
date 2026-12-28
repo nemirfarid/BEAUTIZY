@@ -466,9 +466,9 @@ fun EstablishmentDetailScreen(
                                 val thumbRes = when (service.categoryId) {
                                     "cat_hammam" -> BeautizyCatalog.resolveDrawable("hammam")
                                     "cat_visage" -> BeautizyCatalog.resolveDrawable("studio_serum")
-                                    "cat_onglerie" -> BeautizyCatalog.resolveDrawable("nails")
-                                    "cat_mariage" -> BeautizyCatalog.resolveDrawable("makeup")
-                                    "cat_coiffure" -> BeautizyCatalog.resolveDrawable("coiffure")
+                                    "cat_onglerie" -> BeautizyCatalog.resolveDrawable("tuile_ongles")
+                                    "cat_mariage" -> BeautizyCatalog.resolveDrawable("tuile_maquillage")
+                                    "cat_coiffure" -> BeautizyCatalog.resolveDrawable("tuile_coiffure")
                                     else -> establishment.heroImageRes
                                 }
                                 PremiumCard(

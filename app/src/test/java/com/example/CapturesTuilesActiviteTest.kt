@@ -115,6 +115,16 @@ class CapturesTuilesActiviteTest {
         save("tuiles-activite-2-$lang")
     }
 
+    @Test fun tileKeysRoundTrip() {
+        for (res in listOf(
+            com.example.R.drawable.img_tuile_coiffure_prune,
+            com.example.R.drawable.img_tuile_ongles_prune,
+            com.example.R.drawable.img_tuile_maquillage_prune
+        )) {
+            org.junit.Assert.assertEquals(res, com.example.data.BeautizyCatalog.resolveDrawable(com.example.data.BeautizyCatalog.resolveDrawableKey(res)))
+        }
+    }
+
     @Test fun tuilesFr() = tiles("fr")
     @Test fun tuilesAr() = tiles("ar")
     @Test fun troisTuilesFr() = threeTiles("fr")

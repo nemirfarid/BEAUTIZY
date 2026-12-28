@@ -190,6 +190,9 @@ object BeautizyCatalog {
         "studio_serum" -> R.drawable.img_studio_serum_travertine_1796508670402
         "studio_spa" -> R.drawable.img_studio_spa_ritual_1796508670299
         "studio_hair" -> R.drawable.img_studio_hair_editorial_1796508671115
+        "tuile_coiffure" -> R.drawable.img_tuile_coiffure_prune
+        "tuile_ongles" -> R.drawable.img_tuile_ongles_prune
+        "tuile_maquillage" -> R.drawable.img_tuile_maquillage_prune
         else -> R.drawable.img_hero_salon_oran_1795913052267
     }
 
@@ -206,6 +209,9 @@ object BeautizyCatalog {
         R.drawable.img_studio_serum_travertine_1796508670402 -> "studio_serum"
         R.drawable.img_studio_spa_ritual_1796508670299 -> "studio_spa"
         R.drawable.img_studio_hair_editorial_1796508671115 -> "studio_hair"
+        R.drawable.img_tuile_coiffure_prune -> "tuile_coiffure"
+        R.drawable.img_tuile_ongles_prune -> "tuile_ongles"
+        R.drawable.img_tuile_maquillage_prune -> "tuile_maquillage"
         else -> "hero_oran"
     }
 
@@ -218,7 +224,7 @@ object BeautizyCatalog {
             subtitleFr = "Coupe haute couture, brushing, kératine & coloration",
             subtitleAr = "قص احترافي، سيشوار، كيراتين وصبغة فاخرة",
             subtitleEn = "Signature cuts, blowouts, organic keratin & gloss color",
-            imageRes = R.drawable.img_studio_hair_editorial_1796508671115
+            imageRes = R.drawable.img_tuile_coiffure_prune
         ),
         BeautyCategory(
             id = "cat_hammam",
@@ -248,7 +254,7 @@ object BeautizyCatalog {
             subtitleFr = "Forfait Tasdira algérienne, maquillage & coiffure",
             subtitleAr = "باقة التصديرة الجزائرية، مكياج وتسريحات العروس",
             subtitleEn = "Algerian Tasdira bridal suite, makeup & couture styling",
-            imageRes = R.drawable.img_hero_salon_oran_1795913052267
+            imageRes = R.drawable.img_tuile_maquillage_prune
         ),
         BeautyCategory(
             id = "cat_onglerie",
@@ -258,7 +264,7 @@ object BeautizyCatalog {
             subtitleFr = "Gel russe, vernis semi-permanent & beauté des pieds",
             subtitleAr = "جل روسي، طلاء دائم وعناية متكاملة بالقدمين",
             subtitleEn = "Russian manicure, BIAB gel & spa pedicure",
-            imageRes = R.drawable.img_luxury_nails_1796002593553
+            imageRes = R.drawable.img_tuile_ongles_prune
         ),
         BeautyCategory(
             id = "cat_barbier",
