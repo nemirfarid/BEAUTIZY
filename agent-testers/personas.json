@@ -1,0 +1,50 @@
+[
+  {
+    "id": "samira",
+    "platform": "android",
+    "profile": "Mère de famille de 34 ans à Oran, lit le français, petit téléphone Android d'entrée de gamme, cherche un salon près de chez elle.",
+    "goal": "Trouver un salon de coiffure proche, regarder ses services et ses prix, puis réserver un rendez-vous pour samedi.",
+    "locale": "fr-DZ",
+    "email": "samira@example.com",
+    "geo": [35.6971, -0.6308],
+    "device": {
+      "name": "Petit téléphone, Android 11",
+      "profile": "Nexus 5",
+      "android_api": 30,
+      "font_scale": 1.0,
+      "theme": "light"
+    }
+  },
+  {
+    "id": "amina",
+    "platform": "android",
+    "profile": "Étudiante de 22 ans à Mostaganem, lit l'arabe, téléphone en arabe de droite à gauche, grande police (130 %).",
+    "goal": "Faire tout le parcours principal en arabe (trouver un salon, réserver, ajouter un produit au panier) et vérifier que textes, icônes et flèches sont bien inversés de droite à gauche.",
+    "locale": "ar-DZ",
+    "email": "amina@example.com",
+    "geo": [35.9311, 0.0892],
+    "device": {
+      "name": "Pixel 6, Android 13, police 130 %",
+      "profile": "pixel_6",
+      "android_api": 33,
+      "font_scale": 1.3,
+      "theme": "light"
+    }
+  },
+  {
+    "id": "yanis",
+    "platform": "android",
+    "profile": "Algerian living abroad, 29, reads English, visiting family in Algiers, dark mode everywhere, taps fast and skips texts.",
+    "goal": "Book a beauty appointment for his mother as fast as possible, then open the professional space to see what a salon owner sees.",
+    "locale": "en-US",
+    "email": "yanis@example.com",
+    "geo": [36.7538, 3.0588],
+    "device": {
+      "name": "Pixel 7, Android 14, dark mode",
+      "profile": "pixel_7",
+      "android_api": 34,
+      "font_scale": 1.0,
+      "theme": "dark"
+    }
+  }
+]

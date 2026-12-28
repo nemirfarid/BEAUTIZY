@@ -1,0 +1,182 @@
+# Agents IA testeurs (Mobile Agent Testers, https://github.com/pierridotite/mobile-agent-testers, MIT).
+#
+# Chaque agent IA reçoit son propre émulateur Android, joue un profil de agent-testers/personas.json
+# (français, arabe de droite à gauche en grande police, anglais en mode sombre), utilise
+# l'appli comme une nouvelle utilisatrice et écrit un rapport de bugs avec captures.
+#
+# Ce qui part où :
+# - Les captures d'écran de l'appli et le texte des écrans partent chez Anthropic (Claude),
+#   hors d'Algérie. C'est pourquoi on teste l'APK de test (debug) : données [DÉMO] fictives,
+#   sans serveur et sans Firebase. Jamais de vraies données ici.
+# - Les rapports restent dans ce dépôt privé (onglet Actions, artefacts « rapport-… », 14 jours).
+#
+# Lancement : à la main seulement, ou par un tag « agents-ia-* ». Rien ne part tout seul.
+# Secret à ajouter (Settings > Secrets and variables > Actions), UN des deux :
+#   ANTHROPIC_API_KEY         clé API Claude (paiement à l'usage)
+#   CLAUDE_CODE_OAUTH_TOKEN   jeton de l'abonnement Claude (compte dans les limites du forfait)
+#
+# Le code de l'outil est pris à un commit précis (TOOL_SHA), relu avant d'être ajouté ici.
+name: Agents IA testeurs
+
+on:
+  workflow_dispatch:
+    inputs:
+      personas:
+        description: "Profils de agent-testers/personas.json, séparés par des virgules"
+        default: "samira,amina,yanis"
+      model:
+        description: "Modèle : sonnet (conseillé) ou haiku (moins cher, moins précis)"
+        default: sonnet
+      budget_par_agent:
+        description: "Dépense maximale par agent, en dollars (l'agent s'arrête au-delà)"
+        default: "1"
+  push:
+    tags: ["agents-ia-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agents-ia-testeurs
+  cancel-in-progress: false
+
+env:
+  TOOL_REPO: pierridotite/mobile-agent-testers
+  TOOL_SHA: 5d7ccc9c387569c8abca1cdcbdb1f2a7eb950a17
+  CLAUDE_CODE_VERSION: 2.1.358
+  APP_ID: com.aistudio.beautizydz.vrluxe
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.m.outputs.android }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: beautizy, persist-credentials: false, sparse-checkout: agent-testers }
+      - uses: actions/checkout@v7
+        with: { repository: "${{ env.TOOL_REPO }}", ref: "${{ env.TOOL_SHA }}", path: tool, persist-credentials: false }
+      - name: Clé Claude présente
+        env:
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+        run: |
+          [ "$HAS_KEY" = true ] || { echo "::error::Ajoute le secret ANTHROPIC_API_KEY ou CLAUDE_CODE_OAUTH_TOKEN (Settings > Secrets and variables > Actions)"; exit 1; }
+      - id: m
+        env:
+          PERSONAS: ${{ inputs.personas || 'samira,amina,yanis' }}
+        run: |
+          cp beautizy/agent-testers/personas.json tool/personas.json
+          cd tool && PLATFORM=android python3 scripts/matrix.py >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@v6
+      - name: APK de test (debug, données démo, sans Firebase)
+        run: |
+          [ -f debug.keystore ] || keytool -genkeypair -keystore debug.keystore -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US" -noprompt
+          ./gradlew --no-configuration-cache assembleDebug
+          rm -f debug.keystore
+          cp "$(ls app/build/outputs/apk/debug/*.apk | head -1)" app.apk
+          echo "APK SHA-256 : $(sha256sum app.apk | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with: { name: apk-agents, path: app.apk, if-no-files-found: error, retention-days: 3 }
+
+  testeur:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.android) }}
+    steps:
+      # The tool's own scripts at the pinned commit, at the root of the workspace (the agent's
+      # tools and file rules use these relative paths). No token kept: the agent reads app text.
+      - uses: actions/checkout@v7
+        with: { repository: "${{ env.TOOL_REPO }}", ref: "${{ env.TOOL_SHA }}", persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { path: .beautizy, persist-credentials: false, sparse-checkout: agent-testers }
+      - name: Profils et consignes BEAUTIZY
+        run: |
+          cp .beautizy/agent-testers/personas.json personas.json
+          cp .beautizy/agent-testers/beautizy.md briefs/beautizy.md
+          rm -rf .beautizy
+      - uses: actions/download-artifact@v7
+        with: { name: apk-agents }
+      - run: pip install -q pillow && npm install -g --silent "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+
+      # Same as the tool's workflow: the emulator resolves DNS through the host, and dnsmasq
+      # answers 0.0.0.0 for analytics hosts so the app cannot reach them during the test.
+      - name: Bloquer les services de statistiques
+        env:
+          HOSTS: "app.posthog.com eu.i.posthog.com us.i.posthog.com graph.facebook.com api.mixpanel.com api2.amplitude.com app-measurement.com firebaselogging-pa.googleapis.com"
+        run: |
+          sudo apt-get install -y -qq dnsmasq dnsutils >/dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq dnsmasq dnsutils >/dev/null; }
+          { printf 'listen-address=127.0.0.1\nbind-interfaces\nno-resolv\nserver=8.8.8.8\nserver=1.1.1.1\n'
+            for h in $HOSTS; do printf 'address=/%s/0.0.0.0\naddress=/%s/::\n' "$h" "$h"; done; } | sudo tee /etc/dnsmasq.d/block.conf >/dev/null
+          sudo systemctl restart dnsmasq
+          for h in $HOSTS; do for ip in $(dig +short A "$h" @8.8.8.8 | grep -E '^[0-9.]+$'); do sudo iptables -I OUTPUT -d "$ip" -j REJECT; done; done
+          echo "BLOCK_HOSTS=$HOSTS" >> "$GITHUB_ENV"
+
+      - name: Modèle de téléphone (pixel_6 si absent)
+        id: profile
+        env: { WANTED: "${{ matrix.profile }}" }
+        run: |
+          if "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list device -c 2>/dev/null | grep -qx "$WANTED"; then echo "profile=$WANTED" >> "$GITHUB_OUTPUT"
+          else echo "profile=pixel_6" >> "$GITHUB_OUTPUT"; echo "Profil $WANTED absent, pixel_6 utilisé" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Émulateur + agent IA
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"   # no telemetry or error reports from Claude Code
+          PERSONA: ${{ matrix.persona }}
+          DEVICE: ${{ matrix.device }}
+          FONT_SCALE: ${{ matrix.font_scale }}
+          THEME: ${{ matrix.theme }}
+          INCREASE_CONTRAST: ${{ matrix.increase_contrast }}
+          COLOR_FILTER: ${{ matrix.color_filter }}
+          NETWORK: ${{ matrix.network }}
+          LOCALE: ${{ matrix.locale }}
+          GEO: ${{ matrix.geo }}
+          BRIEF: briefs/beautizy.md
+          MODEL: ${{ inputs.model || 'sonnet' }}
+          MAX_BUDGET_USD: ${{ inputs.budget_par_agent || '1' }}
+          APP_SOURCE: ${{ github.repository }}
+          APP_COMMIT: ${{ github.sha }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ steps.profile.outputs.profile }}
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 127.0.0.1
+          script: bash scripts/android/run_agent.sh
+
+      # Private repo: the reports are uploaded as they are (no key pair to manage), readable
+      # only by people with access to this repository.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: "rapport-${{ matrix.persona }}"
+          path: results/
+          if-no-files-found: warn
+          retention-days: 14
