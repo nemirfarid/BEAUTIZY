@@ -3,13 +3,21 @@ package com.example
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.example.data.BeautizyCatalog
+import com.example.ui.factory.PremiumCategoryTile
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performScrollToNode
 import com.example.data.UserPreferencesState
 import com.example.ui.factory.DzRenderTier
@@ -83,11 +91,32 @@ class CapturesTuilesActiviteTest {
         composeTestRule.onNodeWithTag("home_screen_list")
             .performScrollToNode(hasTestTag("category_card_cat_coiffure"))
         save("tuiles-activite-1-$lang")
-        val row = hasScrollAction() and hasAnyDescendant(hasTestTag("category_card_cat_coiffure"))
-        composeTestRule.onAllNodes(row).onLast().performScrollToNode(hasTestTag("category_card_cat_onglerie"))
+    }
+
+    /** The three tiles that carry the new photos, side by side, as the home row shows them. */
+    private fun threeTiles(lang: String) {
+        val strings = AppStrings.forLang(lang)
+        val ids = listOf("cat_coiffure", "cat_onglerie", "cat_mariage")
+        val cats = ids.map { id -> BeautizyCatalog.beautyCategories.first { it.id == id } }
+        composeTestRule.setContent {
+            Themed(lang) {
+                Column(
+                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        PremiumCategoryTile(category = cats[0], strings = strings, onClick = {})
+                        PremiumCategoryTile(category = cats[1], strings = strings, onClick = {})
+                    }
+                    PremiumCategoryTile(category = cats[2], strings = strings, onClick = {})
+                }
+            }
+        }
         save("tuiles-activite-2-$lang")
     }
 
     @Test fun tuilesFr() = tiles("fr")
     @Test fun tuilesAr() = tiles("ar")
+    @Test fun troisTuilesFr() = threeTiles("fr")
+    @Test fun troisTuilesAr() = threeTiles("ar")
 }
