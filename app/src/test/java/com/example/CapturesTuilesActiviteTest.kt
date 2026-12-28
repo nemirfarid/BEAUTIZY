@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performScrollToNode
 import com.example.data.UserPreferencesState
 import com.example.ui.factory.DzRenderTier
@@ -83,7 +84,7 @@ class CapturesTuilesActiviteTest {
             .performScrollToNode(hasTestTag("category_card_cat_coiffure"))
         save("tuiles-activite-1-$lang")
         val row = hasScrollAction() and hasAnyDescendant(hasTestTag("category_card_cat_coiffure"))
-        composeTestRule.onNode(row).performScrollToNode(hasTestTag("category_card_cat_onglerie"))
+        composeTestRule.onAllNodes(row).onLast().performScrollToNode(hasTestTag("category_card_cat_onglerie"))
         save("tuiles-activite-2-$lang")
     }
 
