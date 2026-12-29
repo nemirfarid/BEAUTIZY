@@ -6,6 +6,9 @@
     <!-- "Près de chez moi" on the map: the position stays on the phone. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Appointment reminders, set on the phone itself (BookingReminders): no push service. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
@@ -30,6 +33,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Shows an appointment reminder when its alarm rings (this app's own alarms only). -->
+        <receiver
+            android:name=".data.BookingReminderReceiver"
+            android:exported="false" />
+
+        <!-- Sets the saved appointment reminders again after a restart or an update. -->
+        <receiver
+            android:name=".data.BookingRebootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Lets the camera app save a new salon photo for the professional (ProPhotoStore). -->
         <provider

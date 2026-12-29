@@ -111,6 +111,38 @@ data class SalonRequestsList(
     val orders: List<ServerOrder> = emptyList()
 )
 
+/**
+ * Free times of a salon for one service and one day, computed by the server
+ * (server/pocketbase/pb_hooks/creneaux.js): only times nobody has taken, never who booked.
+ */
+data class FreeSlots(
+    val day: String,
+    val durationMinutes: Int,
+    /** True when the salon confirms a booking on a free time by itself. */
+    val autoConfirm: Boolean,
+    /** "HH:mm", every 30 minutes, within the salon's hours. */
+    val slots: List<String>
+)
+
+/** The professional's online booking settings, kept on its salon on the server. */
+data class BookingSettings(
+    /** Confirms by itself a booking made on a free time. */
+    val autoConfirm: Boolean = false,
+    /** Customers received at the same time, 1 to [SalonRequests.MAX_SEATS]. */
+    val seats: Int = 1
+)
+
+/** The professional's online booking settings on screen. */
+data class BookingSettingsUiState(
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+    /** Null while the salon was never sent to the server. */
+    val salonId: String? = null,
+    val kind: SalonKind = SalonKind.PROFESSIONAL,
+    val saving: Boolean = false,
+    val settings: BookingSettings = BookingSettings()
+)
+
 /** Why a booking or an order cannot be sent yet (checked on the phone before sending). */
 enum class RequestProblem { NAME, PHONE, DAY, TIME, EMPTY_CART, QUANTITY, ADDRESS, WILAYA }
 
@@ -119,6 +151,7 @@ object SalonRequests {
     const val MAX_LINES = 20
     const val BOOKING_DAYS = 14
     const val NOTES_MAX = 300
+    const val MAX_SEATS = 20
 
     private val DAY = Regex("^\\d{4}-\\d{2}-\\d{2}$")
     private val TIME = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
@@ -212,7 +245,33 @@ object SalonRequests {
             .put("notes", request.notes.trim().take(NOTES_MAX))
     }
 
+    /** Booking settings sent by the professional; the server checks the bounds again. */
+    fun bookingSettingsPayload(settings: BookingSettings): JSONObject = JSONObject()
+        .put("autoConfirm", settings.autoConfirm)
+        .put("seats", settings.seats.coerceIn(1, MAX_SEATS))
+
     // ---------- What the server answers ----------
+
+    fun parseFreeSlots(o: JSONObject): FreeSlots {
+        val array = o.optJSONArray("slots") ?: JSONArray()
+        val slots = (0 until array.length())
+            .map { array.optString(it) }
+            .filter { TIME.matches(it) }
+            .distinct()
+            .sorted()
+        return FreeSlots(
+            day = o.optString("day"),
+            durationMinutes = o.optInt("durationMinutes"),
+            autoConfirm = o.optBoolean("autoConfirm"),
+            slots = slots
+        )
+    }
+
+    /** A salon that never set its number of places (0) receives one customer at a time. */
+    fun parseBookingSettings(o: JSONObject): BookingSettings = BookingSettings(
+        autoConfirm = o.optBoolean("autoConfirm"),
+        seats = o.optInt("seats").takeIf { it >= 1 }?.coerceAtMost(MAX_SEATS) ?: 1
+    )
 
     fun parseBooking(o: JSONObject): ServerBooking = ServerBooking(
         id = o.optString("id"),

@@ -48,6 +48,10 @@ import com.example.data.RestoreStrategy
 import com.example.data.RoleSecurityManager
 import com.example.data.SalonOffer
 import com.example.data.BookingRequest
+import com.example.data.BookingReminders
+import com.example.data.BookingSettings
+import com.example.data.BookingSettingsUiState
+import com.example.data.FreeSlots
 import com.example.data.LoyaltyCard
 import com.example.data.LoyaltyCardsUiState
 import com.example.data.LoyaltySettings
@@ -1636,6 +1640,67 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
                 "The server is not answering. Nothing was sent: try again in a moment."
             )
 
+    /** Free times of a salon for one service and one day; read by the booking form. */
+    suspend fun loadFreeSlots(salonId: String, day: String, serviceKey: String): Result<FreeSlots> =
+        testServer?.freeSlots(salonId, day, serviceKey) ?: Result.failure(IllegalStateException("no test server"))
+
+    private val _bookingSettings = MutableStateFlow(BookingSettingsUiState())
+    val bookingSettings: StateFlow<BookingSettingsUiState> = _bookingSettings.asStateFlow()
+
+    /** Reads the professional's online booking settings (automatic confirmation, places). */
+    fun refreshBookingSettings() {
+        val server = testServer
+        if (server == null || !serverSignedIn) {
+            _bookingSettings.value = BookingSettingsUiState()
+            return
+        }
+        viewModelScope.launch {
+            _bookingSettings.value = _bookingSettings.value.copy(loading = true, failed = false)
+            server.loadOwnBookingSettings()
+                .onSuccess { _bookingSettings.value = it }
+                .onFailure { _bookingSettings.value = _bookingSettings.value.copy(loading = false, failed = true) }
+        }
+    }
+
+    /** Saves the professional's online booking settings; the server checks them. */
+    fun saveBookingSettings(settings: BookingSettings) {
+        val server = testServer ?: return
+        val salonId = _bookingSettings.value.salonId
+        if (salonId == null) {
+            showFeedback(
+                pickLang(
+                    "Publiez d'abord votre salon sur le serveur, puis réessayez.",
+                    "انشري صالونك أولًا على الخادم ثم أعيدي المحاولة.",
+                    "Publish your salon to the server first, then try again."
+                )
+            )
+            return
+        }
+        if (_bookingSettings.value.saving) return
+        viewModelScope.launch {
+            _bookingSettings.value = _bookingSettings.value.copy(saving = true)
+            server.saveBookingSettings(salonId, settings)
+                .onSuccess { saved ->
+                    _bookingSettings.value = _bookingSettings.value.copy(saving = false, settings = saved)
+                    showFeedback(
+                        if (saved.autoConfirm) pickLang(
+                            "Réglage enregistré : les réservations sur un créneau libre sont confirmées tout de suite.",
+                            "تم الحفظ: الحجوزات في وقت متاح تُؤكَّد فورًا.",
+                            "Saved: bookings on a free time are confirmed right away."
+                        ) else pickLang(
+                            "Réglage enregistré : vous confirmez vous-même chaque réservation.",
+                            "تم الحفظ: تؤكدين بنفسك كل حجز.",
+                            "Saved: you confirm each booking yourself."
+                        )
+                    )
+                }
+                .onFailure {
+                    _bookingSettings.value = _bookingSettings.value.copy(saving = false)
+                    showFeedback(requestErrorMessage(it))
+                }
+        }
+    }
+
     /** Sends a booking to the salon; [onSent] closes the form once the salon has it. */
     fun sendServerBooking(request: BookingRequest, onSent: () -> Unit) {
         val server = testServer ?: run { _requestError.value = requestErrorMessage(null); return }
@@ -1648,7 +1713,11 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             result.onSuccess { booking ->
                 onSent()
                 showFeedback(
-                    pickLang(
+                    if (booking.status == RequestStatus.CONFIRMED) pickLang(
+                        "Rendez-vous confirmé chez ${booking.salonName} le ${BookingDates.isoDisplay(booking.day, "fr")} à ${booking.time}. Un rappel arrivera la veille et 2 h avant.",
+                        "تم تأكيد موعدك في ${booking.salonName} يوم ${BookingDates.isoDisplay(booking.day, "ar")} على الساعة ${booking.time}. سيصلك تذكير قبله بيوم وقبله بساعتين.",
+                        "Appointment confirmed at ${booking.salonName} on ${BookingDates.isoDisplay(booking.day, "en")} at ${booking.time}. A reminder will come the evening before and 2 hours before."
+                    ) else pickLang(
                         "Demande envoyée à ${booking.salonName} pour le ${BookingDates.isoDisplay(booking.day, "fr")} à ${booking.time}. Le salon va la confirmer.",
                         "أُرسل طلبك إلى ${booking.salonName} ليوم ${BookingDates.isoDisplay(booking.day, "ar")} على الساعة ${booking.time}. سيؤكده الصالون.",
                         "Request sent to ${booking.salonName} for ${BookingDates.isoDisplay(booking.day, "en")} at ${booking.time}. The salon will confirm it."
@@ -1703,12 +1772,22 @@ class BeautizyViewModel(application: Application) : AndroidViewModel(application
             val result = server.listRequests(asOwner)
             target.value = result.getOrNull()?.let { SalonRequestsUiState(list = it) }
                 ?: target.value.copy(loading = false, failed = true, signedIn = serverSignedIn)
+            // Reminders of the customer's confirmed appointments, set on the phone (evening before, 2 h before).
+            val customerId = server.state.value.user?.id
+            val list = result.getOrNull()
+            if (!asOwner && list != null && customerId != null) {
+                BookingReminders.sync(getApplication(), list.bookings, customerId, latestPersistedPrefs.languageCode)
+            }
         }
     }
 
     fun refreshMyRequests() = refreshRequests(asOwner = false, target = _myRequests)
 
-    fun refreshReceivedRequests() = refreshRequests(asOwner = true, target = _receivedRequests)
+    /** The requests the salon received, with its online booking settings shown above them. */
+    fun refreshReceivedRequests() {
+        refreshRequests(asOwner = true, target = _receivedRequests)
+        refreshBookingSettings()
+    }
 
     /** Changes a booking's status; the server checks that this account may make the change. */
     fun setBookingStatus(booking: ServerBooking, status: RequestStatus, asOwner: Boolean) {

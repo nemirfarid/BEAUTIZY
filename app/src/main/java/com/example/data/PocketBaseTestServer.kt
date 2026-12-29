@@ -335,6 +335,7 @@ class PocketBaseTestServer(
         const val PRODUCTS = "salonProducts"
         const val PHOTOS = "salonPhotos"
         const val BOOKINGS = "salonBookings"
+        const val BOOKING_SETTINGS_FIELDS = "id,kind,seats,autoConfirm"
         const val ORDERS = "salonOrders"
         const val LOYALTY = "loyaltyCards"
         const val LOYALTY_FIELDS = "id,salon,salonName,customer,owner,customerName,stamps,goal,reward,rewardsReady,rewardsUsed," +
@@ -922,6 +923,40 @@ class PocketBaseTestServer(
     suspend fun redeemReward(card: LoyaltyCard): Result<LoyaltyCard> = runOnIo {
         val json = request("PATCH", "/api/collections/$LOYALTY/records/${enc(card.id)}", LoyaltyCards.redeemPayload(card), auth = true)
         LoyaltyCards.parseCard(json)
+    }
+
+    // ---------- Free times and online booking settings ----------
+
+    /** Free times of [salonId] for one service on [day] ("yyyy-MM-dd"), computed by the server. */
+    suspend fun freeSlots(salonId: String, day: String, serviceKey: String): Result<FreeSlots> = runOnIo {
+        val json = request(
+            "GET",
+            "/api/beautizy/creneaux/${enc(salonId)}?day=${enc(day)}&service=${enc(serviceKey)}",
+            null,
+            auth = true
+        )
+        SalonRequests.parseFreeSlots(json)
+    }
+
+    /** The signed-in professional's online booking settings (null id while the salon was never sent). */
+    suspend fun loadOwnBookingSettings(): Result<BookingSettingsUiState> = runOnIo {
+        val salon = listAll(SALONS, "owner=" + quote(signedInId), null, BOOKING_SETTINGS_FIELDS).firstOrNull()
+        BookingSettingsUiState(
+            salonId = salon?.optString("id")?.takeIf { it.isNotEmpty() },
+            kind = salon?.let { SalonKind.fromCode(it.optString("kind")) } ?: SalonKind.PROFESSIONAL,
+            settings = salon?.let(SalonRequests::parseBookingSettings) ?: BookingSettings()
+        )
+    }
+
+    /** Saves the online booking settings of the professional's salon; the server checks them. */
+    suspend fun saveBookingSettings(salonId: String, settings: BookingSettings): Result<BookingSettings> = runOnIo {
+        val json = request(
+            "PATCH",
+            "/api/collections/$SALONS/records/${enc(salonId)}?fields=$BOOKING_SETTINGS_FIELDS",
+            SalonRequests.bookingSettingsPayload(settings),
+            auth = true
+        )
+        SalonRequests.parseBookingSettings(json)
     }
 
     private suspend fun fetchCatalogNow(ownerId: String): ServerCatalog = coroutineScope {

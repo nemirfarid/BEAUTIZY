@@ -82,12 +82,15 @@ check("une cliente ne règle pas la carte d'un salon",
   (await call("PATCH", `${S}/${proSalon}`, { loyaltyOn: true, loyaltyStamps: 3, loyaltyReward: "Tout gratuit" }, client.token)).status >= 400);
 
 // Avant activation : une venue ne donne pas de tampon.
+// Les rendez-vous du jour sont créés par l'administrateur : une cliente ne peut réserver qu'une
+// heure encore à venir (creneaux.js), et le test doit pouvoir tourner à toute heure.
 const booking = (extra = {}) => ({
-  customer: client.id, salon: proSalon, serviceKey: "svc_1", day: day(0), time: "10:30",
+  customer: client.id, owner: pro.id, salon: proSalon, salonName: "Salon Yasmine", serviceKey: "svc_1",
+  serviceName: "Brushing", durationMinutes: 45, priceDzd: 1500, status: "PENDING", day: day(0), time: "10:30",
   customerName: "Amina", customerPhone: "0555123456", ...extra,
 });
 async function visit(extra = {}) {
-  const b = await call("POST", B, booking(extra), client.token);
+  const b = await call("POST", B, booking(extra), admin.json.token);
   if (b.status !== 200) throw new Error(`réservation: ${b.status} ${JSON.stringify(b.json)}`);
   const c = await call("PATCH", `${B}/${b.json.id}`, { status: "CONFIRMED" }, pro.token);
   if (c.status !== 200) throw new Error(`confirmation: ${c.status} ${JSON.stringify(c.json)}`);
@@ -104,14 +107,14 @@ const seen = await call("GET", `${S}/${proSalon}?fields=loyaltyOn,loyaltyStamps,
 check("une cliente inscrite voit la carte du salon", seen.json?.loyaltyOn === true && seen.json?.loyaltyStamps === 3);
 
 // --- Statut DONE ---
-const pending = await call("POST", B, booking({ time: "11:00" }), client.token);
+const pending = await call("POST", B, booking({ time: "11:00" }), admin.json.token);
 check("pas de venue sur une demande en attente",
   (await call("PATCH", `${B}/${pending.json?.id}`, { status: "DONE" }, pro.token)).status >= 400);
-const future = await call("POST", B, booking({ day: day(3), time: "11:00" }), client.token);
+const future = await call("POST", B, booking({ day: day(3), time: "11:00" }), admin.json.token);
 await call("PATCH", `${B}/${future.json?.id}`, { status: "CONFIRMED" }, pro.token);
 check("pas de venue pour un rendez-vous à venir",
   (await call("PATCH", `${B}/${future.json?.id}`, { status: "DONE" }, pro.token)).status >= 400);
-const own = await call("POST", B, booking({ time: "12:00" }), client.token);
+const own = await call("POST", B, booking({ time: "12:00" }), admin.json.token);
 await call("PATCH", `${B}/${own.json?.id}`, { status: "CONFIRMED" }, pro.token);
 check("la cliente ne marque pas sa venue elle-même",
   (await call("PATCH", `${B}/${own.json?.id}`, { status: "DONE" }, client.token)).status >= 400);

@@ -81,6 +81,10 @@ function prepareBooking(app, record, authId) {
   if (day < algeriaDay(0) || day > algeriaDay(BOOKING_DAYS_AHEAD)) {
     fail("Choisissez une date entre aujourd'hui et les " + BOOKING_DAYS_AHEAD + " prochains jours.");
   }
+  // Créneau libre : horaires et jours du salon, place disponible, pas déjà passé (creneaux.js).
+  const busy = require(`${__hooks}/creneaux.js`).checkBookingTime(
+    app, salon, day, text(record.get("time")), service.getInt("durationMinutes"));
+  if (busy) fail(busy);
   checkContact(record);
   checkPending(app, "salonBookings", authId, salon.id);
 
@@ -90,7 +94,8 @@ function prepareBooking(app, record, authId) {
   record.set("serviceName", text(service.get("nameFr")));
   record.set("durationMinutes", service.getInt("durationMinutes"));
   record.set("priceDzd", service.getInt("priceDzd"));
-  record.set("status", "PENDING");
+  // Confirmation automatique quand le salon l'a choisie : le créneau vient d'être vérifié libre.
+  record.set("status", salon.getBool("autoConfirm") ? "CONFIRMED" : "PENDING");
 }
 
 function readItems(record) {

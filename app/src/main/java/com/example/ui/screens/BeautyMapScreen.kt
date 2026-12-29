@@ -104,6 +104,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.data.AlgeriaGeoData
+import com.example.data.FreeSlots
 import com.example.data.GeoMath
 import com.example.data.MapActivity
 import com.example.data.MapFilter
@@ -650,7 +651,9 @@ class PlaceCardOffer(
     val onOpenMyRequests: () -> Unit,
     val onRetryOffer: () -> Unit,
     val sendError: String? = null,
-    val onClearSendError: () -> Unit = {}
+    val onClearSendError: () -> Unit = {},
+    /** Free times of a salon for one service and one day (null: preferred time only). */
+    val loadSlots: (suspend (salonId: String, day: String, serviceKey: String) -> Result<FreeSlots>)? = null
 )
 
 @Composable
@@ -790,7 +793,8 @@ private fun PlaceOffer(place: MapPlace, strings: BilingualStrings, offer: PlaceC
                     onSendOrder = offer.onSendOrder,
                     onOpenMyRequests = offer.onOpenMyRequests,
                     sendError = offer.sendError,
-                    onClearSendError = offer.onClearSendError
+                    onClearSendError = offer.onClearSendError,
+                    loadSlots = offer.loadSlots
                 )
             }
         }

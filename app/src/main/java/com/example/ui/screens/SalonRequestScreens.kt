@@ -1,5 +1,19 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.example.data.BookingSettings
+import com.example.data.BookingSettingsUiState
+import com.example.data.FreeSlots
+import androidx.compose.material3.Switch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -156,7 +170,9 @@ fun ServerSalonOffer(
     onSendOrder: (OrderRequest, onSent: () -> Unit) -> Unit,
     onOpenMyRequests: () -> Unit,
     sendError: String? = null,
-    onClearSendError: () -> Unit = {}
+    onClearSendError: () -> Unit = {},
+    /** Free times of a salon for one service and one day (null: the customer picks a preferred time). */
+    loadSlots: (suspend (salonId: String, day: String, serviceKey: String) -> Result<FreeSlots>)? = null
 ) {
     val colors = LocalDzDesignTokens.current.colors
     val info = catalog.salon?.info ?: salon.info
@@ -278,6 +294,12 @@ fun ServerSalonOffer(
     }
 
     bookingFor?.let { service ->
+        val slotsForService: (suspend (String) -> Result<FreeSlots>)? = if (loadSlots == null) {
+            null
+        } else {
+            val forService: suspend (String) -> Result<FreeSlots> = { day -> loadSlots(salon.id, day, service.localKey) }
+            forService
+        }
         ServerBookingDialog(
             strings = strings,
             salonName = info.name,
@@ -290,7 +312,8 @@ fun ServerSalonOffer(
                 ) { bookingFor = null }
             },
             onDismiss = { bookingFor = null; onClearSendError() },
-            sendError = sendError
+            sendError = sendError,
+            loadSlots = slotsForService
         )
     }
     if (orderOpen) {
@@ -346,7 +369,22 @@ private fun problemText(problem: RequestProblem, strings: BilingualStrings): Str
     RequestProblem.WILAYA -> strings.pick("Choisissez la wilaya de livraison.", "اختاري ولاية التوصيل.", "Choose the delivery wilaya.")
 }
 
-/** Booking form: day, time, name, phone and a note. The salon confirms or declines. */
+/** What the booking form knows of the salon's free times for the chosen day. */
+private sealed interface SlotsState {
+    /** No server to ask (tests, demo): the customer picks a preferred time, the salon confirms. */
+    data object Unavailable : SlotsState
+    data object Loading : SlotsState
+    data class Loaded(val free: FreeSlots) : SlotsState
+    /** The server did not answer: the preferred-time list is offered, the server still checks. */
+    data object Failed : SlotsState
+}
+
+/**
+ * Booking form: day, a free time, name, phone and a note. With [loadSlots], only the times the
+ * salon still has free are offered (the server checks again when the booking arrives); without
+ * it, or when the server does not answer, the customer picks a preferred time and the salon
+ * confirms or declines.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ServerBookingDialog(
@@ -357,9 +395,11 @@ fun ServerBookingDialog(
     sending: Boolean,
     onSend: (day: String, time: String, name: String, phone: String, notes: String) -> Unit,
     onDismiss: () -> Unit,
-    sendError: String? = null
+    sendError: String? = null,
+    loadSlots: (suspend (day: String) -> Result<FreeSlots>)? = null
 ) {
     val colors = LocalDzDesignTokens.current.colors
+    val context = LocalContext.current
     val days = remember(strings.langCode) { SalonRequests.bookingDays(strings.langCode) }
     var day by remember { mutableStateOf(days.first().first) }
     var time by remember { mutableStateOf("") }
@@ -367,6 +407,29 @@ fun ServerBookingDialog(
     var phone by remember { mutableStateOf(contact.phone) }
     var notes by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<RequestProblem?>(null) }
+    var slotsState by remember { mutableStateOf<SlotsState>(if (loadSlots == null) SlotsState.Unavailable else SlotsState.Loading) }
+    var reload by remember { mutableIntStateOf(0) }
+    // The booking to send once the customer has answered the notifications question.
+    var sendAfterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val notificationsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // Allowed or not, the booking is sent: reminders are a bonus, never a condition.
+        sendAfterPermission?.invoke()
+        sendAfterPermission = null
+    }
+
+    LaunchedEffect(day, reload) {
+        val loader = loadSlots ?: return@LaunchedEffect
+        time = ""
+        slotsState = SlotsState.Loading
+        slotsState = loader(day).fold(onSuccess = { SlotsState.Loaded(it) }, onFailure = { SlotsState.Failed })
+    }
+    val state = slotsState
+    val shownTimes = when (state) {
+        is SlotsState.Loaded -> state.free.slots
+        SlotsState.Loading -> emptyList()
+        SlotsState.Failed, SlotsState.Unavailable -> SalonRequests.timeSlots
+    }
+    val autoConfirm = state is SlotsState.Loaded && state.free.autoConfirm
 
     AlertDialog(
         onDismissRequest = { if (!sending) onDismiss() },
@@ -407,15 +470,62 @@ fun ServerBookingDialog(
                         )
                     }
                 }
-                Text(strings.pick("Heure souhaitée", "الوقت المرغوب", "Preferred time"), style = MaterialTheme.typography.labelLarge, color = colors.inkPrimary)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SalonRequests.timeSlots.forEach { slot ->
-                        PremiumFilterChip(
-                            selected = time == slot,
-                            onClick = { time = slot },
-                            label = slot,
-                            modifier = Modifier.testTag("booking_time_${slot.replace(":", "")}")
+                Text(
+                    if (state is SlotsState.Loaded) strings.pick("Créneaux libres", "الأوقات المتاحة", "Free times")
+                    else strings.pick("Heure souhaitée", "الوقت المرغوب", "Preferred time"),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.inkPrimary
+                )
+                when (state) {
+                    SlotsState.Loading -> Text(
+                        strings.pick("Recherche des créneaux libres…", "جارٍ البحث عن الأوقات المتاحة…", "Looking for free times…"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary,
+                        modifier = Modifier.testTag("booking_slots_loading")
+                    )
+                    SlotsState.Failed -> {
+                        Text(
+                            strings.pick(
+                                "Les créneaux libres n'ont pas pu être lus. Choisissez une heure souhaitée : le salon confirmera.",
+                                "تعذّرت قراءة الأوقات المتاحة. اختاري وقتًا مرغوبًا وسيؤكده الصالون.",
+                                "Free times could not be read. Pick a preferred time: the salon will confirm."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.statusWarning,
+                            modifier = Modifier.testTag("booking_slots_failed")
                         )
+                        PremiumButton(
+                            text = strings.pick("Réessayer", "إعادة المحاولة", "Try again"),
+                            onClick = { reload++ },
+                            style = PremiumButtonStyle.OUTLINED,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("booking_slots_retry")
+                        )
+                    }
+                    is SlotsState.Loaded -> if (state.free.slots.isEmpty()) {
+                        Text(
+                            strings.pick(
+                                "Aucun créneau libre ce jour-là. Choisissez un autre jour.",
+                                "لا يوجد وقت متاح في هذا اليوم. اختاري يومًا آخر.",
+                                "No free time that day. Choose another day."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSecondary,
+                            modifier = Modifier.testTag("booking_slots_empty")
+                        )
+                    }
+                    SlotsState.Unavailable -> Unit
+                }
+                if (shownTimes.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        shownTimes.forEach { slot ->
+                            PremiumFilterChip(
+                                selected = time == slot,
+                                onClick = { time = slot },
+                                label = slot,
+                                modifier = Modifier.testTag("booking_time_${slot.replace(":", "")}")
+                            )
+                        }
                     }
                 }
                 PremiumTextField(value = name, onValueChange = { name = it.take(80) }, label = strings.pick("Votre nom", "اسمك", "Your name"), modifier = Modifier.fillMaxWidth().testTag("booking_name"))
@@ -434,13 +544,26 @@ fun ServerBookingDialog(
                     modifier = Modifier.fillMaxWidth().testTag("booking_notes")
                 )
                 Text(
-                    strings.pick(
-                        "Le salon confirme ou propose une autre heure. Vous payez sur place, en espèces.",
-                        "يؤكد الصالون أو يقترح وقتًا آخر. تدفعين في الصالون نقدًا.",
-                        "The salon confirms or suggests another time. You pay at the salon, in cash."
-                    ),
+                    when {
+                        autoConfirm -> strings.pick(
+                            "Votre rendez-vous est confirmé tout de suite. Vous payez sur place, en espèces.",
+                            "يُؤكَّد موعدك فورًا. تدفعين في الصالون نقدًا.",
+                            "Your appointment is confirmed right away. You pay at the salon, in cash."
+                        )
+                        state is SlotsState.Loaded -> strings.pick(
+                            "Le salon confirme votre demande. Vous payez sur place, en espèces.",
+                            "يؤكد الصالون طلبك. تدفعين في الصالون نقدًا.",
+                            "The salon confirms your request. You pay at the salon, in cash."
+                        )
+                        else -> strings.pick(
+                            "Le salon confirme ou propose une autre heure. Vous payez sur place, en espèces.",
+                            "يؤكد الصالون أو يقترح وقتًا آخر. تدفعين في الصالون نقدًا.",
+                            "The salon confirms or suggests another time. You pay at the salon, in cash."
+                        )
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkSecondary
+                    color = colors.inkSecondary,
+                    modifier = Modifier.testTag("booking_confirm_note")
                 )
                 problem?.let {
                     FormProblemText(problemText(it, strings), modifier = Modifier.testTag("booking_problem"))
@@ -449,14 +572,26 @@ fun ServerBookingDialog(
         },
         confirmButton = {
             PremiumButton(
-                text = if (sending) strings.pick("Envoi…", "جارٍ الإرسال…", "Sending…")
-                else strings.pick("Envoyer la demande", "إرسال الطلب", "Send the request"),
+                text = when {
+                    sending -> strings.pick("Envoi…", "جارٍ الإرسال…", "Sending…")
+                    autoConfirm -> strings.pick("Réserver ce créneau", "احجزي هذا الوقت", "Book this time")
+                    else -> strings.pick("Envoyer la demande", "إرسال الطلب", "Send the request")
+                },
                 onClick = {
                     val p = SalonRequests.problems(BookingRequest("x", service.localKey, day, time, name, phone, notes)).firstOrNull()
                     problem = p
-                    if (p == null) onSend(day, time, name.trim(), phone.trim(), notes.trim())
+                    if (p == null) {
+                        val send = { onSend(day, time, name.trim(), phone.trim(), notes.trim()) }
+                        // With the real server, ask once for notifications: the reminders need them.
+                        if (loadSlots != null && needsNotificationPermission(context)) {
+                            sendAfterPermission = send
+                            notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            send()
+                        }
+                    }
                 },
-                enabled = !sending,
+                enabled = !sending && slotsState != SlotsState.Loading,
                 leadingIcon = Icons.Filled.CalendarMonth,
                 modifier = Modifier.testTag("booking_send_btn")
             )
@@ -472,6 +607,11 @@ fun ServerBookingDialog(
         }
     )
 }
+
+/** Android 13 and later ask the customer before an app shows notifications. */
+private fun needsNotificationPermission(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
 
 /** Order form: pick-up or delivery, address, name and phone. Paid in cash. */
 @Composable
@@ -680,7 +820,10 @@ fun SalonRequestsScreen(
     /** Customer side: opens her loyalty cards (null: no button). */
     onOpenLoyalty: (() -> Unit)? = null,
     /** Customer side: opens the salons map from the empty list (null: no button). */
-    onOpenMap: (() -> Unit)? = null
+    onOpenMap: (() -> Unit)? = null,
+    /** Salon side: its online booking settings (null: the card is not shown). */
+    bookingSettings: BookingSettingsUiState? = null,
+    onSaveBookingSettings: (BookingSettings) -> Unit = {}
 ) {
     val colors = LocalDzDesignTokens.current.colors
     LazyColumn(
@@ -712,6 +855,9 @@ fun SalonRequestsScreen(
                 }
             }
             return@LazyColumn
+        }
+        if (asOwner && bookingSettings != null && bookingSettings.kind == SalonKind.PROFESSIONAL) {
+            item { BookingSettingsCard(strings, bookingSettings, onSaveBookingSettings) }
         }
         if (!asOwner && onOpenLoyalty != null) {
             item {
@@ -883,5 +1029,100 @@ fun ReceivedRequestsEntryCard(strings: BilingualStrings, pendingCount: Int, onOp
                 PremiumBadge(text = strings.pick("$pendingCount en attente", "$pendingCount في الانتظار", "$pendingCount waiting"), tone = PremiumBadgeTone.WARNING)
             }
         }
+    }
+}
+
+/**
+ * The salon's online booking settings: confirm by itself a booking on a free time, and how many
+ * customers it receives at the same time. Free times are computed from its hours and working days.
+ */
+@Composable
+private fun BookingSettingsCard(
+    strings: BilingualStrings,
+    state: BookingSettingsUiState,
+    onSave: (BookingSettings) -> Unit
+) {
+    val colors = LocalDzDesignTokens.current.colors
+    var autoConfirm by remember(state.settings) { mutableStateOf(state.settings.autoConfirm) }
+    var seats by remember(state.settings) { mutableIntStateOf(state.settings.seats) }
+    val changed = autoConfirm != state.settings.autoConfirm || seats != state.settings.seats
+    PremiumCard(contentPadding = PaddingValues(16.dp), modifier = Modifier.fillMaxWidth().testTag("booking_settings_card")) {
+        Text(
+            strings.pick("Réservation en ligne", "الحجز عبر الإنترنت", "Online booking"),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = colors.inkPrimary
+        )
+        Text(
+            strings.pick(
+                "Vos clientes ne voient que les créneaux libres, calculés avec vos horaires et vos jours de travail.",
+                "لا ترى زبوناتك إلا الأوقات المتاحة، حسب أوقات وأيام عملك.",
+                "Your customers only see free times, based on your hours and working days."
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkSecondary
+        )
+        if (state.failed) {
+            Text(
+                strings.pick("Réglages non lus : le serveur ne répond pas.", "تعذّرت قراءة الإعدادات: الخادم لا يستجيب.", "Settings not read: the server is not answering."),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.statusWarning
+            )
+        } else if (!state.loading && state.salonId == null) {
+            Text(
+                strings.pick(
+                    "Publiez d'abord votre salon sur le serveur, puis revenez ici.",
+                    "انشري صالونك أولًا على الخادم ثم عودي هنا.",
+                    "Publish your salon to the server first, then come back here."
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.statusWarning
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                strings.pick("Confirmer automatiquement", "التأكيد التلقائي", "Confirm automatically"),
+                fontWeight = FontWeight.SemiBold,
+                color = colors.inkPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            Switch(checked = autoConfirm, onCheckedChange = { autoConfirm = it }, modifier = Modifier.testTag("booking_auto_confirm_switch"))
+        }
+        Text(
+            if (autoConfirm) strings.pick(
+                "Une réservation sur un créneau libre est confirmée tout de suite.",
+                "الحجز في وقت متاح يُؤكَّد فورًا.",
+                "A booking on a free time is confirmed right away."
+            ) else strings.pick(
+                "Vous confirmez ou refusez chaque demande.",
+                "تؤكدين أو ترفضين كل طلب.",
+                "You confirm or decline each request."
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkSecondary
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(strings.pick("Clientes reçues en même temps", "زبونات في نفس الوقت", "Customers at the same time"), color = colors.inkSecondary)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = { seats = (seats - 1).coerceAtLeast(1) },
+                enabled = seats > 1,
+                modifier = Modifier.testTag("booking_seats_minus")
+            ) { Icon(Icons.Filled.Remove, contentDescription = strings.pick("Moins", "أقل", "Fewer")) }
+            Text("$seats", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = colors.inkPrimary, modifier = Modifier.testTag("booking_seats_value"))
+            IconButton(
+                onClick = { seats = (seats + 1).coerceAtMost(SalonRequests.MAX_SEATS) },
+                enabled = seats < SalonRequests.MAX_SEATS,
+                modifier = Modifier.testTag("booking_seats_plus")
+            ) { Icon(Icons.Filled.Add, contentDescription = strings.pick("Plus", "أكثر", "More")) }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        PremiumButton(
+            text = if (state.saving) strings.pick("Enregistrement…", "جارٍ الحفظ…", "Saving…") else strings.pick("Enregistrer", "حفظ", "Save"),
+            onClick = { onSave(BookingSettings(autoConfirm = autoConfirm, seats = seats)) },
+            enabled = changed && !state.saving && !state.loading && state.salonId != null,
+            modifier = Modifier.fillMaxWidth().testTag("booking_settings_save_btn")
+        )
     }
 }

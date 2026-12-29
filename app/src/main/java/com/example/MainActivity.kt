@@ -173,6 +173,7 @@ fun BeautizyAppRoot(
     val receivedRequests by viewModel.receivedRequests.collectAsStateWithLifecycle()
     val myLoyaltyCards by viewModel.myLoyaltyCards.collectAsStateWithLifecycle()
     val salonLoyalty by viewModel.salonLoyalty.collectAsStateWithLifecycle()
+    val bookingSettings by viewModel.bookingSettings.collectAsStateWithLifecycle()
     val dzUiPrefs by viewModel.dzUiPrefs.collectAsStateWithLifecycle()
     val currentScreen by viewModel.currentScreen.collectAsStateWithLifecycle()
     val appointments by viewModel.appointments.collectAsStateWithLifecycle()
@@ -1166,7 +1167,8 @@ fun BeautizyAppRoot(
                                 onOpenMyRequests = { viewModel.openMyRequests() },
                                 onRetryOffer = { viewModel.retryMapSalonOffer() },
                                 sendError = requestError,
-                                onClearSendError = { viewModel.clearRequestError() }
+                                onClearSendError = { viewModel.clearRequestError() },
+                                loadSlots = { salonId, day, serviceKey -> viewModel.loadFreeSlots(salonId, day, serviceKey) }
                             )
                         }
                     )
@@ -1191,7 +1193,8 @@ fun BeautizyAppRoot(
                                 onSendOrder = { request, onSent -> viewModel.sendServerOrder(request, onSent) },
                                 onOpenMyRequests = { viewModel.openMyRequests() },
                                 sendError = requestError,
-                                onClearSendError = { viewModel.clearRequestError() }
+                                onClearSendError = { viewModel.clearRequestError() },
+                                loadSlots = { salonId, day, serviceKey -> viewModel.loadFreeSlots(salonId, day, serviceKey) }
                             )
                         }
                     }
@@ -1215,7 +1218,9 @@ fun BeautizyAppRoot(
                         onRefresh = { viewModel.refreshReceivedRequests() },
                         onOpenAccount = openSignIn,
                         onBookingStatus = { b, st -> viewModel.setBookingStatus(b, st, asOwner = true) },
-                        onOrderStatus = { o, st -> viewModel.setOrderStatus(o, st, asOwner = true) }
+                        onOrderStatus = { o, st -> viewModel.setOrderStatus(o, st, asOwner = true) },
+                        bookingSettings = bookingSettings,
+                        onSaveBookingSettings = { viewModel.saveBookingSettings(it) }
                     )
 
                     BeautizyScreen.MY_LOYALTY_CARDS -> MyLoyaltyCardsScreen(

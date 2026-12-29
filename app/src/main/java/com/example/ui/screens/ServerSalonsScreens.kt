@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AlgeriaGeoData
+import com.example.data.FreeSlots
 import com.example.data.BookingRequest
 import com.example.data.CustomerContact
 import com.example.data.OrderRequest
@@ -275,7 +276,8 @@ fun ServerSalonDetailScreen(
     onSendOrder: (OrderRequest, () -> Unit) -> Unit = { _, _ -> },
     onOpenMyRequests: () -> Unit = {},
     sendError: String? = null,
-    onClearSendError: () -> Unit = {}
+    onClearSendError: () -> Unit = {},
+    loadSlots: (suspend (salonId: String, day: String, serviceKey: String) -> Result<FreeSlots>)? = null
 ) {
     val colors = LocalDzDesignTokens.current.colors
     val info = salon.info
@@ -339,7 +341,8 @@ fun ServerSalonDetailScreen(
                             onSendOrder = onSendOrder,
                             onOpenMyRequests = onOpenMyRequests,
                             sendError = sendError,
-                            onClearSendError = onClearSendError
+                            onClearSendError = onClearSendError,
+                            loadSlots = loadSlots
                         )
                     }
                 }
